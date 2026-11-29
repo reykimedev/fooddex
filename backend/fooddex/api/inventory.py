@@ -104,7 +104,8 @@ def list_products():
             stmt = stmt.where(Product.type_id == tid)
         if request.args.get("untyped"):
             stmt = stmt.where(Product.type_id.is_(None))
-        return jsonify([serialize.product(p) for p in s.scalars(stmt.limit(200))])
+        # A search answers the add bar (few); without one it is the whole catalog.
+        return jsonify([serialize.product(p) for p in s.scalars(stmt.limit(200 if q else 1000))])
 
 
 def _check_type(s, type_id: int | None) -> None:

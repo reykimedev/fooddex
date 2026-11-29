@@ -11,7 +11,7 @@ import { api, engine, loadSession, onWeb } from './src/api';
 import { HomeScreen } from './src/HomeScreen';
 import { AccountScreen } from './src/AccountScreen';
 import { HomieScreen, SearchScreen } from './src/HomieScreen';
-import { ItemScreen } from './src/ItemScreen';
+import { CatalogScreen, ItemScreen } from './src/ItemScreen';
 import { ListScreen } from './src/ListScreen';
 import { LoginScreen } from './src/LoginScreen';
 import { NavProvider, tabOf, useNav, type Route, type Tab } from './src/nav';
@@ -123,6 +123,7 @@ function Screen({ route: r, onSignedOut }: { route: Route; onSignedOut: () => vo
     case 'chain': return <ChainScreen key={r.id} id={r.id} />;
     case 'store': return <StoreScreen key={r.id} id={r.id} />;
     case 'check': return <CheckScreen key={r.placeId} placeId={r.placeId} />;
+    case 'catalog': return <CatalogScreen />;
   }
 }
 
