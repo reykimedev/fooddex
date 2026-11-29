@@ -22,7 +22,36 @@ def in_stock(s: Session, product_id: int) -> float:
     return float(total or 0)
 
 
-def put_on_list(s: Session, product: Product, reason: str) -> ListEntry | None:
+def add_stock(
+    s: Session,
+    product_id: int,
+    place_id: int,
+    quantity: float,
+    unit: str,
+    expires_on: date | None,
+    uid: str | None = None,
+) -> tuple[StockItem, bool]:
+    """Scan and add: the same product, place, unit and expiry tops up the batch. Returns (batch, topped up)."""
+    item = s.scalar(
+        select(StockItem).where(
+            StockItem.product_id == product_id,
+            StockItem.place_id == place_id,
+            StockItem.expires_on.is_(None) if expires_on is None else StockItem.expires_on == expires_on,
+            StockItem.unit == unit,
+        )
+    )
+    if item:
+        item.quantity += quantity
+    else:
+        item = StockItem(product_id=product_id, place_id=place_id, quantity=quantity, unit=unit, expires_on=expires_on)
+        if uid:
+            item.uid = uid
+        s.add(item)
+    s.flush()
+    return item, item.uid != uid if uid else False
+
+
+def put_on_list(s: Session, product: Product, reason: str, uid: str | None = None) -> ListEntry | None:
     """Add the product to its list unless an open entry for it is already there."""
     list_id = product.list_id or default_list(s).id
     open_entry = s.scalar(
@@ -33,12 +62,14 @@ def put_on_list(s: Session, product: Product, reason: str) -> ListEntry | None:
     if open_entry:
         return None
     e = ListEntry(list_id=list_id, product_id=product.id, name=product.name, category=product.category, reason=reason)
+    if uid:
+        e.uid = uid
     s.add(e)
     s.flush()
     return e
 
 
-def use(s: Session, item: StockItem, amount: float) -> tuple[float, ListEntry | None]:
+def use(s: Session, item: StockItem, amount: float, entry_uid: str | None = None) -> tuple[float, ListEntry | None]:
     """Take `amount` from a batch. When the product runs out (or hits its minimum) it goes on the list."""
     product = item.product
     item.quantity = round(item.quantity - amount, 3)
@@ -48,9 +79,9 @@ def use(s: Session, item: StockItem, amount: float) -> tuple[float, ListEntry | 
     left = in_stock(s, product.id)
     added = None
     if left <= 0:
-        added = put_on_list(s, product, "used_up")
+        added = put_on_list(s, product, "used_up", entry_uid)
     elif product.min_stock and left <= product.min_stock:
-        added = put_on_list(s, product, "restock")
+        added = put_on_list(s, product, "restock", entry_uid)
     return left, added
 
 

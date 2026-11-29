@@ -16,6 +16,16 @@ others join by an invite link that works once, for 7 days.
   Someone who knows a username can therefore make that account wait; they can't get in.
 - Every write is logged as JSON with `"audit": true` and the user id.
 
+## Offline sync
+
+The Android app keeps a copy of the household's data and sends queued changes later
+(`/api/sync/pull`, `/api/sync/push`).
+
+- Same sign-in as every other call; each queued change is checked by the same rules as the normal endpoints.
+- At most 200 changes and 256 KB per push; unknown change types are refused.
+- Each change has an id and is applied once, so a resend after a lost answer does nothing twice.
+- Phone clocks never decide a conflict; the order changes reach the server does.
+
 ## Running it on the internet
 
 1. Set it up right after the first start: until the owner account exists, anyone who reaches the
