@@ -73,6 +73,7 @@ jobs:
         working-directory: mobile/android
         run: >-
           ./gradlew --no-daemon assembleRelease
+          --warning-mode all -Pandroid.debug.obsoleteApi=true
           -PreactNativeArchitectures=arm64-v8a
           -Pandroid.injected.signing.store.file=${{ steps.key.outputs.file }}
           -Pandroid.injected.signing.store.password="$STORE_PASSWORD"
@@ -84,7 +85,7 @@ jobs:
           name="fooddex-${{ steps.key.outputs.kind }}-${GITHUB_RUN_NUMBER}.apk"
           mv mobile/android/app/build/outputs/apk/release/app-release.apk "$name"
           echo "name=$name" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.apk.outputs.name }}
           path: ${{ steps.apk.outputs.name }}
