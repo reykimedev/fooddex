@@ -1,0 +1,1 @@
+Stores: each chain and branch shows what you can only get there, a chain lists the categories it does not sell (every branch follows) and its website, a branch shows what it never has and can find its location by address. A new Brands page sets which chains each brand is sold at.
