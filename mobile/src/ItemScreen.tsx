@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { Image, Pressable, ScrollView, View } from 'react-native';
 import { api } from './api';
 import { useNav } from './nav';
+import { PriceCard } from './PriceCard';
 import {
   BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Sheet, Stepper, Text, useWide,
 } from './ui';
@@ -143,6 +144,7 @@ export function ItemScreen({ id }: { id: number }) {
             </>
           )}
         </Card>
+        <PriceCard productId={id} />
         <Button kind="quiet" icon="book" label={t('catalog.open')} onPress={() => nav.go({ name: 'catalog' })} />
         {p.source === 'off' && <Text style={s.muted}>{t('item.fromOff')}</Text>}
       </ScrollView>
