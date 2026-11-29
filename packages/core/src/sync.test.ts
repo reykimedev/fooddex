@@ -419,6 +419,21 @@ test('own items: created, merged by name, hidden or deleted', () => {
   assert.equal(t.products.whole.type_uid, null);
 });
 
+test('one category per item: moving a product moves its item, moving the item moves its products', () => {
+  const t = kitchen();
+  t.entries.any = { uid: 'any', list_uid: 'l', product_uid: null, type_uid: 'milk', chain_uid: null, name: 'Milch', note: '', category: 'Dairy', done: false, reason: 'manual' };
+  applyLocal(t, action('product.update', 'whole', { category: 'Drinks' }), {});
+  assert.equal(t.types.milk.category, 'Drinks');
+  assert.equal(t.products.uht.category, 'Drinks');
+  assert.equal(t.entries.any.category, 'Drinks');
+  applyLocal(t, action('type.update', 'milk', { category: 'Dairy' }), {});
+  assert.equal(t.products.whole.category, 'Dairy');
+  applyLocal(t, action('product.update', 'uht', { type_uid: 'mayo' }), {});
+  assert.equal(t.products.uht.category, 'Spices and sauces');
+  applyLocal(t, action('product.create', 'loose', { name: 'Thing', category: 'Snacks' }), {});
+  assert.equal(t.products.loose.category, 'Snacks');
+});
+
 test('frozen entries sort into Frozen', () => {
   const t = kitchen();
   t.entries.peas = { uid: 'peas', list_uid: 'l', product_uid: null, chain_uid: null, name: 'Peas', note: '', category: 'Fruit and veg', form: 'frozen', done: false, reason: 'manual' };

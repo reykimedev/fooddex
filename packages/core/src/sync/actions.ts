@@ -271,6 +271,32 @@ export function applyLocal(t: Tables, a: Action, aliases: Record<string, string>
     const key = categoryByName(t, row.category)?.key ?? (row.category.trim() || 'Other');
     if (key !== row.category) (t[table] as Record<string, unknown>)[resolve(aliases, a.uid)!] = { ...row, category: key };
   }
+  oneCategoryPerItem(t, a, resolve(aliases, a.uid)!);
+}
+
+/**
+ * One category per item, as services.follow_type_category: a product in an item takes the item's
+ * category, a category set on such a product moves the whole item, and an item's products and open
+ * entries are in its category.
+ */
+function oneCategoryPerItem(t: Tables, a: Action, uid: string): void {
+  let type: TypeRow | undefined;
+  if (a.type === 'product.create' || a.type === 'product.update') {
+    const p = t.products[uid];
+    type = p?.type_uid ? t.types[p.type_uid] : undefined;
+    if (!p || !type) return;
+    const sent = (a.data as { category?: string }).category !== undefined;
+    if (sent && p.category !== type.category) t.types[type.uid] = type = { ...type, category: p.category };
+    else if (p.category !== type.category) t.products[uid] = { ...p, category: type.category };
+  } else if (a.type === 'type.update' && (a.data as { category?: string }).category !== undefined) {
+    type = t.types[uid];
+  }
+  if (!type) return;
+  const category = type.category;
+  for (const p of Object.values(t.products)) if (p.type_uid === type.uid && p.category !== category) t.products[p.uid] = { ...p, category };
+  for (const e of Object.values(t.entries)) {
+    if (e.type_uid === type.uid && !e.done && e.category !== category) t.entries[e.uid] = { ...e, category };
+  }
 }
 
 function moveCategory(t: Tables, from: string, to: string): void {
