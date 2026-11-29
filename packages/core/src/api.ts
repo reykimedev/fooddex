@@ -118,6 +118,8 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     syncPull: (since: number) => call(SyncPull, 'GET', `/sync/pull?since=${since}`) as Promise<PullResponse>,
     syncPush: (actions: Action[]) =>
       call(SyncPush, 'POST', '/sync/push', { actions: actions.map(({ id, type, uid, data }) => ({ id, type, uid, data })) }),
+    /** Live updates: answers once the household changed after `since`, or after about 25 seconds. */
+    syncWait: (since: number) => call(z.object({ cursor: z.number(), changed: z.boolean() }), 'GET', `/sync/wait?since=${since}`),
 
     overview: () => call(Overview, 'GET', '/overview'),
     places: () => call(z.array(Place), 'GET', '/places'),

@@ -358,3 +358,59 @@ def test_offline_typed_unknown_name_becomes_an_own_item(client, groceries):
     t = next(x for x in pull(client)["changes"]["types"] if x["uid"] == row["type_uid"])
     assert t["name_de"] == "Rivella" and t["key"] is None
     assert row["form"] == "chilled" and row["labels"] == ["en:vegan"]
+
+
+# Live updates
+
+
+def test_wait_answers_at_once_when_behind(client, groceries):
+    cursor = pull(client)["cursor"]
+    res = client.get(f"/api/sync/wait?since={cursor - 1}&wait=5").get_json()
+    assert res == {"cursor": cursor, "changed": True}
+
+
+def test_wait_times_out_without_changes(client, groceries):
+    cursor = pull(client)["cursor"]
+    res = client.get(f"/api/sync/wait?since={cursor}&wait=0.1").get_json()
+    assert res == {"cursor": cursor, "changed": False}
+
+
+def test_a_change_wakes_the_waiting_app(app, client, groceries):
+    import threading
+    import time
+
+    cursor = pull(client)["cursor"]
+    other = app.test_client()
+    other.environ_base["HTTP_X_FOODDEX"] = "1"
+    other.set_cookie(**_cookie(client))
+    answer = {}
+
+    def wait():
+        answer["res"] = other.get(f"/api/sync/wait?since={cursor}&wait=10").get_json()
+        answer["at"] = time.monotonic()
+
+    t = threading.Thread(target=wait)
+    t.start()
+    time.sleep(0.3)
+    sent = time.monotonic()
+    push(client, act("entry.create", uid(), list_uid=groceries, name="Pears"))
+    t.join(5)
+    assert answer["res"]["changed"] is True and answer["res"]["cursor"] > cursor
+    assert answer["at"] - sent < 1
+
+
+def test_too_many_waiting_apps_are_told_to_come_back(client, monkeypatch):
+    from fooddex import live
+
+    monkeypatch.setattr(live.changes, "waiting", live.MAX_WAITING)
+    res = client.get("/api/sync/wait?since=0&wait=1")
+    assert res.status_code == 503 and res.get_json()["error"]["code"] == "busy"
+
+
+def test_wait_needs_sign_in(anon):
+    assert anon.get("/api/sync/wait?since=0").status_code == 401
+
+
+def _cookie(client) -> dict:
+    c = next(iter(client._cookies.values()))
+    return {"key": c.key, "value": c.value, "domain": c.domain}

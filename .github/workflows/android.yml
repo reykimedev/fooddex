@@ -40,6 +40,8 @@ jobs:
         working-directory: mobile
         run: |
           jq --argjson n "$GITHUB_RUN_NUMBER" '.expo.android.versionCode = $n' app.json > app.tmp && mv app.tmp app.json
+          # The app compares its own build with the APKs on the releases to offer updates.
+          echo "EXPO_PUBLIC_BUILD_NUMBER=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
       - run: npx expo prebuild --platform android --no-install
         working-directory: mobile
       - name: Signing key
@@ -55,6 +57,7 @@ jobs:
               echo "alias=fooddex"
               echo "kind=release"
             } >> "$GITHUB_OUTPUT"
+            echo "EXPO_PUBLIC_BUILD_KIND=release" >> "$GITHUB_ENV"
             echo "::add-mask::$STORE_PASSWORD"
             echo "STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
           else
@@ -63,6 +66,7 @@ jobs:
               echo "alias=androiddebugkey"
               echo "kind=preview"
             } >> "$GITHUB_OUTPUT"
+            echo "EXPO_PUBLIC_BUILD_KIND=preview" >> "$GITHUB_ENV"
             echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
           fi
       - name: Build

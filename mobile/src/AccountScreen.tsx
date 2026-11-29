@@ -1,13 +1,15 @@
 import { accents, ApiError, dark, radii, type Device, type User } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
+import { canUpdate, newestBuild, thisBuild } from './updates';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Share, View } from 'react-native';
+import { Linking, Pressable, ScrollView, Share, View } from 'react-native';
 import { version } from '../package.json';
 import { api, engine, loadLanguage, onWeb, saveLanguage, saveSession, serverUrl, type Language } from './api';
 import { useNav } from './nav';
+import { storage } from './storage';
 import { useSyncStatus } from './SyncBar';
-import { Button, Card, Field, Glyph, Header, Note, Segmented, Sheet, s, SectionTitle, Text, type Glyph as G } from './ui';
+import { Button, Card, Check, Field, Glyph, Header, Note, Segmented, Sheet, s, SectionTitle, Text, type Glyph as G } from './ui';
 
 type Ask = { title: string; hint: string; action: string; run: () => Promise<unknown> };
 
@@ -144,9 +146,10 @@ export function AccountScreen({ onSignedOut }: { onSignedOut: () => void }) {
             options={[['system', onWeb ? t('settings.languageSystemWeb') : t('settings.languageSystem')], ['de', 'Deutsch'], ['en', 'English']]} />
           <View style={[s.row, { justifyContent: 'space-between' }]}>
             <Text style={s.muted}>{t('settings.version')}</Text>
-            <Text style={s.muted}>{version}</Text>
+            <Text style={s.muted}>{canUpdate ? t('settings.versionBuild', { version, build: thisBuild.number }) : version}</Text>
           </View>
         </Card>
+        {canUpdate && <UpdatesCard />}
 
         <Button kind="danger" icon="logout" label={t('auth.signOut')} onPress={() => leave(t('auth.signOut'), '')} />
       </ScrollView>
@@ -277,5 +280,41 @@ function SheetButtons({ onCancel, label, onPress, disabled, danger }: { onCancel
       <Button kind="quiet" label={t('common.cancel')} onPress={onCancel} style={{ flex: 1 }} />
       <Button kind={danger ? 'danger' : 'primary'} label={label} onPress={onPress} disabled={disabled} style={{ flex: 1 }} />
     </View>
+  );
+}
+
+/** Android only: is there a newer APK on GitHub? The browser downloads it; Android installs it over this one. */
+function UpdatesCard() {
+  const { t } = useTranslation();
+  const [previews, setPreviews] = useState(thisBuild.kind === 'preview');
+  useEffect(() => {
+    void storage.get('updates.previews').then((v) => v !== null && setPreviews(v === '1'), () => undefined);
+  }, []);
+  const newest = useQuery({ queryKey: ['update', previews], queryFn: () => newestBuild(previews), staleTime: 10 * 60_000 });
+  const b = newest.data;
+  const newer = !!b && b.number > thisBuild.number;
+  const otherKey = newer && b.kind !== thisBuild.kind;
+  const mb = b ? Math.round(b.size / 1e6) : 0;
+  return (
+    <Card>
+      <View style={s.row}>
+        <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: newer ? accents.butter : b ? accents.mint : dark.faint }} />
+        <View style={{ flex: 1 }}>
+          <Text style={s.text}>
+            {newest.isFetching ? t('settings.updateChecking')
+              : newer ? t('settings.updateAvailable', { build: b.number })
+                : b ? t('settings.updateNone') : t('settings.updateUnknown')}
+          </Text>
+          {newer && <Text style={s.muted}>{t(b.preview ? 'settings.updatePreview' : 'settings.updateRelease', { size: mb })}</Text>}
+        </View>
+      </View>
+      {otherKey && <Note tone="rose">{t('settings.updateOtherKey')}</Note>}
+      {newer && <Button icon="down" label={t('settings.updateDownload', { build: b.number })} onPress={() => void Linking.openURL(b.url)} />}
+      {newer && <Text style={s.muted}>{t('settings.updateHow')}</Text>}
+      {thisBuild.kind === 'preview' && <Note tone="butter">{t('settings.updatePreviewKey')}</Note>}
+      <Check label={t('settings.updatePreviews')} sub={t('settings.updatePreviewsHint')} value={previews}
+        onChange={(v) => { setPreviews(v); void storage.set('updates.previews', v ? '1' : '0').catch(() => undefined); }} />
+      <Button small kind="quiet" label={t('settings.updateCheck')} disabled={newest.isFetching} onPress={() => void newest.refetch()} />
+    </Card>
   );
 }

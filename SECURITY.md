@@ -25,6 +25,8 @@ The Android app keeps a copy of the household's data and sends queued changes la
 - At most 200 changes and 256 KB per push; unknown change types are refused.
 - Each change has an id and is applied once, so a resend after a lost answer does nothing twice.
 - Phone clocks never decide a conflict; the order changes reach the server does.
+- Live updates (`/api/sync/wait`) hold one server thread per open app for up to 25 seconds and answer only
+  the change counter. At most 16 apps wait at once; more get `503` and fall back to the 30-second sync.
 
 ## Running it on the internet
 
