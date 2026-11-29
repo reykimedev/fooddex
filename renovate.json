@@ -1,0 +1,12 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>bitsandbricks-ch/.mason//renovate/default"],
+  "packageRules": [
+    {
+      "description": "Expo pins react, react-native and native modules per SDK: update them together with expo.",
+      "matchPackageNames": ["expo", "expo-*", "react-native", "react-native-*", "react", "react-dom", "@types/react"],
+      "matchFileNames": ["mobile/package.json"],
+      "groupName": "expo sdk"
+    }
+  ]
+}

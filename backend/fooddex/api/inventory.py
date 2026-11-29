@@ -1,0 +1,231 @@
+from datetime import UTC, datetime
+
+from flask import jsonify, request
+from sqlalchemy import case, func, select
+
+from fooddex import off, schemas, serialize, services
+from fooddex.api import api, body, db, settings
+from fooddex.errors import ApiError, not_found
+from fooddex.models import Place, Product, StockItem
+
+
+def _place_counts(s) -> dict[int, tuple[int, int]]:
+    from datetime import date, timedelta
+
+    limit = date.today() + timedelta(days=settings().use_soon_days)
+    rows = s.execute(
+        select(
+            StockItem.place_id,
+            func.count(StockItem.id),
+            func.sum(case((StockItem.expires_on <= limit, 1), else_=0)),
+        ).group_by(StockItem.place_id)
+    )
+    return {pid: (n, int(soon or 0)) for pid, n, soon in rows}
+
+
+# Places and boxes
+
+
+@api.get("/places")
+def list_places():
+    with db().session() as s:
+        counts = _place_counts(s)
+        places = s.scalars(select(Place).order_by(Place.position, Place.id))
+        return jsonify([serialize.place(p, counts) for p in places])
+
+
+@api.post("/places")
+def create_place():
+    data = body(schemas.PlaceIn)
+    with db().session() as s:
+        if data.parent_id and not s.get(Place, data.parent_id):
+            raise not_found("Parent place")
+        p = Place(**data.model_dump())
+        s.add(p)
+        s.flush()
+        return jsonify(serialize.place(p)), 201
+
+
+@api.get("/places/<int:pid>")
+def get_place(pid: int):
+    with db().session() as s:
+        p = s.get(Place, pid) or _raise(not_found("Place"))
+        items = s.scalars(select(StockItem).where(StockItem.place_id == pid).order_by(StockItem.expires_on))
+        return jsonify(serialize.place(p, _place_counts(s)) | {"stock": [serialize.stock(i) for i in items]})
+
+
+@api.get("/places/by-label/<code>")
+def place_by_label(code: str):
+    """A scanned QR code or NFC tag opens its box."""
+    with db().session() as s:
+        p = s.scalar(select(Place).where(Place.label_code == code)) or _raise(not_found("Label"))
+        return get_place(p.id)
+
+
+@api.patch("/places/<int:pid>")
+def update_place(pid: int):
+    data = body(schemas.PlacePatch)
+    with db().session() as s:
+        p = s.get(Place, pid) or _raise(not_found("Place"))
+        for k, v in data.model_dump(exclude_unset=True).items():
+            setattr(p, k, v)
+        return jsonify(serialize.place(p, _place_counts(s)))
+
+
+@api.post("/places/<int:pid>/checked")
+def mark_checked(pid: int):
+    """Stock check done: the reminder starts again from now."""
+    with db().session() as s:
+        p = s.get(Place, pid) or _raise(not_found("Place"))
+        p.last_checked_at = datetime.now(UTC)
+        return jsonify(serialize.place(p, _place_counts(s)))
+
+
+@api.delete("/places/<int:pid>")
+def delete_place(pid: int):
+    with db().session() as s:
+        p = s.get(Place, pid) or _raise(not_found("Place"))
+        s.delete(p)
+        return "", 204
+
+
+# Products
+
+
+@api.get("/products")
+def list_products():
+    q = (request.args.get("q") or "").strip()
+    with db().session() as s:
+        stmt = select(Product).order_by(Product.name)
+        if q:
+            stmt = stmt.where(Product.name.ilike(f"%{q}%"))
+        return jsonify([serialize.product(p) for p in s.scalars(stmt.limit(50))])
+
+
+@api.post("/products")
+def create_product():
+    data = body(schemas.ProductIn)
+    with db().session() as s:
+        if data.barcode and s.scalar(select(Product).where(Product.barcode == data.barcode)):
+            raise ApiError(409, "exists", "A product with this barcode already exists")
+        p = Product(**data.model_dump())
+        s.add(p)
+        s.flush()
+        return jsonify(serialize.product(p)), 201
+
+
+@api.patch("/products/<int:pid>")
+def update_product(pid: int):
+    data = body(schemas.ProductPatch)
+    with db().session() as s:
+        p = s.get(Product, pid) or _raise(not_found("Product"))
+        for k, v in data.model_dump(exclude_unset=True).items():
+            setattr(p, k, v)
+        return jsonify(serialize.product(p))
+
+
+@api.get("/products/barcode/<code>")
+def product_by_barcode(code: str):
+    """Known barcode: our product. Unknown: ask Open Food Facts and keep the answer."""
+    if not code.isdigit() or not 8 <= len(code) <= 14:
+        raise ApiError(422, "invalid", "A barcode has 8 to 14 digits")
+    with db().session() as s:
+        p = s.scalar(select(Product).where(Product.barcode == code))
+        if p:
+            return jsonify(serialize.product(p) | {"found": "local"})
+        cfg = settings()
+        info = off.lookup(cfg.off_base_url, code) if cfg.off_enabled else None
+        if not info:
+            return jsonify({"found": None, "barcode": code}), 404
+        p = Product(barcode=code, source="off", **info)
+        s.add(p)
+        s.flush()
+        return jsonify(serialize.product(p) | {"found": "open_food_facts"})
+
+
+# Stock
+
+
+@api.get("/stock")
+def list_stock():
+    with db().session() as s:
+        stmt = select(StockItem).order_by(StockItem.expires_on.is_(None), StockItem.expires_on)
+        if pid := request.args.get("place_id", type=int):
+            stmt = stmt.where(StockItem.place_id == pid)
+        if prod := request.args.get("product_id", type=int):
+            stmt = stmt.where(StockItem.product_id == prod)
+        return jsonify([serialize.stock(i) for i in s.scalars(stmt)])
+
+
+@api.post("/stock")
+def add_stock():
+    """Scan and add: same product, place and expiry tops up the batch."""
+    data = body(schemas.StockIn)
+    with db().session() as s:
+        s.get(Product, data.product_id) or _raise(not_found("Product"))
+        s.get(Place, data.place_id) or _raise(not_found("Place"))
+        item = s.scalar(
+            select(StockItem).where(
+                StockItem.product_id == data.product_id,
+                StockItem.place_id == data.place_id,
+                StockItem.expires_on.is_(data.expires_on)
+                if data.expires_on is None
+                else StockItem.expires_on == data.expires_on,
+                StockItem.unit == data.unit,
+            )
+        )
+        if item:
+            item.quantity += data.quantity
+        else:
+            item = StockItem(**data.model_dump())
+            s.add(item)
+        s.flush()
+        s.refresh(item)
+        return jsonify(serialize.stock(item)), 201
+
+
+@api.post("/stock/<int:sid>/use")
+def use_stock(sid: int):
+    data = body(schemas.StockUse)
+    with db().session() as s:
+        item = s.get(StockItem, sid) or _raise(not_found("Stock item"))
+        left, added = services.use(s, item, data.amount)
+        return jsonify({"left": left, "added_to_list": serialize.entry(added) if added else None})
+
+
+@api.post("/stock/<int:sid>/move")
+def move_stock(sid: int):
+    data = body(schemas.StockMove)
+    with db().session() as s:
+        item = s.get(StockItem, sid) or _raise(not_found("Stock item"))
+        s.get(Place, data.place_id) or _raise(not_found("Place"))
+        item.place_id = data.place_id
+        s.flush()
+        s.refresh(item)
+        return jsonify(serialize.stock(item))
+
+
+@api.get("/overview")
+def overview():
+    """Everything the home screen shows in one call."""
+    with db().session() as s:
+        soon = services.use_soon(s, settings().use_soon_days)
+        low = [
+            p
+            for p in s.scalars(select(Product).where(Product.min_stock > 0))
+            if sum(i.quantity for i in p.stock) <= p.min_stock
+        ]
+        from fooddex.models import ListEntry
+
+        return jsonify(
+            {
+                "item_count": s.scalar(select(func.count(StockItem.id))) or 0,
+                "use_soon": [serialize.stock(i) for i in soon],
+                "low_stock": [serialize.product(p) for p in low],
+                "open_list_entries": s.scalar(select(func.count(ListEntry.id)).where(ListEntry.done.is_(False))) or 0,
+            }
+        )
+
+
+def _raise(e: Exception):
+    raise e

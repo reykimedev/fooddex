@@ -1,0 +1,50 @@
+import { IconHome, IconLayoutGrid, IconListCheck, IconScan } from '@tabler/icons-react';
+import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { NavLink, Route, Routes } from 'react-router-dom';
+import { HomePage } from './pages/HomePage';
+import { ListPage } from './pages/ListPage';
+import { PlacePage } from './pages/PlacePage';
+import { HomiePage } from './pages/HomiePage';
+import { ScanPage } from './pages/ScanPage';
+
+export function App() {
+  return (
+    <div className="fdx-app">
+      <Routes>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/list" element={<ListPage />} />
+        <Route path="/list/:listId" element={<ListPage />} />
+        <Route path="/places/:placeId" element={<PlacePage />} />
+        <Route path="/scan" element={<ScanPage />} />
+        <Route path="/homie" element={<HomiePage />} />
+      </Routes>
+      <Dock />
+    </div>
+  );
+}
+
+function Dock() {
+  const { t } = useTranslation();
+  const item = (to: string, label: string, icon: ReactNode) => (
+    <NavLink to={to} end={to === '/'} aria-label={label} className={({ isActive }) => (isActive ? 'fdx-dock-item active' : 'fdx-dock-item')}>
+      {icon}
+      <span>{label}</span>
+    </NavLink>
+  );
+  return (
+    <nav className="fdx-dock">
+      {item('/', t('nav.home'), <IconHome size={21} stroke={2} />)}
+      {item('/list', t('nav.list'), <IconListCheck size={21} stroke={2} />)}
+      <NavLink to="/scan" aria-label={t('nav.scan')} className="fdx-dock-scan">
+        <IconScan size={26} stroke={2} />
+      </NavLink>
+      {item('/homie', t('nav.homie'), <IconLayoutGrid size={21} stroke={2} />)}
+    </nav>
+  );
+}
+
+/** Edge-to-edge bar at the top, rounded only towards the content. */
+export function Header({ children }: { children: ReactNode }) {
+  return <header className="fdx-header">{children}</header>;
+}
