@@ -23,7 +23,7 @@ export type EntryRow = Base & {
   amount?: number | null;
   unit?: string | null;
 };
-export type ChainRow = Base & { name: string; colour: string };
+export type ChainRow = Base & { name: string; colour: string; builtin_key?: string | null; kind?: string };
 export type StoreRow = Base & {
   chain_uid: string | null;
   name: string;

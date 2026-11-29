@@ -25,3 +25,5 @@ class Settings(BaseSettings):
     # Price estimates from Open Prices (Open Food Facts) when the household has none of its own.
     open_prices_enabled: bool = True
     open_prices_base_url: str = "https://prices.openfoodfacts.org"
+    # Add the built-in Swiss chains (Migros, Coop, Denner, ...) to a household that never had them.
+    builtin_stores: bool = True
