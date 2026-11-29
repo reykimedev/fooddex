@@ -12,8 +12,9 @@ import * as scan from './i18n/scan.ts';
 import * as sync from './i18n/sync.ts';
 import * as items from './i18n/items.ts';
 import * as prices from './i18n/prices.ts';
+import * as history from './i18n/history.ts';
 
-const areas = [common, home, list, stores, account, places, scan, sync, items, prices];
+const areas = [common, home, list, stores, account, places, scan, sync, items, prices, history];
 
 export const resources = {
   en: { translation: Object.assign({}, ...areas.map((a) => a.en)) as Record<string, string> },

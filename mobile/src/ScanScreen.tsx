@@ -1,4 +1,4 @@
-import { accents, ApiError, brand, dark, radii, suggestIcon, type Place, type Product } from '@fooddex/core';
+import { accents, ApiError, brand, dark, radii, suggestIcon, type HistoryEntry, type Place, type Product } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
@@ -6,17 +6,20 @@ import { useTranslation } from 'react-i18next';
 import { Image, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from './api';
+import { CheckPanel, CheckResults } from './CheckPanel';
 import { useNav } from './nav';
 import { FillPicker } from './StockSheet';
 import { Button, Choice, Field, Glyph, Icon, IconButton, Note, s, Stepper, Text, useKeyboardHeight } from './ui';
 
 /** What the screen was opened for. The scan itself decides the rest. */
-type Mode = 'add' | 'use' | 'label';
-type Tab = 'items' | 'labels';
+type Mode = 'add' | 'use' | 'label' | 'check';
+type Tab = 'items' | 'check' | 'labels';
 type Action = 'add' | 'use';
 type Found =
   | { kind: 'product'; product: Product; source: 'local' | 'open_food_facts'; code: string }
   | { kind: 'unknown'; code: string }
+  | { kind: 'check'; productId: number; entry?: HistoryEntry }
+  | { kind: 'checkUnknown'; code: string }
   | { kind: 'label'; code: string };
 type Message = { tone: 'mint' | 'butter' | 'rose'; text: string };
 
@@ -27,7 +30,8 @@ const NEW = -1;
 
 /**
  * Camera scanner (mockup "Scan"). "Items" scans products and then asks what to do: add, use up, or
- * use the code as a box label. "Labels" scans box and place labels: a known one opens its box, a new
+ * use the code as a box label. "Check" scans or searches a product to see whether it is at home, what
+ * the household thought of it and whether it is on never buy; it never adds anything. "Labels" scans box and place labels: a known one opens its box, a new
  * one is linked to a box or place, or to a new one.
  */
 export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; placeId?: number }) {
@@ -36,7 +40,8 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
   const qc = useQueryClient();
   const insets = useSafeAreaInsets();
   const [permission, requestPermission] = useCameraPermissions();
-  const [tab, setTab] = useState<Tab>(initial === 'label' ? 'labels' : 'items');
+  const [tab, setTab] = useState<Tab>(initial === 'label' ? 'labels' : initial === 'check' ? 'check' : 'items');
+  const [search, setSearch] = useState('');
   const [action, setAction] = useState<Action>(initial === 'use' ? 'use' : 'add');
   const [torch, setTorch] = useState(false);
   const [found, setFound] = useState<Found | null>(null);
@@ -87,6 +92,16 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
       }
       if (!productCodeOk(barcode)) {
         setMessage({ tone: 'butter', text: t('scan.badCode', { code: barcode }) });
+        return;
+      }
+      if (tab === 'check') {
+        try {
+          const h = await checkByBarcode(barcode);
+          setFound({ kind: 'check', productId: h.product.id, entry: h });
+        } catch (e) {
+          if (e instanceof ApiError && e.status === 404) setFound({ kind: 'checkUnknown', code: gtin13(barcode) });
+          else throw e;
+        }
         return;
       }
       const r = await byBarcode(barcode);
@@ -142,12 +157,12 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
         <IconButton glyph="close" label={t('common.close')} onPress={nav.back} />
         <Segmented style={{ flex: 1, backgroundColor: 'rgba(21,22,19,0.85)' }} value={tab} role="tab"
           onChange={(v) => { setTab(v); reset(); setMessage(null); }}
-          options={[['items', t('scan.tab.items')], ['labels', t('scan.tab.labels')]]} />
+          options={[['items', t('scan.tab.items')], ['check', t('scan.tab.check')], ['labels', t('scan.tab.labels')]]} />
         <IconButton glyph="torch" label={t('scan.torch')} light={torch} onPress={() => setTorch((v) => !v)} />
       </View>
 
-      {/* Viewfinder */}
-      {!found && !manual && (
+      {/* Viewfinder (hidden while searching in Check, so the results have room) */}
+      {!found && !manual && !(tab === 'check' && search.trim()) && (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 18, paddingHorizontal: 30 }}>
           {camera && (
             <View style={{ minHeight: 30, paddingHorizontal: 12, paddingVertical: 5, borderRadius: radii.chip, justifyContent: 'center',
@@ -168,9 +183,19 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
             {!camera ? (permission && !permission.granted ? t('scan.noPermission') : t('scan.noCamera')) : t(`scan.hint.${tab}`)}
           </Text>
           {permission && !permission.granted && Platform.OS !== 'web' && <Button small kind="light" label={t('scan.allowCamera')} onPress={requestPermission} />}
-          {message && <View style={{ alignSelf: 'stretch' }}><Note tone={message.tone}>{message.text}</Note></View>}
-          <Button small kind="quiet" icon="edit" label={t(tab === 'labels' ? 'scan.typeLabel' : 'scan.typeCode')} onPress={() => setManual(true)} />
+          {message && tab !== 'check' && <View style={{ alignSelf: 'stretch' }}><Note tone={message.tone}>{message.text}</Note></View>}
+          {tab !== 'check' && <Button small kind="quiet" icon="edit" label={t(tab === 'labels' ? 'scan.typeLabel' : 'scan.typeCode')} onPress={() => setManual(true)} />}
         </View>
+      )}
+
+      {/* Check: a search field under the camera; a barcode typed here is looked up as if scanned. */}
+      {tab === 'check' && !found && !manual && (
+        <Sheet>
+          <Field value={search} onChange={setSearch} placeholder={t('history.searchPlaceholder')}
+            onSubmit={() => { const v = search.trim(); if (/^\d{8,14}$/.test(v)) lookup(v); }} />
+          {message && <Note tone={message.tone}>{message.text}</Note>}
+          <CheckResults q={search.trim()} onPick={(productId, entry) => setFound({ kind: 'check', productId, entry })} />
+        </Sheet>
       )}
 
       {manual && !found && (
@@ -193,6 +218,21 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
       {found?.kind === 'unknown' && (
         <UnknownPanel barcode={found.code} onLabel={() => asLabel(found.code)} onCancel={reset} onRescan={() => { reset(); setManual(false); }}
           onCreated={(p) => setFound({ kind: 'product', product: p, source: 'local', code: found.code })} />
+      )}
+      {found?.kind === 'check' && (
+        <Sheet><CheckPanel key={found.productId} productId={found.productId} initial={found.entry} onClose={reset} /></Sheet>
+      )}
+      {found?.kind === 'checkUnknown' && (
+        <Sheet>
+          <View style={[s.row, { justifyContent: 'space-between' }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.h2}>{t('history.unknown')}</Text>
+              <Text style={s.muted}>{t('history.unknownHint', { code: found.code })}</Text>
+            </View>
+            <IconButton glyph="close" label={t('common.close')} onPress={reset} size={36} />
+          </View>
+          <Button kind="outline" icon="scan" label={t('scan.scanAgain')} onPress={reset} />
+        </Sheet>
       )}
       {found?.kind === 'label' && (
         <LabelPanel code={found.code} onCancel={reset}
@@ -467,6 +507,17 @@ async function byBarcode(code: string) {
     return await api.byBarcode(norm);
   } catch (e) {
     if (norm !== code && e instanceof ApiError && e.status === 404) return api.byBarcode(code);
+    throw e;
+  }
+}
+
+/** The Check view for a barcode, by its EAN-13 form first, then as read (like byBarcode, but adds nothing). */
+async function checkByBarcode(code: string) {
+  const norm = gtin13(code);
+  try {
+    return await api.checkBarcode(norm);
+  } catch (e) {
+    if (norm !== code && e instanceof ApiError && e.status === 404) return api.checkBarcode(code);
     throw e;
   }
 }
