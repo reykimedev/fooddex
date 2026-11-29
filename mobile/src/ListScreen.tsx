@@ -91,6 +91,24 @@ export function ListScreen() {
   const refresh = () => { setRefreshing(true); void qc.invalidateQueries().finally(() => setRefreshing(false)); };
   const toggle = useMutation({ mutationFn: (e: ListEntry) => api.updateEntry(e.id, { done: !e.done }), onSuccess: refresh });
   const clear = useMutation({ mutationFn: () => api.clearDone(listId!), onSuccess: refresh });
+  // X on a tile: off the list without buying it, so it doesn't count as bought. The toast can undo it.
+  const [removed, setRemoved] = useState<ListEntry | null>(null);
+  const remove = useMutation({
+    mutationFn: (e: ListEntry) => api.deleteEntry(e.id).then(() => e),
+    onSuccess: (e) => { setRemoved(e); refresh(); },
+  });
+  const undo = useMutation({
+    mutationFn: (e: ListEntry) => api.addEntry(e.list_id, {
+      name: e.name, note: e.note, category: e.category, product_id: e.product_id ?? undefined, type_id: e.type_id ?? undefined,
+      chain_id: e.chain_id, amount: e.amount, unit: e.unit, form: e.form, labels: e.labels,
+    }),
+    onSuccess: () => { setRemoved(null); refresh(); },
+  });
+  useEffect(() => {
+    if (!removed) return;
+    const timer = setTimeout(() => setRemoved(null), 4000);
+    return () => clearTimeout(timer);
+  }, [removed]);
   const l = list.data;
   const { open, done, aisleOf } = useMemo(() => split(l), [l]);
   // Brands of the exact products on the list (picked from scanned items).
@@ -108,7 +126,7 @@ export function ListScreen() {
       {open.map(({ entry: e, colour, onlyAt }) => (
         <EntryTile key={e.id} entry={e} colour={colour} sub={[amountLabel(e.amount, e.unit), packSize(e), e.note || brandOf(e) || (onlyAt ? t('list.onlyAtShort', { chain: onlyAt }) : '')].filter(Boolean).join(' · ') || undefined}
           badge={e.reason === 'used_up' ? '0' : e.reason === 'restock' ? 'min' : undefined}
-          hint={t('list.longPress')} onPress={() => toggle.mutate(e)} onLongPress={() => setEditing(e)} />
+          hint={t('list.longPress')} onPress={() => toggle.mutate(e)} onLongPress={() => setEditing(e)} onRemove={() => remove.mutate(e)} />
       ))}
     </Grid>
   );
@@ -173,6 +191,17 @@ export function ListScreen() {
         <AddBar text={text} setText={setText} adding={adding} setAdding={setAdding} list={l} listId={listId} onScan={() => setChecking(true)} />
       )}
 
+      {removed && (
+        <View accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 16, right: 16, bottom: 96, flexDirection: 'row', alignItems: 'center', gap: 10,
+          paddingVertical: 10, paddingHorizontal: 14, borderRadius: radii.card, backgroundColor: dark.text }}>
+          <Glyph name="trash" size={18} color={dark.ink} />
+          <Text style={{ flex: 1, color: dark.ink, fontWeight: '600' }} numberOfLines={1}>{t('list.removed', { name: removed.name })}</Text>
+          <Pressable onPress={() => undo.mutate(removed)} disabled={undo.isPending} hitSlop={8} accessibilityRole="button">
+            <Text style={{ color: brand.green, fontWeight: '700' }}>{t('list.undo')}</Text>
+          </Pressable>
+        </View>
+      )}
+
       <DetailsSheet key={editing?.id ?? 0} entry={editing} aisle={editing ? aisleOf.get(editing.id) ?? null : null} store={l?.store ?? null}
         onToggle={(e) => toggle.mutate(e)} onClose={() => setEditing(null)} onMove={(e) => { setEditing(null); setMoving(e); }} />
       {l && <CheckSheet open={checking} list={l} onClose={() => setChecking(false)} />}
@@ -231,18 +260,19 @@ function Grid({ children }: { children: ReactNode }) {
   );
 }
 
-function EntryTile({ entry: e, colour, sub, badge, hint, onPress, onLongPress }: {
-  entry: ListEntry; colour: string; sub?: string; badge?: string; hint?: string; onPress: () => void; onLongPress: () => void;
+function EntryTile({ entry: e, colour, sub, badge, hint, onPress, onLongPress, onRemove }: {
+  entry: ListEntry; colour: string; sub?: string; badge?: string; hint?: string; onPress: () => void; onLongPress: () => void; onRemove?: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <TileView tile={{ key: String(e.id), name: e.name, icon: suggestIcon(e.name), colour, sub, badge }} done={e.done}
-      onPress={onPress} onLongPress={onLongPress} role="checkbox" checked={e.done} hint={hint} />
+      onPress={onPress} onLongPress={onLongPress} onRemove={onRemove} removeLabel={t('list.removeItem', { name: e.name })} role="checkbox" checked={e.done} hint={hint} />
   );
 }
 
-function TileView({ tile, done, dashed, plus, onPress, onLongPress, role = 'button', checked, hint }: {
+function TileView({ tile, done, dashed, plus, onPress, onLongPress, onRemove, removeLabel, role = 'button', checked, hint }: {
   tile: Tile; done?: boolean; dashed?: boolean; plus?: boolean; onPress: () => void; onLongPress?: () => void;
-  role?: 'button' | 'checkbox'; checked?: boolean; hint?: string;
+  onRemove?: () => void; removeLabel?: string; role?: 'button' | 'checkbox'; checked?: boolean; hint?: string;
 }) {
   const fg = done ? dark.faint : dark.text;
   return (
@@ -257,6 +287,12 @@ function TileView({ tile, done, dashed, plus, onPress, onLongPress, role = 'butt
         <View style={{ position: 'absolute', top: 5, left: 5, width: 18, height: 18, borderRadius: radii.badge, backgroundColor: tile.colour, alignItems: 'center', justifyContent: 'center' }}>
           <Glyph name="plus" size={13} color={dark.ink} stroke={2.6} />
         </View>
+      )}
+      {onRemove && !done && (
+        <Pressable onPress={onRemove} hitSlop={8} accessibilityRole="button" accessibilityLabel={removeLabel}
+          style={{ position: 'absolute', top: 3, left: 3, width: 22, height: 22, borderRadius: radii.badge, alignItems: 'center', justifyContent: 'center' }}>
+          <Glyph name="close" size={14} color={dark.muted} />
+        </Pressable>
       )}
       {!!tile.badge && !done && (
         <View style={{ position: 'absolute', top: 5, right: 5, backgroundColor: accents.butter, borderRadius: radii.badge, paddingHorizontal: 4 }}>
