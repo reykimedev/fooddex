@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { Alert, Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { api } from './api';
 import { checkDue } from './HomeScreen';
 import { itemColour, ItemSheetById } from './ItemScreen';
@@ -325,10 +325,8 @@ function PlaceForm({ place, onDone }: { place?: { id: number; name: string; icon
     onSuccess: (p) => { qc.invalidateQueries(); onDone(p.id); },
   });
   const remove = useMutation({ mutationFn: () => api.deletePlace(place!.id), onSuccess: () => { qc.invalidateQueries(); nav.tab('home'); } });
-  const confirmDelete = () => Alert.alert(t('place.delete'), t('place.deleteHint'), [
-    { text: t('common.cancel'), style: 'cancel' },
-    { text: t('place.delete'), style: 'destructive', onPress: () => remove.mutate() },
-  ]);
+  // A sheet, not Alert: Alert does nothing in browsers, so Delete did nothing on the web.
+  const [asking, setAsking] = useState(false);
   return (
     <View style={s.screen}>
       <BackHeader title={place ? place.name : t('place.new')} />
@@ -357,8 +355,16 @@ function PlaceForm({ place, onDone }: { place?: { id: number; name: string; icon
         <Choice label={t('place.checkEvery')} value={every} onChange={setEvery}
           options={[[null, t('place.never')], [7, t('place.weekly')], [14, t('place.twoWeeks')], [30, t('place.monthly')]]} />
         <Button label={place ? t('common.save') : t('place.create')} disabled={!name.trim() || save.isPending} onPress={() => save.mutate()} />
-        {place && <Button kind="danger" label={t('place.delete')} onPress={confirmDelete} />}
+        {place && <Button kind="danger" label={t('place.delete')} onPress={() => setAsking(true)} />}
       </ScrollView>
+      <Sheet open={asking} onClose={() => setAsking(false)}>
+        <Text style={s.h2}>{t('place.deleteTitle', { name: place?.name ?? '' })}</Text>
+        <Text style={s.muted}>{t('place.deleteHint')}</Text>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Button kind="quiet" label={t('common.cancel')} onPress={() => setAsking(false)} style={{ flex: 1 }} />
+          <Button kind="danger" label={t('place.delete')} disabled={remove.isPending} onPress={() => remove.mutate()} style={{ flex: 1 }} />
+        </View>
+      </Sheet>
     </View>
   );
 }
