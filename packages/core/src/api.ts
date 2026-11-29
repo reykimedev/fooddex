@@ -4,6 +4,7 @@ import type { PullResponse } from './sync/engine.ts';
 import {
   Aisle, ApiErrorBody, Chain, ListDetail, Placement, SignedIn, StoreDetail, User, ListEntry, Overview, Place, Product, ShoppingList, StockItem, Store, UseResult,
 } from './types.ts';
+import { Device } from './types.ts';
 
 const SyncPull = z.object({
   cursor: z.number(),
@@ -81,6 +82,13 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     createInvite: () => call(z.object({ token: z.string(), path: z.string() }), 'POST', '/auth/invites'),
     acceptInvite: (a: { token: string; username: string; display_name: string; password: string; client?: 'web' | 'app' }) =>
       call(SignedIn, 'POST', '/auth/accept', a),
+    updateMe: (a: { display_name: string }) => call(z.object({ user: User }), 'PATCH', '/auth/me', a),
+    changePassword: (a: { current_password: string; new_password: string }) =>
+      call(z.object({ signed_out: z.number() }), 'POST', '/auth/password', a),
+    devices: () => call(z.array(Device), 'GET', '/auth/sessions'),
+    revokeDevice: (id: number) => call(none, 'DELETE', `/auth/sessions/${id}`),
+    members: () => call(z.array(User), 'GET', '/auth/members'),
+    removeMember: (id: number) => call(none, 'DELETE', `/auth/members/${id}`),
 
     // Offline sync (packages/core/src/sync): what changed since a rev, and the queued changes.
     syncPull: (since: number) => call(SyncPull, 'GET', `/sync/pull?since=${since}`) as Promise<PullResponse>,

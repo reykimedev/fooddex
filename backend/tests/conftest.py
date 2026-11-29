@@ -1,5 +1,4 @@
 import pytest
-
 from fooddex import auth, create_app
 from fooddex.config import Settings
 

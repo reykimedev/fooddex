@@ -75,7 +75,6 @@ def test_rate_limit_follows_the_account_across_addresses(anon, client):
 
 def test_proxy_hops_read_the_client_address():
     from flask import request
-
     from fooddex.app import create_app
     from fooddex.config import Settings
 
@@ -126,3 +125,71 @@ def test_app_gets_a_token_when_joining(client, anon):
         },
     )
     assert r.status_code == 201 and r.get_json()["token"]
+
+
+def _phone(client, app):
+    """The owner signed in on a phone as well: returns a client using its bearer token."""
+    r = client.post("/api/auth/login", json={"username": "owner", "password": OWNER["password"], "client": "app"})
+    phone = app.test_client()
+    phone.environ_base["HTTP_AUTHORIZATION"] = f"Bearer {r.get_json()['token']}"
+    return phone
+
+
+def _member(client, app):
+    token = client.post("/api/auth/invites").get_json()["token"]
+    guest = app.test_client()
+    guest.environ_base["HTTP_X_FOODDEX"] = "1"
+    new = {"token": token, "username": "sam", "display_name": "Sam", "password": "another long one"}
+    assert guest.post("/api/auth/accept", json=new).status_code == 201
+    return guest
+
+
+def test_change_display_name(client):
+    r = client.patch("/api/auth/me", json={"display_name": "Kim"})
+    assert r.status_code == 200 and r.get_json()["user"]["display_name"] == "Kim"
+    assert client.get("/api/auth/me").get_json()["user"]["display_name"] == "Kim"
+    assert client.patch("/api/auth/me", json={"display_name": ""}).status_code == 422
+
+
+def test_change_password_signs_out_other_devices(client, app):
+    phone = _phone(client, app)
+    r = client.post("/api/auth/password", json={"current_password": "wrong", "new_password": "a new long password"})
+    assert r.status_code == 403
+    r = client.post(
+        "/api/auth/password", json={"current_password": OWNER["password"], "new_password": "a new long password"}
+    )
+    assert r.status_code == 200 and r.get_json() == {"signed_out": 1}
+    assert phone.get("/api/places").status_code == 401
+    assert client.get("/api/places").status_code == 200  # this one stays signed in
+    client.post("/api/auth/logout")
+    ok = {"username": "owner", "password": "a new long password"}
+    assert client.post("/api/auth/login", json=ok).status_code == 200
+
+
+def test_list_and_revoke_devices(client, app):
+    phone = _phone(client, app)
+    devices = client.get("/api/auth/sessions").get_json()
+    assert [d["client"] for d in devices] == ["app", "web"]
+    assert [d["current"] for d in devices] == [False, True]
+    assert client.delete(f"/api/auth/sessions/{devices[0]['id']}").status_code == 204
+    assert phone.get("/api/places").status_code == 401
+
+
+def test_cannot_revoke_someone_elses_device(client, app):
+    guest = _member(client, app)
+    mine = client.get("/api/auth/sessions").get_json()[0]["id"]
+    assert guest.delete(f"/api/auth/sessions/{mine}").status_code == 404
+    assert client.get("/api/places").status_code == 200
+
+
+def test_members_and_removal(client, app):
+    guest = _member(client, app)
+    people = client.get("/api/auth/members").get_json()
+    assert [(p["username"], p["role"]) for p in people] == [("owner", "owner"), ("sam", "member")]
+    sam = people[1]["id"]
+    assert guest.delete(f"/api/auth/members/{people[0]['id']}").status_code == 403
+    owner = people[0]["id"]
+    assert client.delete(f"/api/auth/members/{owner}").status_code == 409
+    assert client.delete(f"/api/auth/members/{sam}").status_code == 204
+    assert guest.get("/api/places").status_code == 401
+    assert [p["username"] for p in client.get("/api/auth/members").get_json()] == ["owner"]
