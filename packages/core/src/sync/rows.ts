@@ -126,6 +126,9 @@ export type StockRow = Base & {
   expires_on: string | null;
   opened_on: string | null;
   added_at?: string;
+  package_amount?: number | null;
+  package_unit?: string | null;
+  fill_percent?: number | null;
 };
 
 export type Tables = {

@@ -127,6 +127,15 @@ export const en = {
   'catalog.exportHint': 'A file with the items you made, to add good ones to the starter catalog for everyone.',
   'catalog.hidden': 'Hidden',
   'catalog.noProducts': 'No products yet. Scan a {{name}} in or pick this item on a product.',
+  'stock.title': 'This batch',
+  'stock.fill': 'How full is the open one?',
+  'stock.full': 'Full',
+  'stock.fillLeft': '{{percent}} % left',
+  'stock.size': 'Package size',
+  'stock.sizeHint': 'One package, as you bought it.',
+  'stock.amount': 'Amount',
+  'stock.openPlace': 'Open {{place}}',
+  'stock.edit': 'Size and fill level',
 };
 
 export const de: Record<keyof typeof en, string> = {
@@ -257,4 +266,13 @@ export const de: Record<keyof typeof en, string> = {
   'catalog.exportHint': 'Eine Datei mit deinen eigenen Artikeln, damit gute in den Startkatalog für alle kommen.',
   'catalog.hidden': 'Ausgeblendet',
   'catalog.noProducts': 'Noch keine Produkte. Scanne {{name}} ein oder wähle diesen Artikel bei einem Produkt.',
+  'stock.title': 'Diese Charge',
+  'stock.fill': 'Wie voll ist die offene?',
+  'stock.full': 'Voll',
+  'stock.fillLeft': 'Noch {{percent}} %',
+  'stock.size': 'Packungsgrösse',
+  'stock.sizeHint': 'Eine Packung, so wie gekauft.',
+  'stock.amount': 'Menge',
+  'stock.openPlace': '{{place}} öffnen',
+  'stock.edit': 'Grösse und Füllstand',
 };

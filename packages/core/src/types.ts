@@ -69,6 +69,10 @@ export const StockItem = z.object({
   days_left: z.number().nullable(),
   opened_on: z.string().nullable(),
   colour: Colour.nullable().optional(),
+  // One package's size ("500 g") and how full the open one is (0-100, null = full).
+  package_amount: z.number().nullable().default(null),
+  package_unit: z.string().nullable().default(null),
+  fill_percent: z.number().nullable().default(null),
 });
 export type StockItem = z.infer<typeof StockItem>;
 
@@ -90,6 +94,9 @@ export const ListEntry = z.object({
   labels: z.array(z.string()).default([]),
   amount: z.number().nullable().default(null),
   unit: z.string().nullable().default(null),
+  // The linked product's package size, so the list says which pack.
+  package_amount: z.number().nullable().default(null),
+  package_unit: z.string().nullable().default(null),
 });
 export type ListEntry = z.infer<typeof ListEntry>;
 

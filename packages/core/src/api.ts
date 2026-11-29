@@ -20,6 +20,9 @@ type ProductPatch = Partial<
   >
 >;
 type EntryFields = { form?: string | null; labels?: string[]; amount?: number | null; unit?: string | null };
+/** Package size and how full the open one is; amounts change only through add and use. */
+export type StockPatch = { package_amount?: number | null; package_unit?: string | null; fill_percent?: number | null };
+type StockFields = { package_amount?: number | null; package_unit?: string | null; fill_percent?: number | null };
 type TypeFields = {
   name_de?: string;
   name_en?: string;
@@ -145,11 +148,12 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
       const q = new URLSearchParams(Object.entries(filter).map(([k, v]) => [k, String(v)]));
       return call(z.array(StockItem), 'GET', `/stock?${q}`);
     },
-    addStock: (s: { product_id: number; place_id: number; quantity?: number; unit?: string; expires_on?: string | null }) =>
+    addStock: (s: { product_id: number; place_id: number; quantity?: number; unit?: string; expires_on?: string | null } & StockFields) =>
       call(StockItem, 'POST', '/stock', s),
     useStock: (id: number, amount = 1) => call(UseResult, 'POST', `/stock/${id}/use`, { amount }),
 
     moveStock: (id: number, placeId: number) => call(StockItem, 'POST', `/stock/${id}/move`, { place_id: placeId }),
+    updateStock: (id: number, patch: StockPatch) => call(StockItem, 'PATCH', `/stock/${id}`, patch),
 
     lists: () => call(z.array(ShoppingList), 'GET', '/lists'),
     list: (id: number, storeId?: number) => call(ListDetail, 'GET', `/lists/${id}${storeId ? `?store_id=${storeId}` : ''}`),

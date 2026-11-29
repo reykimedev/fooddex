@@ -66,7 +66,16 @@ export type ActionData = {
   'place.update': { name?: string; icon?: string; colour?: string; label_code?: string | null; check_every_days?: number | null; position?: number };
   'place.checked': Record<string, never>;
   'place.delete': Record<string, never>;
-  'stock.add': { product_uid: string; place_uid: string; quantity?: number; unit?: string; expires_on?: string | null };
+  'stock.add': {
+    product_uid: string;
+    place_uid: string;
+    quantity?: number;
+    unit?: string;
+    expires_on?: string | null;
+    package_amount?: number | null;
+    package_unit?: string | null;
+    fill_percent?: number | null;
+  };
   'stock.use': { amount?: number; entry_uid?: string | null };
   'stock.move': { place_uid: string };
   /** "Not here" in the shop: one place (chain or branch), one subject, one kind. */
@@ -85,6 +94,7 @@ export type ActionData = {
   'category.update': CategoryFields & { position?: number; hidden?: boolean };
   /** Where the household's own category's items go; "Other" when left out. */
   'category.delete': { into_uid?: string | null };
+  'stock.update': { package_amount?: number | null; package_unit?: string | null; fill_percent?: number | null };
 };
 export type ActionType = keyof ActionData;
 
@@ -502,8 +512,18 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
       if (t.stock[uid] || !t.products[productUid] || !t.places[placeUid]) return;
       const unit = d.unit ?? 'pcs';
       const expires = d.expires_on ?? null;
+      // As services.add_stock: without a size the product's, and another size is another batch.
+      const product = t.products[productUid];
+      const size = d.package_amount ?? product.package_amount ?? null;
+      const sizeUnit = size == null ? null : d.package_amount != null ? (d.package_unit ?? null) : (product.package_unit ?? null);
       const batch = Object.values(t.stock).find(
-        (s) => s.product_uid === productUid && s.place_uid === placeUid && s.unit === unit && s.expires_on === expires,
+        (s) =>
+          s.product_uid === productUid &&
+          s.place_uid === placeUid &&
+          s.unit === unit &&
+          s.expires_on === expires &&
+          (s.package_amount ?? null) === size &&
+          (s.package_unit ?? null) === sizeUnit,
       );
       tickBought(t, t.products[productUid]);
       if (batch) {
@@ -511,7 +531,18 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
         aliases[uid] = batch.uid;
         return;
       }
-      t.stock[uid] = { uid, product_uid: productUid, place_uid: placeUid, quantity: d.quantity ?? 1, unit, expires_on: expires, opened_on: null };
+      t.stock[uid] = {
+        uid,
+        product_uid: productUid,
+        place_uid: placeUid,
+        quantity: d.quantity ?? 1,
+        unit,
+        expires_on: expires,
+        opened_on: null,
+        package_amount: size,
+        package_unit: sizeUnit,
+        fill_percent: d.fill_percent ?? null,
+      };
       return;
     }
     case 'stock.use': {
@@ -520,7 +551,8 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
       if (!item) return;
       const rest = Math.round((item.quantity - Math.min(d.amount ?? 1, item.quantity)) * 1000) / 1000;
       if (rest <= 0) delete t.stock[uid];
-      else t.stock[uid] = { ...item, quantity: rest } as StockRow;
+      // The open one is used up, the next is full (as services.use).
+      else t.stock[uid] = { ...item, quantity: rest, fill_percent: (d.amount ?? 1) >= 1 ? null : (item.fill_percent ?? null) } as StockRow;
       const product = t.products[item.product_uid];
       if (!product) return;
       const left = inStock(t, product.uid);
@@ -581,5 +613,14 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
     case 'rule.delete':
       removeRow(t, 'rules', uid);
       return;
+    case 'stock.update': {
+      const d = a.data as ActionData['stock.update'];
+      const item = t.stock[uid];
+      if (!item) return;
+      const next = { ...item, ...d };
+      if (next.package_amount == null) next.package_unit = null;
+      t.stock[uid] = next;
+      return;
+    }
   }
 }

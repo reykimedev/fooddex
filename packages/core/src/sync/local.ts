@@ -217,6 +217,9 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       days_left: daysLeft(s.expires_on),
       opened_on: s.opened_on,
       colour: (product?.colour as StockItem['colour']) ?? null,
+      package_amount: s.package_amount ?? null,
+      package_unit: s.package_unit ?? null,
+      fill_percent: s.fill_percent ?? null,
     };
   };
   const entryOut = (t: Tables, e: EntryRow): ListEntry => {
@@ -238,6 +241,8 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       labels: e.labels ?? [],
       amount: e.amount ?? null,
       unit: e.unit ?? null,
+      package_amount: (e.product_uid && t.products[e.product_uid]?.package_amount) || null,
+      package_unit: (e.product_uid && t.products[e.product_uid]?.package_unit) || null,
     };
   };
   const storeOut = (t: Tables, s: StoreRow): Store => {
@@ -418,6 +423,9 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
         quantity: s.quantity,
         unit: s.unit,
         expires_on: s.expires_on,
+        package_amount: s.package_amount,
+        package_unit: s.package_unit,
+        fill_percent: s.fill_percent,
       });
       return after((v) => stockOut(v, v.stock[uid]));
     },
@@ -431,6 +439,11 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
         left: product ? inStock(v, product) : 0,
         added_to_list: v.entries[entry] ? entryOut(v, v.entries[entry]) : null,
       }));
+    },
+    updateStock: async (id, patch) => {
+      const t = engine.view;
+      const uid = await queue('stock.update', patch, uidFor(t, 'stock', id));
+      return after((v) => stockOut(v, v.stock[uid]));
     },
     moveStock: async (id, placeId) => {
       const t = engine.view;
