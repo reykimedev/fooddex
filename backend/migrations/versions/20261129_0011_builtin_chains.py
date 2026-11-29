@@ -1,19 +1,22 @@
 """built-in Swiss chains: builtin_key and kind on chains, and which built-ins were added once
 
-Revision ID: 0010
-Revises: 0009
+Revision ID: 0011
+Revises: 0010
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0010"
-down_revision = "0009"
+revision = "0011"
+down_revision = "0010"
 branch_labels = None
 depends_on = None
 
 
 def upgrade() -> None:
+    # Servers updated between #44 and the categories migration ran this as "0010": nothing left to do there.
+    if "builtin_key" in {c["name"] for c in sa.inspect(op.get_bind()).get_columns("store_chains")}:
+        return
     with op.batch_alter_table("store_chains") as batch_op:
         batch_op.add_column(sa.Column("builtin_key", sa.String(length=40), nullable=True))
         batch_op.add_column(sa.Column("kind", sa.String(length=20), server_default="supermarket", nullable=False))

@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from fooddex import availability as av
-from fooddex.models import Aisle, ItemPlacement, ItemType, ListEntry, Product, ShoppingList, StockItem, Store
+from fooddex.models import Aisle, Category, ItemPlacement, ItemType, ListEntry, Product, ShoppingList, StockItem, Store
 from fooddex.off import FORM_CATEGORY, SHOWN_LABELS
 
 
@@ -339,7 +339,8 @@ def sorted_entries(s: Session, entries: list[ListEntry], store: Store | None) ->
 
     An item placed in an aisle goes there; otherwise frozen and tinned items go to those aisles, and the
     rest follows its category. Entries whose
-    category no aisle has come last, grouped by category, A to Z. Without a store: by category.
+    category no aisle has come last, grouped by category in the household's category order. Without a
+    store: by category, in that order.
     Items not to be had here come at the very end (fooddex.availability): first those sold only elsewhere,
     one group per place ("Coop, Denner"), then those this branch never has, then those out of stock today.
     Each group says why in `away` (elsewhere | never_here | out_today) and where in `where`.
@@ -350,6 +351,7 @@ def sorted_entries(s: Session, entries: list[ListEntry], store: Store | None) ->
     by_name = {a.name.lower(): a for a in aisles}
     by_category = {c: a for a in aisles for c in a.categories}
     groups: dict[tuple[int, str], dict] = {}
+    order: dict[str, int] = {k: p for k, p in s.execute(select(Category.key, Category.position))}
     away_titles = {"never_here": "Not at this branch", "out_today": "Out of stock today"}
     for e in entries:
         w = av.where(rules, av.Subject.of_entry(e)) if store else None
@@ -384,7 +386,7 @@ def sorted_entries(s: Session, entries: list[ListEntry], store: Store | None) ->
                 {"title": aisle.name, "aisle_id": aisle.id, "only_at": None, "away": None, "where": [], "entries": []},
             )
         else:
-            key = (10**6, category.lower())
+            key = (10**6 + order.get(category, 10**5), category.lower())
             g = groups.setdefault(
                 key,
                 {"title": category, "aisle_id": None, "only_at": None, "away": None, "where": [], "entries": []},

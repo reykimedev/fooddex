@@ -146,3 +146,23 @@ def test_count_swiss_prices_in_dump():
     lines = [json.dumps(item(i, 1.0 + i, code=str(i % 2))) for i in range(3)]
     lines.append(json.dumps(item(9, 2.0, currency="EUR")))
     assert open_prices.count(lines) == {"prices": 4, "chf_prices": 3, "chf_last_year": 3, "chf_products": 2}
+
+
+def test_type_price_range_spans_its_products(client, milk):
+    t = client.post("/api/types", json={"name_de": "Testmilch", "category": "Dairy"}).get_json()
+    oat = client.post("/api/products", json={"name": "Oat drink 1 l", "category": "Dairy"}).get_json()
+    plain = client.post("/api/products", json={"name": "Water 1 l", "category": "Drinks"}).get_json()
+    for p in (milk, oat, plain):
+        assert client.patch(f"/api/products/{p['id']}", json={"type_id": t["id"]}).status_code == 200
+    add(client, milk["id"], 160)
+    add(client, oat["id"], 240)
+    data = client.get(f"/api/types/{t['id']}/prices").get_json()
+    assert (data["min_cents"], data["max_cents"]) == (160, 240)
+    assert [p["name"] for p in data["products"]] == ["Milk 1 l", "Oat drink 1 l"]
+
+
+def test_type_without_prices_has_no_range(client):
+    t = client.post("/api/types", json={"name_de": "Leer", "category": "Other"}).get_json()
+    data = client.get(f"/api/types/{t['id']}/prices").get_json()
+    assert data["min_cents"] is None and data["products"] == []
+    assert client.get("/api/types/99999/prices").status_code == 404

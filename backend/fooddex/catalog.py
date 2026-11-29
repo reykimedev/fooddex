@@ -40,6 +40,9 @@ def sync_catalog(s: Session) -> int:
     Starter items the household never edited (`customised`) also take the catalog's newer names, icons,
     categories and tags; edited ones keep the household's version.
     """
+    from fooddex.categories import sync_categories
+
+    sync_categories(s)  # first, so the types' categories land on the starter rows
     have = {t.key: t for t in s.scalars(select(ItemType).where(ItemType.key.is_not(None)))}
     added = 0
     for item in ITEMS:

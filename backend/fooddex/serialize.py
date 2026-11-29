@@ -3,6 +3,7 @@ from datetime import date
 from fooddex.models import (
     Aisle,
     Brand,
+    Category,
     ItemPlacement,
     ItemType,
     ListEntry,
@@ -182,6 +183,23 @@ def shopping_list(sl: ShoppingList) -> dict:
         "position": sl.position,
         "auto_store": sl.auto_store,
         "open_count": sum(1 for e in sl.entries if not e.done),
+    }
+
+
+def category(c: Category, items: int = 0, products: int = 0) -> dict:
+    return {
+        "id": c.id,
+        "uid": c.uid,
+        "key": c.key,
+        "name_de": c.name_de,
+        "name_en": c.name_en,
+        "icon": c.icon,
+        "colour": c.colour,
+        "position": c.position,
+        "starter": c.starter,
+        "hidden": c.hidden,
+        "item_count": items,
+        "product_count": products,
     }
 
 

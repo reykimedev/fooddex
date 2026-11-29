@@ -7,23 +7,7 @@ from fooddex import schemas, serialize, services
 from fooddex.api import api, body, db
 from fooddex.api.inventory import _raise
 from fooddex.errors import ApiError, not_found
-from fooddex.models import Aisle, ItemPlacement, ListEntry, Product, Store, StoreChain
-
-DEFAULT_CATEGORIES = [
-    "Fruit and veg",
-    "Bakery",
-    "Dairy",
-    "Meat and fish",
-    "Frozen",
-    "Drinks",
-    "Breakfast",
-    "Pasta and rice",
-    "Spices and sauces",
-    "Tins and jars",
-    "Snacks",
-    "Household",
-    "Other",
-]
+from fooddex.models import Aisle, ItemPlacement, Store, StoreChain
 
 
 def _owner(s, chain_id: int | None, store_id: int | None) -> tuple[int | None, int | None]:
@@ -52,13 +36,6 @@ def _take_categories(s, aisle: Aisle, categories: list[str]) -> None:
         if set(other.categories or []) & set(cats):
             other.categories = [c for c in other.categories if c not in cats]
     aisle.categories = cats
-
-
-@api.get("/categories")
-def categories():
-    with db().session() as s:
-        used = set(s.scalars(select(Product.category))) | set(s.scalars(select(ListEntry.category)))
-        return jsonify(DEFAULT_CATEGORIES + sorted(used - set(DEFAULT_CATEGORIES)))
 
 
 # Chains and branches
