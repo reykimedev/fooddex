@@ -51,25 +51,40 @@ export function FillBehind({ percent, colour }: { percent: number | null; colour
 export function StockSheet({ item, onClose, onOpenPlace }: { item: StockItem | null; onClose: () => void; onOpenPlace?: () => void }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  // What is typed, for the batch it was typed for; another batch starts from its own size.
-  const [draft, setDraft] = useState<{ id: number; amount: string; unit: string } | null>(null);
-  const mine = draft && item && draft.id === item.id ? draft : null;
-  const amount = mine?.amount ?? (item?.package_amount ? num(item.package_amount) : '');
-  const unit = mine?.unit ?? item?.package_unit ?? 'g';
-  const setAmount = (v: string) => item && setDraft({ id: item.id, amount: v, unit });
-  const setUnit = (v: string) => item && setDraft({ id: item.id, amount, unit: v });
+  // What is typed or picked, for the batch it was for; another batch starts from its own values.
+  type Draft = { amount: string; unit: string; fill: number | null; other: string };
+  const [draft, setDraft] = useState<(Draft & { id: number }) | null>(null);
+  const start: Draft = {
+    amount: item?.package_amount ? num(item.package_amount) : '',
+    unit: item?.package_unit ?? 'g',
+    fill: item?.fill_percent ?? null,
+    other: item?.fill_percent != null && !fillSteps.includes(item.fill_percent as never) ? String(item.fill_percent) : '',
+  };
+  const d: Draft = draft && item && draft.id === item.id ? draft : start;
+  const edit = (patch: Partial<Draft>) => item && setDraft({ ...d, ...patch, id: item.id });
   const save = useMutation({
     mutationFn: (patch: Parameters<typeof api.updateStock>[1]) => api.updateStock(item!.id, patch),
     onSuccess: () => qc.invalidateQueries(),
   });
+  const pick = (fill: number | null) => { edit({ fill, other: '' }); save.mutate({ fill_percent: fill }); };
+  // A typed percent ("35"), kept between 1 and 100; 100 is full.
+  const saveOther = () => {
+    const n = Math.round(Number(d.other.replace(',', '.').replace('%', '')));
+    if (!d.other.trim() || !Number.isFinite(n)) return;
+    const fill = Math.min(100, Math.max(1, n));
+    const next = fill === 100 ? null : fill;
+    if (next === d.fill && next === item?.fill_percent) return;
+    edit({ fill: next, other: next === null ? '' : String(next) });
+    save.mutate({ fill_percent: next });
+  };
   const saveSize = () => {
     if (!item) return;
-    const n = Number(amount.replace(',', '.'));
-    const next = amount.trim() && n > 0 ? n : null;
-    if (next === item.package_amount && (next === null || unit === item.package_unit)) return;
-    save.mutate({ package_amount: next, package_unit: next === null ? null : unit });
+    const n = Number(d.amount.replace(',', '.'));
+    const next = d.amount.trim() && n > 0 ? n : null;
+    if (next === item.package_amount && (next === null || d.unit === item.package_unit)) return;
+    save.mutate({ package_amount: next, package_unit: next === null ? null : d.unit });
   };
-  const close = () => { saveSize(); setDraft(null); onClose(); };
+  const close = () => { saveOther(); saveSize(); setDraft(null); onClose(); };
 
   return (
     <Sheet open={!!item} onClose={close}>
@@ -79,16 +94,24 @@ export function StockSheet({ item, onClose, onOpenPlace }: { item: StockItem | n
             <Text style={s.muted}>{t('stock.title')}</Text>
             <Text style={{ fontSize: 20, fontWeight: '700' }} numberOfLines={1}>{item.product_name}</Text>
           </View>
-          <Choice label={t('stock.fill')} value={item.fill_percent as (typeof fillSteps)[number]}
-            onChange={(v) => save.mutate({ fill_percent: v })}
-            options={fillSteps.map((v) => [v, v === null ? t('stock.full') : `${v} %`])} />
+          <View style={{ gap: 8 }}>
+            <Choice label={t('stock.fill')} value={fillSteps.includes(d.fill as never) && !d.other ? (d.fill as (typeof fillSteps)[number]) : (-1 as never)}
+              onChange={pick} options={fillSteps.map((v) => [v, v === null ? t('stock.full') : `${v} %`])} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <View style={{ width: 110 }}>
+                <Field value={d.other} onChange={(v) => edit({ other: v })} keyboard="numeric" placeholder={t('stock.otherPercent')} onSubmit={saveOther} />
+              </View>
+              <Text style={s.muted}>%</Text>
+              <FillBar percent={d.fill} width={80} />
+            </View>
+          </View>
           <View style={{ gap: 6 }}>
             <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
               <View style={{ width: 110 }}>
-                <Field label={t('stock.size')} value={amount} onChange={setAmount} keyboard="numeric" placeholder="500" onSubmit={saveSize} />
+                <Field label={t('stock.size')} value={d.amount} onChange={(v) => edit({ amount: v })} keyboard="numeric" placeholder="500" onSubmit={saveSize} />
               </View>
               <View style={{ flex: 1 }}>
-                <Choice value={unit} onChange={setUnit} options={sizeUnits.map((u) => [u, u])} />
+                <Choice value={d.unit} onChange={(v) => edit({ unit: v })} options={sizeUnits.map((u) => [u, u])} />
               </View>
             </View>
             <Text style={s.muted}>{t('stock.sizeHint')}</Text>

@@ -136,6 +136,7 @@ export const en = {
   'stock.amount': 'Amount',
   'stock.openPlace': 'Open {{place}}',
   'stock.edit': 'Size and fill level',
+  'stock.otherPercent': 'Other',
 };
 
 export const de: Record<keyof typeof en, string> = {
@@ -275,4 +276,5 @@ export const de: Record<keyof typeof en, string> = {
   'stock.amount': 'Menge',
   'stock.openPlace': '{{place}} öffnen',
   'stock.edit': 'Grösse und Füllstand',
+  'stock.otherPercent': 'Andere',
 };
