@@ -17,6 +17,7 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import delete, event, func, insert, select, update
 from sqlalchemy.orm import Session
 
+from fooddex import live
 from fooddex.models import (
     Aisle,
     ItemPlacement,
@@ -90,6 +91,12 @@ def _stamp(session: Session, _ctx, _instances) -> None:
 
 
 @event.listens_for(Session, "after_commit")
+def _committed(session: Session) -> None:
+    rev = session.info.pop(_REV_KEY, None)
+    if rev is not None:
+        live.changes.changed(rev)
+
+
 @event.listens_for(Session, "after_rollback")
 def _forget_rev(session: Session) -> None:
     session.info.pop(_REV_KEY, None)

@@ -24,4 +24,4 @@ USER fooddex
 VOLUME /data
 EXPOSE 8000
 HEALTHCHECK CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"
-CMD ["sh", "-c", "python -m fooddex migrate && exec gunicorn -b 0.0.0.0:8000 -w 1 --threads 8 'fooddex:create_app()'"]
+CMD ["sh", "-c", "python -m fooddex migrate && exec gunicorn -b 0.0.0.0:8000 -w 1 --threads 32 'fooddex:create_app()'"]

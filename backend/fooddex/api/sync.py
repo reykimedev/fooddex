@@ -15,8 +15,8 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from fooddex import live, services, sync
 from fooddex import schemas as sc
-from fooddex import services, sync
 from fooddex.api import api, body, db
 from fooddex.errors import ApiError
 from fooddex.models import (
@@ -41,6 +41,23 @@ def sync_pull():
     since = request.args.get("since", default=0, type=int)
     with db().session() as s:
         return jsonify(sync.pull(s, since))
+
+
+@api.get("/sync/wait")
+def sync_wait():
+    """Answers once the household's counter is past `since`, or after `wait` seconds (at most 25)."""
+    since = request.args.get("since", default=0, type=int)
+    seconds = min(max(request.args.get("wait", default=live.MAX_WAIT_SECONDS, type=float), 0), live.MAX_WAIT_SECONDS)
+
+    def read() -> int:
+        with db().session() as s:
+            return sync.cursor(s)[0]
+
+    try:
+        rev = live.changes.wait(since, seconds, read)
+    except live.Full:
+        raise ApiError(503, "busy", "Too many apps are waiting for changes; try again later") from None
+    return jsonify({"cursor": rev, "changed": rev > since})
 
 
 @api.post("/sync/push")
