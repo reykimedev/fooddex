@@ -114,6 +114,9 @@ def test_scan_finds_builtin_product_without_the_network(data, monkeypatch):
     assert p["found"] == "open_food_facts" and p["source"] == "off" and p["name"] == "Vollmilch 1 l"
     assert p["details"]["brands"] == ["Emmi", "Migros"]
     assert c.get("/api/products/barcode/7610000000017").get_json()["found"] == "local"
+    # First scan, found on Open Food Facts: in the history right away, not in stock.
+    h = c.get("/api/history/barcode/7610000000017").get_json()
+    assert h["in_history"] and h["stock"] == [] and h["times_added"] == 0
 
 
 def test_details_of_a_hand_made_product_are_empty():

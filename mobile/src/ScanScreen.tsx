@@ -100,8 +100,15 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
           const h = await checkByBarcode(barcode);
           setFound({ kind: 'check', productId: h.product.id, entry: h });
         } catch (e) {
-          if (e instanceof ApiError && e.status === 404) setFound({ kind: 'checkUnknown', code: gtin13(barcode) });
-          else throw e;
+          if (!(e instanceof ApiError && e.status === 404)) throw e;
+          // Never scanned here: ask Open Food Facts. Found there, the server adds it to the history at once.
+          try {
+            const p = await byBarcode(barcode);
+            setFound({ kind: 'check', productId: p.id });
+          } catch (e2) {
+            if (e2 instanceof ApiError && e2.status === 404) setFound({ kind: 'checkUnknown', code: gtin13(barcode) });
+            else throw e2;
+          }
         }
         return;
       }
@@ -428,41 +435,31 @@ function LabelPanel({ code, onLinked, onCancel }: { code: string; onLinked: (p: 
 }
 
 /**
- * Check found nothing for this code. "Add to history" looks it up like a scan in Items does (the built-in
- * Open Food Facts data, then Open Food Facts online); if nobody knows it, a name is enough.
+ * Nobody knows this code: not the household, not Open Food Facts (asked already, see lookup).
+ * A name is enough to add it to the history.
  */
 function CheckUnknownPanel({ code, onAdded, onClose }: { code: string; onAdded: (h: HistoryEntry) => void; onClose: () => void }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const [unknown, setUnknown] = useState(false);
   const [name, setName] = useState('');
   const add = useMutation({
     mutationFn: async () => {
-      let product: Product;
-      if (unknown) product = await api.createProduct({ name: name.trim(), barcode: code, icon: suggestIcon(name) });
-      else {
-        try {
-          product = await byBarcode(code);
-        } catch (e) {
-          if (e instanceof ApiError && e.status === 404) { setUnknown(true); return null; }
-          throw e;
-        }
-      }
+      const product = await api.createProduct({ name: name.trim(), barcode: code, icon: suggestIcon(name) });
       return api.addToHistory(product.id);
     },
-    onSuccess: (h) => { if (h) { qc.invalidateQueries(); onAdded(h); } },
+    onSuccess: (h) => { qc.invalidateQueries(); onAdded(h); },
   });
   return (
     <Sheet>
       <View style={[s.row, { justifyContent: 'space-between' }]}>
         <View style={{ flex: 1 }}>
           <Text style={s.h2}>{t('history.unknown')}</Text>
-          <Text style={s.muted}>{t(unknown ? 'history.notFoundHint' : 'history.unknownHint', { code })}</Text>
+          <Text style={s.muted}>{t('history.notFoundHint', { code })}</Text>
         </View>
         <IconButton glyph="close" label={t('common.close')} onPress={onClose} size={36} />
       </View>
-      {unknown && <Field label={t('scan.productName')} value={name} onChange={setName} placeholder="Vollmilch 1 l" autoFocus />}
-      <Button icon="plus" label={t('history.add')} disabled={add.isPending || (unknown && !name.trim())} onPress={() => add.mutate()} />
+      <Field label={t('scan.productName')} value={name} onChange={setName} placeholder="Vollmilch 1 l" autoFocus />
+      <Button icon="plus" label={t('history.add')} disabled={add.isPending || !name.trim()} onPress={() => add.mutate()} />
       {add.error && <Note tone="rose">{add.error instanceof ApiError ? add.error.message : t('common.error')}</Note>}
       <Button kind="outline" icon="scan" label={t('scan.scanAgain')} onPress={onClose} />
     </Sheet>
