@@ -1,11 +1,12 @@
 import {
-  accents, categoryColour, dark, nearbyStores, radii, suggestIcon, type Colour, type ListDetail, type ListEntry, type ShoppingList, type Store,
+  accents, ApiError, categoryColour, dark, nearbyStores, radii, suggestIcon, type Colour, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import * as Location from 'expo-location';
 import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, RefreshControl, ScrollView, TextInput, View } from 'react-native';
+import { Platform, Pressable, RefreshControl, ScrollView, TextInput, View } from 'react-native';
 import { api } from './api';
 import { useNav } from './nav';
 import { Button, Choice, Empty, Field, Glyph, Header, Icon, s, Sheet, Text } from './ui';
@@ -46,6 +47,7 @@ export function ListScreen() {
   const [switching, setSwitching] = useState(false);
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState('');
+  const [checking, setChecking] = useState(false);
 
   // Nearest of this list's stores; the position stays on the phone.
   useEffect(() => {
@@ -128,11 +130,12 @@ export function ListScreen() {
       )}
 
       {listId && (
-        <AddBar text={text} setText={setText} adding={adding} setAdding={setAdding} list={l} listId={listId} />
+        <AddBar text={text} setText={setText} adding={adding} setAdding={setAdding} list={l} listId={listId} onScan={() => setChecking(true)} />
       )}
 
       <DetailsSheet key={editing?.id ?? 0} entry={editing} aisle={editing ? aisleOf.get(editing.id) ?? null : null} store={l?.store ?? null}
         onToggle={(e) => toggle.mutate(e)} onClose={() => setEditing(null)} />
+      {l && <CheckSheet open={checking} list={l} onClose={() => setChecking(false)} />}
       <ListsSheet open={switching} lists={lists.data ?? []} current={listId}
         onPick={(id) => { setPicked(id); setStoreId(undefined); setSwitching(false); }} onClose={() => setSwitching(false)} />
       {l && (
@@ -335,8 +338,8 @@ function AddPanel({ list, text, onAdded }: { list: ListDetail | undefined; text:
 }
 
 /** The add bar at the bottom. Category chips above it decide where a new item is sorted. */
-function AddBar({ text, setText, adding, setAdding, list, listId }: {
-  text: string; setText: (v: string) => void; adding: boolean; setAdding: (v: boolean) => void; list: ListDetail | undefined; listId: number;
+function AddBar({ text, setText, adding, setAdding, list, listId, onScan }: {
+  text: string; setText: (v: string) => void; adding: boolean; setAdding: (v: boolean) => void; list: ListDetail | undefined; listId: number; onScan: () => void;
 }) {
   const { t } = useTranslation();
   const input = useRef<ComponentRef<typeof TextInput>>(null);
@@ -370,13 +373,152 @@ function AddBar({ text, setText, adding, setAdding, list, listId }: {
         <TextInput ref={input} value={text} onChangeText={setText} onFocus={() => setAdding(true)} onSubmitEditing={submit} submitBehavior="submit"
           placeholder={t('list.addPlaceholder')} placeholderTextColor={dark.faint} returnKeyType="done" accessibilityLabel={t('list.addPlaceholder')}
           style={{ flex: 1, color: dark.text, fontSize: 17, fontFamily: 'SpaceGrotesk_500Medium', height: '100%', outlineStyle: 'none' } as object} />
-        {adding && (
+        {adding ? (
           <Pressable onPress={close} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('list.clearInput')}>
             <Glyph name="close" size={20} color={dark.muted} />
+          </Pressable>
+        ) : (
+          <Pressable onPress={onScan} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('list.checkScan')}>
+            <Glyph name="scan" size={22} color={dark.muted} />
           </Pressable>
         )}
       </View>
     </View>
+  );
+}
+
+const productCodes = ['ean13', 'ean8', 'upc_a', 'upc_e'];
+
+type Verdict =
+  | { tone: 'mint'; entry: ListEntry }
+  | { tone: 'rose'; entry: ListEntry; scanned: Product; wanted: Product | null }
+  | { tone: 'butter'; scanned: Product }
+  | { tone: 'unknown'; code: string };
+
+/**
+ * Close enough to count: "Mustard" on the list and "Mustard medium hot" in the hand share a word.
+ * Until item types land, this is a guess by name.
+ */
+const sameKind = (a: string, b: string) => {
+  const words = (x: string) => x.toLowerCase().split(/[^\p{L}]+/u).filter((w) => w.length >= 4);
+  const y = new Set(words(b));
+  return a.trim().toLowerCase() === b.trim().toLowerCase() || words(a).some((w) => y.has(w));
+};
+
+/**
+ * In the store: scan what you picked up. The right product ticks off its entry; a different one
+ * than the list asks for says which one you wanted; something not on the list can go on it.
+ */
+function CheckSheet({ open, list, onClose }: { open: boolean; list: ListDetail; onClose: () => void }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [permission, requestPermission] = useCameraPermissions();
+  const [verdict, setVerdict] = useState<Verdict | null>(null);
+  const [code, setCode] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const busy = useRef(false);
+  const add = useAdd(list, list.id);
+  const camera = Platform.OS !== 'web' && permission?.granted;
+
+  useEffect(() => {
+    if (open && Platform.OS !== 'web' && permission && !permission.granted && permission.canAskAgain) requestPermission();
+  }, [open, permission, requestPermission]);
+
+  const tick = (e: ListEntry) => api.updateEntry(e.id, { done: true }).then(() => qc.invalidateQueries());
+
+  const check = async (barcode: string) => {
+    if (busy.current || verdict) return;
+    busy.current = true;
+    setError(null);
+    try {
+      const scanned = await api.byBarcode(barcode);
+      const openEntries = list.groups.flatMap((g) => g.entries).filter((e) => !e.done);
+      const exact = openEntries.find((e) => e.product_id === scanned.id);
+      const generic = openEntries.find((e) => e.product_id == null && sameKind(e.name, scanned.name));
+      const other = openEntries.find((e) => e.product_id != null && sameKind(e.name, scanned.name));
+      if (exact || generic) {
+        const e = (exact ?? generic)!;
+        await tick(e);
+        setVerdict({ tone: 'mint', entry: e });
+      } else if (other) {
+        const wanted = await api.product(other.product_id!).catch(() => null);
+        setVerdict({ tone: 'rose', entry: other, scanned, wanted });
+      } else {
+        setVerdict({ tone: 'butter', scanned });
+      }
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) setVerdict({ tone: 'unknown', code: barcode });
+      else setError(e instanceof ApiError ? e.message : t('common.error'));
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  const next = () => { setVerdict(null); setCode(''); };
+  const close = () => { next(); onClose(); };
+  const label = (p: Product | null) => (p ? [p.brand, p.name].filter(Boolean).join(' · ') : '');
+
+  return (
+    <Sheet open={open} onClose={close}>
+      <Text style={[s.h2, { fontSize: 20 }]}>{t('list.checkTitle')}</Text>
+      {!verdict && (camera ? (
+        <View style={{ height: 220, borderRadius: radii.card, overflow: 'hidden', backgroundColor: dark.ground }}>
+          <CameraView style={{ flex: 1 }} facing="back" barcodeScannerSettings={{ barcodeTypes: productCodes as never }}
+            onBarcodeScanned={(r: BarcodeScanningResult) => check(r.data.trim())} />
+        </View>
+      ) : (
+        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+          <Field value={code} onChange={setCode} placeholder={t('list.checkCode')} keyboard="numeric" autoFocus style={{ flex: 1 }}
+            onSubmit={() => code.trim() && check(code.trim())} />
+          <Button small label={t('list.check')} disabled={!code.trim()} onPress={() => check(code.trim())} />
+        </View>
+      ))}
+      {!verdict && <Text style={s.muted}>{t('list.checkHint')}</Text>}
+      {!!error && <Text style={{ color: accents.rose }}>{error}</Text>}
+
+      {verdict && (
+        <View style={{ gap: 6, padding: 14, borderRadius: radii.card, borderWidth: 1.5, backgroundColor: dark.ground,
+          borderColor: verdict.tone === 'mint' ? accents.mint : verdict.tone === 'rose' ? accents.rose : accents.butter }}>
+          {verdict.tone === 'mint' && (
+            <>
+              <Text style={{ fontSize: 17, fontWeight: '700', color: accents.mint }}>{t('list.checkRight')}</Text>
+              <Text>{t('list.checkTicked', { name: verdict.entry.name })}</Text>
+            </>
+          )}
+          {verdict.tone === 'rose' && (
+            <>
+              <Text style={{ fontSize: 17, fontWeight: '700', color: accents.rose }}>{t('list.checkWrong')}</Text>
+              <Text>{t('list.checkWanted', { wanted: label(verdict.wanted) || verdict.entry.name, scanned: label(verdict.scanned) })}</Text>
+            </>
+          )}
+          {verdict.tone === 'butter' && (
+            <>
+              <Text style={{ fontSize: 17, fontWeight: '700', color: accents.butter }}>{t('list.checkNotOnList')}</Text>
+              <Text>{label(verdict.scanned)}</Text>
+            </>
+          )}
+          {verdict.tone === 'unknown' && (
+            <>
+              <Text style={{ fontSize: 17, fontWeight: '700', color: accents.butter }}>{t('list.checkUnknown')}</Text>
+              <Text style={s.muted}>{verdict.code}</Text>
+            </>
+          )}
+        </View>
+      )}
+      {verdict && (
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {verdict.tone === 'rose' && (
+            <Button kind="outline" label={t('list.checkAnyway')} style={{ flex: 1 }} onPress={() => { tick(verdict.entry); next(); }} />
+          )}
+          {verdict.tone === 'butter' && (
+            <Button kind="outline" label={t('list.checkAdd')} style={{ flex: 1 }}
+              onPress={() => add.mutate({ name: verdict.scanned.name, category: verdict.scanned.category, product_id: verdict.scanned.id }, { onSuccess: (e) => { tick(e); next(); } })} />
+          )}
+          <Button label={t('list.checkNext')} style={{ flex: 1 }} onPress={next} />
+        </View>
+      )}
+      <Button kind="quiet" label={t('common.done')} onPress={close} />
+    </Sheet>
   );
 }
 
@@ -480,6 +622,15 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose }: {
     onSuccess: () => { qc.invalidateQueries(); onClose(); },
   });
   const remove = useMutation({ mutationFn: () => api.deleteEntry(entry!.id), onSuccess: () => { qc.invalidateQueries(); onClose(); } });
+  // Any brand again: the entry is re-added without its exact product (same name, note, category, chain).
+  const unlink = useMutation({
+    mutationFn: async () => {
+      const e = entry!;
+      await api.addEntry(e.list_id, { name: e.name, note: note.trim(), category, chain_id: onlyAt });
+      await api.deleteEntry(e.id);
+    },
+    onSuccess: () => { qc.invalidateQueries(); onClose(); },
+  });
   const product = useQuery({ queryKey: ['product', entry?.product_id], queryFn: () => api.product(entry!.product_id!), enabled: entry?.product_id != null });
   if (!entry) return null;
   const c = accents[categoryColour(category)];
@@ -507,6 +658,9 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose }: {
             <Text style={{ fontSize: 15, fontWeight: '600' }}>{[p.brand, p.name].filter(Boolean).join(' · ')}</Text>
             <Text style={s.muted}>{[t('list.exactProduct'), p.barcode, t('list.leftAtHome', { count: p.in_stock })].filter(Boolean).join(' · ')}</Text>
           </View>
+          <Pressable onPress={() => unlink.mutate()} disabled={unlink.isPending} hitSlop={8} accessibilityRole="button">
+            <Text style={s.link}>{t('list.anyBrand')}</Text>
+          </Pressable>
         </View>
       )}
       <Field label={t('list.whatExactly')} value={note} onChange={setNote} placeholder={t('list.notePlaceholder')} />
