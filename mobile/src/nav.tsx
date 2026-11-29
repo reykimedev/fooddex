@@ -17,7 +17,7 @@ export type Route =
   | { name: 'check'; placeId: number }
   | { name: 'catalog' };
 
-export const tabs = ['home', 'list', 'scan', 'homie', 'account'] as const;
+export const tabs = ['home', 'list', 'catalog', 'scan', 'stores', 'homie', 'account'] as const;
 export type Tab = (typeof tabs)[number];
 
 interface Nav {
@@ -134,7 +134,7 @@ export function tabOf(stack: Route[]): Tab {
   for (let i = stack.length - 1; i >= 0; i--) {
     const n = stack[i].name;
     if ((tabs as readonly string[]).includes(n)) return n as Tab;
-    if (n === 'stores' || n === 'chain' || n === 'store') return 'list';
+    if (n === 'chain' || n === 'store') return 'stores';
   }
   return 'home';
 }

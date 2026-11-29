@@ -127,7 +127,7 @@ function Screen({ route: r, onSignedOut }: { route: Route; onSignedOut: () => vo
   }
 }
 
-/** Edge-to-edge dock, rounded only at the top: home, list, scan, Homie, you. */
+/** Edge-to-edge dock, rounded only at the top: icons only, the scan button in the middle, you at the end. */
 function Dock() {
   const { t } = useTranslation();
   const nav = useNav();
@@ -137,23 +137,24 @@ function Dock() {
   const item = (key: Tab, glyph: G, label: string) => {
     const on = active === key;
     return (
-      <Pressable key={key} onPress={() => nav.tab(key)} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: on }}
-        style={{ height: 44, paddingHorizontal: on ? 14 : 10, borderRadius: radii.button, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: on ? accents.mint : 'transparent' }}>
-        <Glyph name={glyph} size={20} color={on ? brand.greenDeep : dark.muted} />
-        {on && <Text style={{ color: brand.greenDeep, fontWeight: '700', fontSize: 14 }}>{label}</Text>}
+      <Pressable key={key} onPress={() => nav.tab(key)} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: on }} hitSlop={4}
+        style={{ width: 44, height: 44, borderRadius: radii.button, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? accents.mint : 'transparent' }}>
+        <Glyph name={glyph} size={22} color={on ? brand.greenDeep : dark.muted} />
       </Pressable>
     );
   };
   const initial = (me.data?.user.display_name ?? '?').trim().charAt(0).toUpperCase();
   return (
-    <View style={{ paddingTop: 10, paddingBottom: Math.max(bottom, 10), paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    <View style={{ paddingTop: 10, paddingBottom: Math.max(bottom, 10), paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
       backgroundColor: dark.bar, borderTopWidth: 1, borderColor: dark.barLine, borderTopLeftRadius: radii.bar, borderTopRightRadius: radii.bar }}>
       {item('home', 'home', t('nav.home'))}
       {item('list', 'list', t('nav.list'))}
+      {item('catalog', 'book', t('homie.catalog'))}
       <Pressable onPress={() => nav.go({ name: 'scan', mode: 'add' })} accessibilityRole="button" accessibilityLabel={t('nav.scan')}
-        style={({ pressed }) => ({ width: 54, height: 54, borderRadius: radii.card, backgroundColor: dark.text, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.8 : 1 })}>
+        style={({ pressed }) => ({ width: 52, height: 52, borderRadius: radii.card, backgroundColor: dark.text, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.8 : 1 })}>
         <Glyph name="scan" size={24} color={dark.ink} />
       </Pressable>
+      {item('stores', 'store', t('homie.stores'))}
       {item('homie', 'grid', t('nav.homie'))}
       <Pressable onPress={() => nav.tab('account')} accessibilityRole="tab" accessibilityLabel={t('nav.account')} accessibilityState={{ selected: active === 'account' }}
         style={{ width: 36, height: 36, borderRadius: radii.button, backgroundColor: accents.lilac, alignItems: 'center', justifyContent: 'center', borderWidth: active === 'account' ? 2 : 0, borderColor: dark.text }}>
@@ -194,7 +195,8 @@ function Sidebar() {
       </Pressable>
       {item('home', 'home', t('nav.home'), active === 'home' && at === 'home', () => nav.tab('home'))}
       {item('list', 'list', t('nav.list'), at === 'list', () => nav.tab('list'))}
-      {item('stores', 'store', t('homie.stores'), at === 'stores' || at === 'chain' || at === 'store', () => nav.go({ name: 'stores' }))}
+      {item('catalog', 'book', t('homie.catalog'), active === 'catalog', () => nav.tab('catalog'))}
+      {item('stores', 'store', t('homie.stores'), active === 'stores', () => nav.tab('stores'))}
       {item('homie', 'grid', t('nav.homie'), at === 'homie', () => nav.tab('homie'))}
       {item('search', 'search', t('search.title'), at === 'search', () => nav.go({ name: 'search' }))}
       <View style={{ flex: 1 }} />
