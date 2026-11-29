@@ -52,6 +52,7 @@ export const en = {
   'list.whatExactly': 'What exactly',
   'list.gotIt': 'Got it',
   'list.addAgain': 'Add again',
+  'list.exactProduct': 'This exact product',
 };
 
 export const de: Record<keyof typeof en, string> = {
@@ -107,4 +108,5 @@ export const de: Record<keyof typeof en, string> = {
   'list.whatExactly': 'Was genau',
   'list.gotIt': 'Hab ich',
   'list.addAgain': 'Wieder hinzufügen',
+  'list.exactProduct': 'Genau dieses Produkt',
 };

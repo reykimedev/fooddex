@@ -65,6 +65,9 @@ export function ListScreen() {
   const clear = useMutation({ mutationFn: () => api.clearDone(listId!), onSuccess: refresh });
   const l = list.data;
   const { open, done, aisleOf } = useMemo(() => split(l), [l]);
+  // Brands of the exact products on the list (picked from scanned items).
+  const catalog = useQuery({ queryKey: ['products', ''], queryFn: () => api.products(''), enabled: open.some((o) => o.entry.product_id != null) });
+  const brandOf = (e: ListEntry) => catalog.data?.find((p) => p.id === e.product_id)?.brand ?? undefined;
 
   const subtitle = l
     ? [l.open_count ? t('list.toBuy', { count: l.open_count }) : t('list.toBuyEmpty'),
@@ -95,7 +98,7 @@ export function ListScreen() {
           {l && open.length > 0 && (
             <Grid>
               {open.map(({ entry: e, colour, onlyAt }) => (
-                <EntryTile key={e.id} entry={e} colour={colour} sub={e.note || (onlyAt ? t('list.onlyAtShort', { chain: onlyAt }) : undefined)}
+                <EntryTile key={e.id} entry={e} colour={colour} sub={e.note || brandOf(e) || (onlyAt ? t('list.onlyAtShort', { chain: onlyAt }) : undefined)}
                   badge={e.reason === 'used_up' ? '0' : e.reason === 'restock' ? 'min' : undefined}
                   hint={t('list.longPress')} onPress={() => toggle.mutate(e)} onLongPress={() => setEditing(e)} />
               ))}
@@ -244,7 +247,10 @@ function useAdd(list: ListDetail | undefined, listId: number) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (p: Pick) => {
-      const same = list?.groups.flatMap((g) => g.entries).find((e) => e.name.trim().toLowerCase() === p.name.trim().toLowerCase());
+      // The same thing again: the same product if one was picked, else the same name.
+      const same = list?.groups.flatMap((g) => g.entries).find((e) => p.product_id != null
+        ? e.product_id === p.product_id
+        : e.name.trim().toLowerCase() === p.name.trim().toLowerCase());
       if (same?.done) return api.updateEntry(same.id, { done: false });
       if (same) return same;
       return api.addEntry(listId, { name: p.name.trim(), category: p.category, product_id: p.product_id });
@@ -263,17 +269,18 @@ function AddPanel({ list, text, onAdded }: { list: ListDetail | undefined; text:
   const overview = useQuery({ queryKey: ['overview'], queryFn: api.overview });
   const entries = list?.groups.flatMap((g) => g.entries) ?? [];
   const openNames = new Set(entries.filter((e) => !e.done).map((e) => e.name.toLowerCase()));
+  const openProducts = new Set(entries.filter((e) => !e.done && e.product_id != null).map((e) => e.product_id));
   const colourOf = (category: string) => accents[categoryColour(category)];
 
   const matches: (Tile & Pick)[] = [];
   if (q) {
     const seen = new Set<string>();
     const lower = q.toLowerCase();
+    // Every scanned product is its own tile: two mustards of different brands both show.
     for (const p of products.data ?? []) {
-      const k = p.name.toLowerCase();
-      if (seen.has(k) || openNames.has(k)) continue;
-      seen.add(k);
-      matches.push({ key: `p${p.id}`, name: p.name, icon: p.icon ?? suggestIcon(p.name), colour: colourOf(p.category), sub: t('list.inCatalog'), category: p.category, product_id: p.id });
+      if (openProducts.has(p.id)) continue;
+      seen.add(p.name.toLowerCase());
+      matches.push({ key: `p${p.id}`, name: p.name, icon: p.icon ?? suggestIcon(p.name), colour: colourOf(p.category), sub: p.brand || t('list.inCatalog'), category: p.category, product_id: p.id });
     }
     for (const e of entries) {
       const k = e.name.toLowerCase();
@@ -473,14 +480,16 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose }: {
     onSuccess: () => { qc.invalidateQueries(); onClose(); },
   });
   const remove = useMutation({ mutationFn: () => api.deleteEntry(entry!.id), onSuccess: () => { qc.invalidateQueries(); onClose(); } });
+  const product = useQuery({ queryKey: ['product', entry?.product_id], queryFn: () => api.product(entry!.product_id!), enabled: entry?.product_id != null });
   if (!entry) return null;
   const c = accents[categoryColour(category)];
+  const p = product.data;
   const where = !store ? t('list.whereNoStore') : aisle ? t('list.whereAisle', { aisle, store: store.label }) : t('list.whereUnplaced', { store: store.label });
   return (
     <Sheet open={!!entry} onClose={onClose}>
       <View style={s.row}>
         <View style={{ width: 56, height: 56, borderRadius: radii.card, borderWidth: 1.5, borderColor: c, backgroundColor: dark.ground, alignItems: 'center', justifyContent: 'center' }}>
-          <Icon name={suggestIcon(entry.name)} size={30} color={c} />
+          <Icon name={product.data?.icon ?? suggestIcon(entry.name)} size={30} color={c} />
         </View>
         <View style={{ flex: 1 }}>
           <Text style={[s.h2, { fontSize: 20 }]}>{entry.name}</Text>
@@ -491,6 +500,15 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose }: {
         <Glyph name="pin" size={20} color={aisle ? accents.mint : dark.muted} />
         <Text style={{ flex: 1, fontSize: 15, fontWeight: '600' }}>{where}</Text>
       </View>
+      {p && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: radii.card, backgroundColor: dark.ground }}>
+          <Glyph name="check" size={20} color={accents.mint} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 15, fontWeight: '600' }}>{[p.brand, p.name].filter(Boolean).join(' · ')}</Text>
+            <Text style={s.muted}>{[t('list.exactProduct'), p.barcode, t('list.leftAtHome', { count: p.in_stock })].filter(Boolean).join(' · ')}</Text>
+          </View>
+        </View>
+      )}
       <Field label={t('list.whatExactly')} value={note} onChange={setNote} placeholder={t('list.notePlaceholder')} />
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
         <Choice label={t('list.category')} value={category} onChange={setCategory} options={(cats.data ?? [entry.category]).map((x) => [x, x] as [string, string])} />
