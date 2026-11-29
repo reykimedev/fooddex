@@ -14,11 +14,12 @@ import type {
   StockItem,
   Store,
   StoreDetail,
+  StoreRule,
   UseResult,
 } from '../types.ts';
 import type { ActionData, ActionType } from './actions.ts';
 import type { SyncEngine } from './engine.ts';
-import type { AisleRow, EntryRow, ListRow, PlaceRow, PlacementRow, ProductRow, StockRow, StoreRow, TableName, Tables, TypeRow } from './rows.ts';
+import type { AisleRow, EntryRow, ListRow, PlaceRow, PlacementRow, ProductRow, RuleRow, StockRow, StoreRow, TableName, Tables, TypeRow } from './rows.ts';
 import { sortEntries, storeAisles } from './sorting.ts';
 
 /**
@@ -142,6 +143,20 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     nova: p.nova ?? null,
     storage: p.storage ?? null,
     form: p.form ?? null,
+    brand_id: idOf(p.brand_uid ? t.brands[p.brand_uid] : null),
+    sold_anywhere: p.sold_anywhere ?? false,
+  });
+  const ruleOut = (t: Tables, r: RuleRow): StoreRule => ({
+    id: idOf(r) ?? -1,
+    chain_id: idOf(r.chain_uid ? t.chains[r.chain_uid] : null),
+    store_id: idOf(r.store_uid ? t.stores[r.store_uid] : null),
+    kind: r.kind,
+    brand_id: idOf(r.brand_uid ? t.brands[r.brand_uid] : null),
+    product_id: idOf(r.product_uid ? t.products[r.product_uid] : null),
+    type_id: idOf(r.type_uid ? t.types[r.type_uid] : null),
+    item: r.item,
+    off_tag: r.off_tag,
+    created_at: r.created_at ?? new Date().toISOString(),
   });
   const typeOut = (t: Tables, x: TypeRow): ItemType => {
     const products = Object.values(t.products).filter((p) => p.type_uid === x.uid);
@@ -221,6 +236,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       own_aisles: s.own_aisles,
       latitude: s.latitude,
       longitude: s.longitude,
+      address: s.address ?? null,
     };
   };
   const aisleOut = (t: Tables, a: AisleRow): Aisle => ({
@@ -424,6 +440,8 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
               title: g.title,
               aisle_id: idOf(g.aisle_uid ? t.aisles[g.aisle_uid] : null),
               only_at: g.only_at,
+              away: g.away,
+              where: g.where,
               entries: g.entries.map((e) => entryOut(t, e)),
             })),
           };
@@ -457,12 +475,32 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     },
     updateEntry: async (id, e) => {
       const t = engine.view;
-      const { chain_id, product_id, ...rest } = e;
+      const { chain_id, product_id, store_id, ...rest } = e;
       const data: ActionData['entry.update'] = { ...rest };
+      if (store_id != null) data.store_uid = uidFor(t, 'stores', store_id);
       if (chain_id !== undefined) data.chain_uid = chain_id == null ? null : uidFor(t, 'chains', chain_id);
       if (product_id !== undefined) data.product_uid = product_id == null ? null : uidFor(t, 'products', product_id);
       const uid = await queue('entry.update', data, uidFor(t, 'entries', id));
       return after((v) => entryOut(v, v.entries[uid]));
+    },
+    // "Not here" works offline in the shop; the rest of the store rules are edited online.
+    addRule: async (r) => {
+      const t = engine.view;
+      const ref = (table: TableName, id: number | null | undefined) => (id == null ? null : uidFor(t, table, id));
+      const uid = await queue('rule.create', {
+        chain_uid: ref('chains', r.chain_id),
+        store_uid: ref('stores', r.store_id),
+        kind: r.kind,
+        brand_uid: ref('brands', r.brand_id),
+        product_uid: ref('products', r.product_id),
+        type_uid: ref('types', r.type_id),
+        item: r.item ?? null,
+        off_tag: r.off_tag ?? null,
+      });
+      return after((v) => ruleOut(v, v.rules[engine.resolve(uid)]));
+    },
+    deleteRule: async (id) => {
+      await queue('rule.delete', {}, uidFor(engine.view, 'rules', id));
     },
     deleteEntry: async (id) => {
       await queue('entry.delete', {}, uidFor(engine.view, 'entries', id));
@@ -498,6 +536,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
               colour: c.colour as Chain['colour'],
               stores: stores.filter((s) => s.chain_uid === c.uid).sort(byName).map((s) => storeOut(t, s)),
               builtin_key: c.builtin_key ?? null,
+              website: c.website ?? null,
               kind: (c.kind ?? 'supermarket') as Chain['kind'],
             }));
           return { chains, stores: stores.filter((s) => !s.chain_uid).sort(byName).map((s) => storeOut(t, s)) };
