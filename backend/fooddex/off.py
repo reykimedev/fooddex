@@ -20,6 +20,8 @@ FIELDS = ",".join(
         "generic_name",
         "generic_name_de",
         "brands",
+        "brands_tags",
+        "brand_owner",
         "quantity",
         "product_quantity",
         "product_quantity_unit",
@@ -42,6 +44,7 @@ FIELDS = ",".join(
         "image_nutrition_url",
         "origins",
         "stores",
+        "stores_tags",
         "packaging_tags",
         "countries_tags",
     ]
