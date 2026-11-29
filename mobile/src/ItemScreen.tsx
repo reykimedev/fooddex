@@ -8,7 +8,7 @@ import { Image, Pressable, ScrollView, View } from 'react-native';
 import { api } from './api';
 import { useNav } from './nav';
 import { PriceCard } from './PriceCard';
-import { batchSize, FillBar, StockSheet } from './StockSheet';
+import { BatchPackages, batchSize, FillBar, OpenTwice, StockSheet } from './StockSheet';
 import { CategorySelect, LookPicker, ProductDetails, TypePicker } from './TypeScreen';
 import {
   BackHeader, Button, Card, Check, Chip, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Segmented, Sheet, Stepper, Text,
@@ -27,6 +27,7 @@ export function ItemScreen({ id }: { id: number }) {
   const product = useQuery({ queryKey: ['product', id], queryFn: () => api.product(id) });
   const stock = useQuery({ queryKey: ['stock', { product: id }], queryFn: () => api.stock({ product_id: id }) });
   const places = useQuery({ queryKey: ['places'], queryFn: api.places });
+  const overview = useQuery({ queryKey: ['overview'], queryFn: api.overview });
   const [added, setAdded] = useState<ListEntry | null>(null);
   const [editing, setEditing] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -127,7 +128,7 @@ export function ItemScreen({ id }: { id: number }) {
             {batches.map((b, n) => {
               const bk = expiryKey(b.days_left);
               const bc = accents[expiryColour(b.days_left)];
-              return (
+              return [
                 <Pressable key={b.id} onPress={() => setBatch(b)} accessibilityRole="button" accessibilityHint={t('stock.edit')}
                   style={[s.row, { paddingVertical: 11, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
                   <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: b.days_left !== null ? bc : dark.faint }} />
@@ -139,11 +140,14 @@ export function ItemScreen({ id }: { id: number }) {
                     <Text style={{ color: dark.muted, fontSize: 13 }}>{b.place_name}</Text>
                     <FillBar percent={b.fill_percent} />
                   </View>
-                </Pressable>
-              );
+                </Pressable>,
+                <BatchPackages key={`p${b.id}`} item={b} onPress={() => setBatch(b)} />,
+              ];
             })}
           </Card>
         )}
+
+        <OpenTwice groups={(overview.data?.open_twice ?? []).filter((g) => g.some((i) => i.product_id === id))} />
 
         <Card style={{ paddingVertical: 4, gap: 0 }}>
           <Check label={t('item.autoList')} value={p.auto_list} onChange={(v) => update.mutate({ auto_list: v })} />

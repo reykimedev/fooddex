@@ -1,10 +1,11 @@
-import { accents, dark, type StockItem } from '@fooddex/core';
+import { accents, categoryColour, dark, itemIcon, radii, type StockItem } from '@fooddex/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { api } from './api';
-import { Button, Choice, Field, s, Sheet, Text } from './ui';
+import { useNav } from './nav';
+import { Button, Choice, Field, Glyph, Icon, s, SectionTitle, Sheet, Text } from './ui';
 
 /** Quick steps for how full the open package is; null is full (or not tracked). */
 const fillSteps = [null, 75, 50, 25, 10] as const;
@@ -123,5 +124,80 @@ export function StockSheet({ item, onClose, onOpenPlace }: { item: StockItem | n
         </View>
       )}
     </Sheet>
+  );
+}
+
+/** The item icon with its fill level behind it, as in places. */
+export function FillIcon({ item, size = 40 }: { item: StockItem; size?: number }) {
+  const own = accents[item.colour ?? categoryColour(item.category)];
+  return (
+    <View style={{ width: size, height: size, borderRadius: radii.button, borderWidth: 1.5, borderColor: own, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+      <FillBehind percent={item.fill_percent} colour={own} />
+      <Icon name={itemIcon(item.icon, item.product_name, item.category)} size={Math.round(size * 0.55)} color={own} />
+    </View>
+  );
+}
+
+/**
+ * The same thing open more than once (two open paprika jars, in one place or two), with Merge:
+ * the emptiest is poured into the fullest, what doesn't fit stays.
+ */
+export function OpenTwice({ groups, title = true }: { groups: StockItem[][]; title?: boolean }) {
+  const { t } = useTranslation();
+  const nav = useNav();
+  const qc = useQueryClient();
+  const merge = useMutation({
+    mutationFn: (g: StockItem[]) => api.mergeStock(g[g.length - 1].id, g[0].id),
+    onSuccess: () => qc.invalidateQueries(),
+  });
+  if (groups.length === 0) return null;
+  return (
+    <View style={{ gap: 8 }}>
+      {title && <SectionTitle>{t('stock.openTwice')}</SectionTitle>}
+      {groups.map((g) => {
+        const fullest = g[g.length - 1];
+        return (
+          <View key={g.map((i) => i.id).join('-')} style={[s.row, { borderTopWidth: 1, borderColor: dark.line, paddingVertical: 10 }]}>
+            <Pressable onPress={() => nav.go({ name: 'item', id: fullest.product_id })} style={[s.row, { flex: 1 }]} accessibilityRole="button">
+              <FillIcon item={fullest} />
+              <View style={{ flex: 1 }}>
+                <Text style={s.text} numberOfLines={1}>{t('stock.openCount', { name: fullest.product_name, count: g.length })}</Text>
+                <Text style={s.muted} numberOfLines={2}>{g.map((i) => `${i.place_name} ${i.fill_percent} %`).join(' · ')}</Text>
+              </View>
+            </Pressable>
+            <Button small kind="light" label={t('stock.merge')} disabled={merge.isPending} onPress={() => merge.mutate(g)} />
+          </View>
+        );
+      })}
+      <Text style={s.muted}>{t('stock.mergeHint')}</Text>
+    </View>
+  );
+}
+
+/** A batch of more than one, opened up: each package on its own line, the open one with its fill level. */
+export function BatchPackages({ item, onPress }: { item: StockItem; onPress?: () => void }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const count = item.unit === 'pcs' ? Math.ceil(item.quantity) : 0;
+  if (count < 2) return null;
+  const size = packSize(item);
+  return (
+    <View style={{ paddingLeft: 20, paddingBottom: 8 }}>
+      <Pressable onPress={() => setOpen(!open)} accessibilityRole="button" accessibilityState={{ expanded: open }} hitSlop={6}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+        <Text style={{ fontSize: 13, color: accents.mint, fontWeight: '600' }}>{`${t('stock.packages')} (${count})`}</Text>
+        <Glyph name={open ? 'up' : 'down'} size={16} color={accents.mint} />
+      </Pressable>
+      {open && Array.from({ length: Math.min(count, 24) }, (_, n) => {
+        const opened = n === 0 && item.fill_percent !== null;
+        return (
+          <Pressable key={n} onPress={onPress} style={[s.row, { paddingVertical: 6 }]} accessibilityRole="button">
+            <Text style={{ width: 22, color: dark.faint, fontSize: 13 }}>{n + 1}</Text>
+            <Text style={{ flex: 1, fontSize: 14 }}>{[opened ? t('stock.packageOpen') : t('stock.packageFull'), size].filter(Boolean).join(' · ')}</Text>
+            {opened ? <FillBar percent={item.fill_percent} /> : <FillBar percent={100} />}
+          </Pressable>
+        );
+      })}
+    </View>
   );
 }

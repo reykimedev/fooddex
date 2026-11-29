@@ -94,6 +94,7 @@ export type ActionData = {
   'category.update': CategoryFields & { position?: number; hidden?: boolean };
   /** Where the household's own category's items go; "Other" when left out. */
   'category.delete': { into_uid?: string | null };
+  'stock.merge': { from_uid: string; entry_uid?: string | null };
   'stock.update': { package_amount?: number | null; package_unit?: string | null; fill_percent?: number | null };
 };
 export type ActionType = keyof ActionData;
@@ -613,6 +614,22 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
     case 'rule.delete':
       removeRow(t, 'rules', uid);
       return;
+    case 'stock.merge': {
+      // As services.merge_open: what fits goes in, the rest stays; an emptied package is used up.
+      const d = a.data as ActionData['stock.merge'];
+      const into = t.stock[uid];
+      const fromUid = ref(d.from_uid);
+      const source = fromUid ? t.stock[fromUid] : undefined;
+      if (!into || !source || into.uid === source.uid || into.fill_percent == null || source.fill_percent == null) return;
+      const total = into.fill_percent + source.fill_percent;
+      t.stock[uid] = { ...into, fill_percent: total < 100 ? total : null };
+      if (total > 100) {
+        t.stock[source.uid] = { ...source, fill_percent: total - 100 };
+        return;
+      }
+      applyLocal(t, { ...a, type: 'stock.use', uid: source.uid, data: { amount: Math.min(1, source.quantity), entry_uid: d.entry_uid ?? null } }, aliases);
+      return;
+    }
     case 'stock.update': {
       const d = a.data as ActionData['stock.update'];
       const item = t.stock[uid];

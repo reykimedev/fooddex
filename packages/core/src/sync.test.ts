@@ -458,3 +458,17 @@ test('stock keeps its package size: another size is another batch, fill shows un
   applyLocal(t, action('stock.update', 'c', { package_amount: null }), aliases);
   assert.equal(t.stock.c.package_unit, null);
 });
+
+test('merging two open packages: what fits goes in, an emptied one is used up', () => {
+  const t = kitchen();
+  t.stock.a = { ...stockRow('a', 'whole'), fill_percent: 30 };
+  t.stock.b = { ...stockRow('b', 'uht', 2), fill_percent: 40 };
+  applyLocal(t, action('stock.merge', 'a', { from_uid: 'b' }), {});
+  assert.equal(t.stock.a.fill_percent, 70);
+  assert.equal(t.stock.b.quantity, 1);
+  assert.equal(t.stock.b.fill_percent, null);
+  t.stock.b = { ...t.stock.b, fill_percent: 50 };
+  applyLocal(t, action('stock.merge', 'a', { from_uid: 'b' }), {});
+  assert.equal(t.stock.a.fill_percent, null);
+  assert.equal(t.stock.b.fill_percent, 20);
+});

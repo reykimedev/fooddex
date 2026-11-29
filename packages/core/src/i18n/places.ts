@@ -137,6 +137,13 @@ export const en = {
   'stock.openPlace': 'Open {{place}}',
   'stock.edit': 'Size and fill level',
   'stock.otherPercent': 'Other',
+  'stock.openTwice': 'Open more than once',
+  'stock.openCount': '{{name}}, {{count}} open',
+  'stock.merge': 'Merge',
+  'stock.mergeHint': 'Merge pours the emptier one into the fuller one. What doesn\'t fit stays.',
+  'stock.packages': 'Packages',
+  'stock.packageOpen': 'Open',
+  'stock.packageFull': 'Full',
 };
 
 export const de: Record<keyof typeof en, string> = {
@@ -277,4 +284,11 @@ export const de: Record<keyof typeof en, string> = {
   'stock.openPlace': '{{place}} öffnen',
   'stock.edit': 'Grösse und Füllstand',
   'stock.otherPercent': 'Andere',
+  'stock.openTwice': 'Mehrfach offen',
+  'stock.openCount': '{{name}}, {{count}} offen',
+  'stock.merge': 'Zusammenleeren',
+  'stock.mergeHint': 'Zusammenleeren füllt die leerere in die vollere. Was nicht passt, bleibt.',
+  'stock.packages': 'Packungen',
+  'stock.packageOpen': 'Offen',
+  'stock.packageFull': 'Voll',
 };

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { Action } from './sync/actions.ts';
 import type { PullResponse } from './sync/engine.ts';
 import {
-  Aisle, ApiErrorBody, Chain, ListDetail, Placement, SignedIn, StoreDetail, User, ListEntry, Overview, Place, Product, ShoppingList, StockItem, Store, UseResult,
+  Aisle, ApiErrorBody, Chain, MergeResult, ListDetail, Placement, SignedIn, StoreDetail, User, ListEntry, Overview, Place, Product, ShoppingList, StockItem, Store, UseResult,
 } from './types.ts';
 import { Device, ItemType, ItemTypeDetail } from './types.ts';
 import { Price, ProductPrices, type PriceInput } from './types.ts';
@@ -154,6 +154,8 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
 
     moveStock: (id: number, placeId: number) => call(StockItem, 'POST', `/stock/${id}/move`, { place_id: placeId }),
     updateStock: (id: number, patch: StockPatch) => call(StockItem, 'PATCH', `/stock/${id}`, patch),
+    /** Pour the open package of `fromId` into the open one of `id` (same product or item type). */
+    mergeStock: (id: number, fromId: number) => call(MergeResult, 'POST', `/stock/${id}/merge`, { from_id: fromId }),
 
     lists: () => call(z.array(ShoppingList), 'GET', '/lists'),
     list: (id: number, storeId?: number) => call(ListDetail, 'GET', `/lists/${id}${storeId ? `?store_id=${storeId}` : ''}`),

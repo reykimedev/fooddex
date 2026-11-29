@@ -186,11 +186,16 @@ export const Overview = z.object({
   use_soon: z.array(StockItem),
   low_stock: z.array(Product),
   open_list_entries: z.number(),
+  // The same thing open more than once (two open paprika jars), emptiest first, to merge.
+  open_twice: z.array(z.array(StockItem)).default([]),
 });
 export type Overview = z.infer<typeof Overview>;
 
 export const UseResult = z.object({ left: z.number(), added_to_list: ListEntry.nullable() });
 export type UseResult = z.infer<typeof UseResult>;
+
+export const MergeResult = z.object({ stock: StockItem, added_to_list: ListEntry.nullable() });
+export type MergeResult = z.infer<typeof MergeResult>;
 
 export const ApiErrorBody = z.object({
   error: z.object({

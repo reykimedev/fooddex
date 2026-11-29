@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { api } from './api';
 import { useNav } from './nav';
+import { OpenTwice } from './StockSheet';
 import { Empty, Glyph, Header, Icon, IconButton, Pill, s, SectionTitle, Text, useWide } from './ui';
 
 /** Days since a stock check, or null when the place has no check rhythm. */
@@ -77,6 +78,7 @@ export function HomeScreen() {
                 );
               })}
             </View>
+            <OpenTwice groups={o.open_twice} />
             {o.item_count === 0 && <Empty>{t('home.empty')}</Empty>}
           </>
         )}
