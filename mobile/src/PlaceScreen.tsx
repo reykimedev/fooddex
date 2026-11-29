@@ -7,6 +7,7 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { api } from './api';
 import { checkDue } from './HomeScreen';
 import { itemColour, ItemSheetById } from './ItemScreen';
+import { LooseForm } from './LooseForm';
 import { useNav } from './nav';
 import { batchSize, FillBehind } from './StockSheet';
 import { storage } from './storage';
@@ -83,6 +84,7 @@ export function PlaceScreen({ id }: { id: number }) {
   const [moving, setMoving] = useState(false);
   const togglePick = (sid: number) => setPicked((o) => { const n = new Set(o ?? []); if (n.has(sid)) n.delete(sid); else n.add(sid); return n; });
   const [newBox, setNewBox] = useState(false);
+  const [loose, setLoose] = useState(false); // adding fresh produce, without a code
   const [group, setGroup] = useRemembered<'category' | 'none'>(GROUP_KEY, 'category', (v) => v === 'category' || v === 'none');
   const [closedRaw, setClosedRaw] = useRemembered<string>(CLOSED_KEY, '[]', (v) => v.startsWith('['));
   const closed = new Set<string>(JSON.parse(closedRaw) as string[]);
@@ -164,6 +166,7 @@ export function PlaceScreen({ id }: { id: number }) {
           <Button kind="light" icon="scan" label={t('place.scanIn')} style={{ flex: 1 }} onPress={() => nav.go({ name: 'scan', mode: 'add', placeId: p.id })} />
           {p.kind === 'place' && <Button kind="quiet" icon="plus" label={t('place.addBox')} style={{ flex: 1 }} onPress={() => setNewBox(true)} />}
         </View>
+        <Button kind="quiet" icon="plus" label={t('place.addLoose')} onPress={() => setLoose(true)} />
 
         <SectionTitle action={t('catalog.title')} onAction={() => nav.go({ name: 'catalog' })}>{t('place.inHere')}</SectionTitle>
         {p.stock.length > 8 && <Field value={q} onChange={setQ} placeholder={t('place.search', { count: p.stock.length })} />}
@@ -244,6 +247,9 @@ export function PlaceScreen({ id }: { id: number }) {
       </Sheet>
       <Sheet open={usedUp !== null} onClose={() => setUsedUp(null)}>
         {usedUp && <UsedUpForm item={usedUp.item} listed={usedUp.listed} onDone={() => { setUsedUp(null); refresh(); }} />}
+      </Sheet>
+      <Sheet open={loose} onClose={() => setLoose(false)}>
+        {loose && <LooseForm placeId={p.id} onDone={(added) => { setLoose(false); if (added) refresh(); }} />}
       </Sheet>
       <Sheet open={newBox} onClose={() => setNewBox(false)}>
         {newBox && <NewBoxForm parent={p} onDone={(boxId) => { setNewBox(false); if (boxId) nav.go({ name: 'place', id: boxId }); }} />}

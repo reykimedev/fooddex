@@ -1,0 +1,1 @@
+Fresh produce without a code: "Add without a code" in a place picks an item (green beans, apples) or a typed name, with a count and a best-before date, and no fill level. Best before is now picked from a calendar with quick picks (in a week, in a month) instead of typed. A scanned package starts as full.
