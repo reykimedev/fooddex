@@ -55,7 +55,8 @@ export function CheckPanel({ productId, initial, onClose }: { productId: number;
     onSuccess: (e) => { after(e); setStars(undefined); setNote(undefined); },
   });
   const never = useMutation({ mutationFn: (v: boolean) => api.setNeverBuy(productId, v), onSuccess: after });
-  const error = rate.error ?? never.error ?? q.error;
+  const add = useMutation({ mutationFn: () => api.addToHistory(productId), onSuccess: after });
+  const error = rate.error ?? never.error ?? add.error ?? q.error;
 
   if (!h) return <Text style={s.muted}>…</Text>;
   const p = h.product;
@@ -96,6 +97,7 @@ export function CheckPanel({ productId, initial, onClose }: { productId: number;
             h.last_bought_at ? t('history.lastBought', { date: day(h.last_bought_at, i18n.language) }) : null,
           ].filter(Boolean).join(' · ') || (h.in_history ? '' : t('history.notInHistory'))}
         </Text>
+        {!h.in_history && <Button icon="plus" label={t('history.add')} disabled={add.isPending} onPress={() => add.mutate()} />}
       </View>
 
       <View style={{ gap: 8 }}>

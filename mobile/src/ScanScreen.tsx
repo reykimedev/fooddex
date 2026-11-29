@@ -224,16 +224,8 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
         <Sheet><CheckPanel key={found.productId} productId={found.productId} initial={found.entry} onClose={reset} /></Sheet>
       )}
       {found?.kind === 'checkUnknown' && (
-        <Sheet>
-          <View style={[s.row, { justifyContent: 'space-between' }]}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.h2}>{t('history.unknown')}</Text>
-              <Text style={s.muted}>{t('history.unknownHint', { code: found.code })}</Text>
-            </View>
-            <IconButton glyph="close" label={t('common.close')} onPress={reset} size={36} />
-          </View>
-          <Button kind="outline" icon="scan" label={t('scan.scanAgain')} onPress={reset} />
-        </Sheet>
+        <CheckUnknownPanel code={found.code} onClose={reset}
+          onAdded={(h) => setFound({ kind: 'check', productId: h.product.id, entry: h })} />
       )}
       {found?.kind === 'label' && (
         <LabelPanel code={found.code} onCancel={reset}
@@ -431,6 +423,48 @@ function LabelPanel({ code, onLinked, onCancel }: { code: string; onLinked: (p: 
       {target === NEW && <NewPlaceFields value={draft} onChange={setDraft} places={all} />}
       {link.error && <Note tone="rose">{link.error instanceof ApiError ? link.error.message : t('common.error')}</Note>}
       <Button label={t('scan.labelLink')} disabled={link.isPending || target == null || (target === NEW && !newPlaceReady(draft))} onPress={() => link.mutate()} />
+    </Sheet>
+  );
+}
+
+/**
+ * Check found nothing for this code. "Add to history" looks it up like a scan in Items does (the built-in
+ * Open Food Facts data, then Open Food Facts online); if nobody knows it, a name is enough.
+ */
+function CheckUnknownPanel({ code, onAdded, onClose }: { code: string; onAdded: (h: HistoryEntry) => void; onClose: () => void }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [unknown, setUnknown] = useState(false);
+  const [name, setName] = useState('');
+  const add = useMutation({
+    mutationFn: async () => {
+      let product: Product;
+      if (unknown) product = await api.createProduct({ name: name.trim(), barcode: code, icon: suggestIcon(name) });
+      else {
+        try {
+          product = await byBarcode(code);
+        } catch (e) {
+          if (e instanceof ApiError && e.status === 404) { setUnknown(true); return null; }
+          throw e;
+        }
+      }
+      return api.addToHistory(product.id);
+    },
+    onSuccess: (h) => { if (h) { qc.invalidateQueries(); onAdded(h); } },
+  });
+  return (
+    <Sheet>
+      <View style={[s.row, { justifyContent: 'space-between' }]}>
+        <View style={{ flex: 1 }}>
+          <Text style={s.h2}>{t('history.unknown')}</Text>
+          <Text style={s.muted}>{t(unknown ? 'history.notFoundHint' : 'history.unknownHint', { code })}</Text>
+        </View>
+        <IconButton glyph="close" label={t('common.close')} onPress={onClose} size={36} />
+      </View>
+      {unknown && <Field label={t('scan.productName')} value={name} onChange={setName} placeholder="Vollmilch 1 l" autoFocus />}
+      <Button icon="plus" label={t('history.add')} disabled={add.isPending || (unknown && !name.trim())} onPress={() => add.mutate()} />
+      {add.error && <Note tone="rose">{add.error instanceof ApiError ? add.error.message : t('common.error')}</Note>}
+      <Button kind="outline" icon="scan" label={t('scan.scanAgain')} onPress={onClose} />
     </Sheet>
   );
 }

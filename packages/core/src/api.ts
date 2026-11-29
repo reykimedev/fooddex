@@ -149,6 +149,8 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     history: (q = '', o: { never_buy?: boolean } = {}) =>
       call(z.array(HistoryEntry), 'GET', `/history?q=${encodeURIComponent(q)}${o.never_buy ? '&never_buy=1' : ''}`),
     checkProduct: (productId: number) => call(HistoryEntry, 'GET', `/history/product/${productId}`),
+    /** Into the history by hand: no stock, no rating. Already there: unchanged. */
+    addToHistory: (productId: number) => call(HistoryEntry, 'POST', `/history/product/${productId}`),
     /** A scanned barcode in the household's products only; checking never adds a product (404 when unknown). */
     checkBarcode: (code: string) => call(HistoryEntry, 'GET', `/history/barcode/${code}`),
     /** The signed-in member's own rating; both empty removes it. */
