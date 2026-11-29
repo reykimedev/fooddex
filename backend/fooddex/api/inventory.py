@@ -114,6 +114,13 @@ def create_product():
         return jsonify(serialize.product(p)), 201
 
 
+@api.get("/products/<int:pid>")
+def get_product(pid: int):
+    with db().session() as s:
+        p = s.get(Product, pid) or _raise(not_found("Product"))
+        return jsonify(serialize.product(p))
+
+
 @api.patch("/products/<int:pid>")
 def update_product(pid: int):
     data = body(schemas.ProductPatch)

@@ -1,8 +1,8 @@
 import { createClient } from '@fooddex/core';
-import * as SecureStore from 'expo-secure-store';
+import { storage } from './storage';
 
 /**
- * The household server and the session token live in the phone's secure storage.
+ * The household server and the session token live in the phone's secure storage (see storage.ts).
  * The default server address comes from EXPO_PUBLIC_FOODDEX_URL at build time.
  */
 const state = {
@@ -11,17 +11,17 @@ const state = {
 };
 
 export async function loadSession(): Promise<boolean> {
-  state.serverUrl = (await SecureStore.getItemAsync('server')) ?? state.serverUrl;
-  state.token = await SecureStore.getItemAsync('token');
+  state.serverUrl = (await storage.get('server')) ?? state.serverUrl;
+  state.token = await storage.get('token');
   return !!state.token;
 }
 
 export async function saveSession(serverUrl: string, token: string | null): Promise<void> {
   state.serverUrl = serverUrl.replace(/\/+$/, '');
   state.token = token;
-  await SecureStore.setItemAsync('server', state.serverUrl);
-  if (token) await SecureStore.setItemAsync('token', token);
-  else await SecureStore.deleteItemAsync('token');
+  await storage.set('server', state.serverUrl);
+  if (token) await storage.set('token', token);
+  else await storage.remove('token');
 }
 
 export const serverUrl = () => state.serverUrl;

@@ -1,7 +1,6 @@
 from datetime import date, timedelta
 
 import httpx
-
 from fooddex import off
 
 
@@ -115,3 +114,13 @@ def test_off_lookup_fails_quietly():
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
     assert off.lookup("https://off.test", "7610000000000", client) is None
+
+
+def test_auto_list_can_be_turned_off(client):
+    place = client.post("/api/places", json={"name": "Fridge"}).get_json()
+    p = client.post("/api/products", json={"name": "Saffron"}).get_json()
+    assert client.get(f"/api/products/{p['id']}").get_json()["auto_list"] is True
+    client.patch(f"/api/products/{p['id']}", json={"auto_list": False})
+    item = client.post("/api/stock", json={"product_id": p["id"], "place_id": place["id"]}).get_json()
+    r = client.post(f"/api/stock/{item['id']}/use", json={"amount": 1}).get_json()
+    assert r["left"] == 0 and r["added_to_list"] is None

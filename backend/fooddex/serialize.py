@@ -33,6 +33,7 @@ def product(p: Product) -> dict:
         "image_url": p.image_url,
         "min_stock": p.min_stock,
         "list_id": p.list_id,
+        "auto_list": p.auto_list,
         "source": p.source,
         "in_stock": sum(s.quantity for s in p.stock),
     }
