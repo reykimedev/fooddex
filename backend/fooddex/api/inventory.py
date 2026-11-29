@@ -99,7 +99,8 @@ def list_products():
         stmt = select(Product).order_by(Product.name)
         if q:
             stmt = stmt.where(Product.name.ilike(f"%{q}%"))
-        return jsonify([serialize.product(p) for p in s.scalars(stmt.limit(50))])
+        # A search answers the add bar (few); without one it is the whole catalog.
+        return jsonify([serialize.product(p) for p in s.scalars(stmt.limit(50 if q else 1000))])
 
 
 @api.post("/products")

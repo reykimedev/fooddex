@@ -14,7 +14,8 @@ export type Route =
   | { name: 'stores' }
   | { name: 'chain'; id: number }
   | { name: 'store'; id: number }
-  | { name: 'check'; placeId: number };
+  | { name: 'check'; placeId: number }
+  | { name: 'catalog' };
 
 export const tabs = ['home', 'list', 'scan', 'homie', 'account'] as const;
 export type Tab = (typeof tabs)[number];
@@ -111,6 +112,7 @@ export function routeOf(path: string, search = ''): Route {
   }
   const name = path.slice(1);
   if (['list', 'homie', 'account', 'search', 'stores'].includes(name)) return { name } as Route;
+  if (name === 'catalog') return { name: 'catalog' };
   return { name: 'home' };
 }
 

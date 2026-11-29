@@ -54,6 +54,7 @@ def stock(s: StockItem, today: date | None = None) -> dict:
         "expires_on": s.expires_on.isoformat() if s.expires_on else None,
         "days_left": days,
         "opened_on": s.opened_on.isoformat() if s.opened_on else None,
+        "colour": s.product.colour,
     }
 
 

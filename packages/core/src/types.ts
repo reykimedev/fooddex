@@ -50,6 +50,7 @@ export const StockItem = z.object({
   expires_on: z.string().nullable(),
   days_left: z.number().nullable(),
   opened_on: z.string().nullable(),
+  colour: Colour.nullable().optional(),
 });
 export type StockItem = z.infer<typeof StockItem>;
 

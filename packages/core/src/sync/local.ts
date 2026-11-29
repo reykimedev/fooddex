@@ -143,6 +143,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       expires_on: s.expires_on,
       days_left: daysLeft(s.expires_on),
       opened_on: s.opened_on,
+      colour: (product?.colour as StockItem['colour']) ?? null,
     };
   };
   const entryOut = (t: Tables, e: EntryRow): ListEntry => {
@@ -274,7 +275,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
           Object.values(t.products)
             .filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()))
             .sort(byName)
-            .slice(0, 50)
+            .slice(0, q ? 50 : 1000)
             .map((p) => productOut(t, p)),
         () => online.products(q),
       ),
