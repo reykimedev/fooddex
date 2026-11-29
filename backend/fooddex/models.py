@@ -1,7 +1,7 @@
 from datetime import UTC, date, datetime
 from uuid import uuid4
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, true
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, false, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from fooddex.db import Base
@@ -43,6 +43,43 @@ class Place(Synced, Base):
     position: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class ItemType(Synced, Base):
+    """A generic item: Milk, Mustard, Toilet paper. Scanned products belong to one; list entries name one.
+
+    Starter types come from fooddex.catalog and keep their `key`; the household adds its own (key None).
+    Restock rule for the whole type: every product of the type counts together ("2 milk of any kind").
+    """
+
+    __tablename__ = "item_types"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str | None] = mapped_column(String(60), unique=True)
+    name_en: Mapped[str] = mapped_column(String(80))
+    name_de: Mapped[str] = mapped_column(String(80))
+    category: Mapped[str] = mapped_column(String(60), default="Other")
+    icon: Mapped[str | None] = mapped_column(String(40))
+    colour: Mapped[str | None] = mapped_column(String(20))
+    # Open Food Facts category tags this type covers, most specific first ("en:mustards").
+    off_tags: Mapped[list[str]] = mapped_column(JSON, default=list)
+    min_stock: Mapped[float] = mapped_column(Float, default=0)
+    # On by default: when the last one of any kind is used, the type goes on the list.
+    auto_list: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    list_id: Mapped[int | None] = mapped_column(ForeignKey("shopping_lists.id", ondelete="SET NULL"))
+    # The one we usually buy: list entries for the type link to it.
+    preferred_product_id: Mapped[int | None] = mapped_column(
+        ForeignKey("products.id", ondelete="SET NULL", use_alter=True, name="fk_item_types_preferred_product")
+    )
+    # Frozen peas are frozen: frozen and tinned items sort into those aisles (see FORMS in fooddex.off).
+    form: Mapped[str | None] = mapped_column(String(10))
+    # Starter types are hidden instead of deleted, so an update does not bring them back.
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # The unit this item was last put on a list in (6 pcs, 1 kg): the next entry starts with it.
+    unit: Mapped[str | None] = mapped_column(String(12))
+
+    products: Mapped[list["Product"]] = relationship(
+        back_populates="type", foreign_keys="Product.type_id", order_by="Product.name"
+    )
+
+
 class Product(Synced, Base):
     __tablename__ = "products"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -60,8 +97,28 @@ class Product(Synced, Base):
     list_id: Mapped[int | None] = mapped_column(ForeignKey("shopping_lists.id", ondelete="SET NULL"))
     source: Mapped[str] = mapped_column(String(20), default="manual")  # manual | off
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # Its generic item. With a type, min_stock and auto_list above are the rule for this exact product.
+    type_id: Mapped[int | None] = mapped_column(ForeignKey("item_types.id", ondelete="SET NULL"), index=True)
+    # From Open Food Facts, editable. Package size as a number: 1000 ml, 265 g.
+    package_amount: Mapped[float | None] = mapped_column(Float)
+    package_unit: Mapped[str | None] = mapped_column(String(16))
+    off_categories: Mapped[list[str]] = mapped_column(JSON, default=list)
+    labels: Mapped[list[str]] = mapped_column(JSON, default=list)  # en:organic, en:vegan, ...
+    allergens: Mapped[list[str]] = mapped_column(JSON, default=list)  # en:milk, en:gluten, ...
+    traces: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # Per 100 g or ml: energy_kcal, fat, saturated_fat, carbohydrates, sugars, fiber, proteins, salt.
+    nutrition: Mapped[dict] = mapped_column(JSON, default=dict)
+    nutriscore: Mapped[str | None] = mapped_column(String(1))
+    nova: Mapped[int | None] = mapped_column(Integer)
+    storage: Mapped[str | None] = mapped_column(Text)
+    form: Mapped[str | None] = mapped_column(
+        String(10)
+    )  # fresh | chilled | frozen | tinned | dried  # "Keep refrigerated. Use within 3 days of opening."
+    # Everything else Open Food Facts sent, kept for later use.
+    off_data: Mapped[dict] = mapped_column(JSON, default=dict)
 
     stock: Mapped[list["StockItem"]] = relationship(back_populates="product", cascade="all, delete-orphan")
+    type: Mapped[ItemType | None] = relationship(back_populates="products", foreign_keys=[type_id])
 
 
 class StockItem(Synced, Base):
@@ -154,8 +211,14 @@ class ListEntry(Synced, Base):
     __tablename__ = "list_entries"
     id: Mapped[int] = mapped_column(primary_key=True)
     list_id: Mapped[int] = mapped_column(ForeignKey("shopping_lists.id", ondelete="CASCADE"), index=True)
+    # The exact product wanted. None on a typed entry means any product of the type.
     product_id: Mapped[int | None] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"))
+    type_id: Mapped[int | None] = mapped_column(ForeignKey("item_types.id", ondelete="SET NULL"), index=True)
     name: Mapped[str] = mapped_column(String(160))
+    # Frozen or tinned spinach: decides the aisle before the category does.
+    form: Mapped[str | None] = mapped_column(String(10))
+    # Wanted labels, as Open Food Facts tags: en:organic, en:no-lactose, ...
+    labels: Mapped[list[str]] = mapped_column(JSON, default=list)
     note: Mapped[str] = mapped_column(Text, default="")
     category: Mapped[str] = mapped_column(String(60), default="Other")
     done: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -163,8 +226,13 @@ class ListEntry(Synced, Base):
     # Only sold at this chain: shopping elsewhere, it waits in an "Only at ..." group at the end.
     chain_id: Mapped[int | None] = mapped_column(ForeignKey("store_chains.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # How many, in unit (pcs, pack, g, kg, ml, l). None: "some".
+    amount: Mapped[float | None] = mapped_column(Float)
+    unit: Mapped[str | None] = mapped_column(String(12))
 
     chain: Mapped["StoreChain | None"] = relationship()
+    type: Mapped[ItemType | None] = relationship()
+    product: Mapped[Product | None] = relationship()
 
 
 class User(Base):

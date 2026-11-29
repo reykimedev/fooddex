@@ -6,12 +6,14 @@ import type { TFunction } from 'i18next';
 import { Alert, Pressable, ScrollView, View } from 'react-native';
 import { api } from './api';
 import { checkDue } from './HomeScreen';
+import { itemColour, ItemSheetById } from './ItemScreen';
 import { useNav } from './nav';
 import {
-  BackHeader, Button, Card, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Stepper, Text,
+  BackHeader, Button, Card, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Sheet, Stepper, Text,
 } from './ui';
 
 const placeIcons = ['milk', 'snow', 'jar', 'wine', 'leaf', 'bottle', 'box', 'shelf', 'can', 'bread', 'pill', 'spray'];
+const boxIcons = ['box', 'snow', 'shelf', 'jar', 'basket', 'can', 'milk', 'bread', 'meat', 'fish', 'apple', 'pill'];
 
 /** A place (Fridge) or a box inside one (Freezer drawer 2): what is in it, plus and minus, its label. */
 export function PlaceScreen({ id }: { id: number }) {
@@ -27,6 +29,8 @@ export function PlaceScreen({ id }: { id: number }) {
     onSuccess: refresh,
   });
   const [editing, setEditing] = useState(false);
+  const [look, setLook] = useState<number | null>(null);
+  const [newBox, setNewBox] = useState(false);
 
   if (id === 0) return <PlaceForm onDone={(newId) => nav.replace({ name: 'place', id: newId })} />;
   const p = place.data;
@@ -51,15 +55,26 @@ export function PlaceScreen({ id }: { id: number }) {
         </View>
       </BackHeader>
       <ScrollView contentContainerStyle={s.content}>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Button kind="light" icon="scan" label={t('place.scanIn')} style={{ flex: 1 }} onPress={() => nav.go({ name: 'scan', mode: 'add', placeId: p.id })} />
+          {p.kind === 'place' && <Button kind="quiet" icon="plus" label={t('place.addBox')} style={{ flex: 1 }} onPress={() => setNewBox(true)} />}
+        </View>
+
+        <SectionTitle action={t('catalog.title')} onAction={() => nav.go({ name: 'catalog' })}>{t('place.inHere')}</SectionTitle>
         {p.stock.length > 0 ? (
           <Card style={{ paddingVertical: 4, gap: 0 }}>
             {p.stock.map((i, n) => {
               const c = accents[expiryColour(i.days_left)];
+              const own = accents[itemColour(i)];
               const k = expiryKey(i.days_left);
               return (
                 <View key={i.id} style={[s.row, { paddingVertical: 10, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
+                  {/* The icon opens its look (icon, colour); the name opens the item. */}
+                  <Pressable onPress={() => setLook(i.product_id)} accessibilityRole="button" accessibilityLabel={t('item.editLook')} hitSlop={4}
+                    style={{ width: 40, height: 40, borderRadius: radii.button, borderWidth: 1.5, borderColor: own, alignItems: 'center', justifyContent: 'center' }}>
+                    <Icon name={i.icon} size={22} color={own} />
+                  </Pressable>
                   <Pressable onPress={() => nav.go({ name: 'item', id: i.product_id })} style={[s.row, { flex: 1 }]} accessibilityRole="button">
-                    <Icon name={i.icon} color={i.days_left !== null && i.days_left <= 3 ? c : dark.muted} />
                     <View style={{ flex: 1 }}>
                       <Text style={s.text} numberOfLines={1}>{i.product_name}</Text>
                       <Text style={[s.muted, k && i.days_left !== null && i.days_left <= 3 ? { color: c } : null]}>
@@ -72,17 +87,12 @@ export function PlaceScreen({ id }: { id: number }) {
               );
             })}
           </Card>
-        ) : <Empty>{t('place.empty')}</Empty>}
-
-        <Pressable onPress={() => nav.go({ name: 'scan', mode: 'add', placeId: p.id })} accessibilityRole="button"
-          style={{ height: 52, borderRadius: radii.card, borderWidth: 1.5, borderStyle: 'dashed', borderColor: dark.lineStrong, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8 }}>
-          <Glyph name="scan" size={18} color={dark.muted} />
-          <Text style={{ color: dark.muted, fontSize: 15 }}>{t(p.kind === 'box' ? 'place.scanIntoBox' : 'place.scanInto')}</Text>
-        </Pressable>
+        ) : <Empty>{t(p.kind === 'box' ? 'place.emptyBox' : 'place.empty')}</Empty>}
 
         {p.kind === 'place' && (
           <>
             <SectionTitle>{t('place.boxes')}</SectionTitle>
+            {inside.length === 0 && <Text style={s.muted}>{t('place.boxesHint')}</Text>}
             {inside.map((b) => (
               <Pressable key={b.id} onPress={() => nav.go({ name: 'place', id: b.id })} style={[s.card, s.row, { gap: 12 }]}>
                 <Icon name={b.icon} color={accents[b.colour]} />
@@ -93,7 +103,11 @@ export function PlaceScreen({ id }: { id: number }) {
                 <Glyph name="next" size={18} color={dark.muted} />
               </Pressable>
             ))}
-            <NewBox parentId={p.id} colour={p.colour} />
+            <Pressable onPress={() => setNewBox(true)} accessibilityRole="button"
+              style={{ height: 52, borderRadius: radii.card, borderWidth: 1.5, borderStyle: 'dashed', borderColor: dark.lineStrong, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8 }}>
+              <Glyph name="plus" size={18} color={accents.mint} />
+              <Text style={{ color: dark.text, fontSize: 15, fontWeight: '600' }}>{t('place.newBox')}</Text>
+            </Pressable>
           </>
         )}
 
@@ -115,23 +129,46 @@ export function PlaceScreen({ id }: { id: number }) {
           <Button kind="quiet" icon="clipboard" label={t('check.start', { place: p.name })} onPress={() => nav.go({ name: 'check', placeId: p.id })} />
         )}
       </ScrollView>
+      <ItemSheetById id={look} onClose={() => setLook(null)} />
+      <Sheet open={newBox} onClose={() => setNewBox(false)}>
+        {newBox && <NewBoxForm parent={p} onDone={(boxId) => { setNewBox(false); if (boxId) nav.go({ name: 'place', id: boxId }); }} />}
+      </Sheet>
     </View>
   );
 }
 
-function NewBox({ parentId, colour }: { parentId: number; colour: Colour }) {
+/** A box inside a place (Freezer drawer 2, Top shelf): name, icon, colour. Opens the new box, ready to scan into or label. */
+function NewBoxForm({ parent, onDone }: { parent: { id: number; name: string; colour: Colour }; onDone: (id?: number) => void }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [name, setName] = useState('');
+  const [icon, setIcon] = useState('box');
+  const [colour, setColour] = useState<Colour>(parent.colour);
   const create = useMutation({
-    mutationFn: () => api.createPlace({ name: name.trim(), kind: 'box', parent_id: parentId, icon: 'box', colour }),
-    onSuccess: () => { setName(''); qc.invalidateQueries(); },
+    mutationFn: () => api.createPlace({ name: name.trim(), kind: 'box', parent_id: parent.id, icon, colour }),
+    onSuccess: (b) => { qc.invalidateQueries(); onDone(b.id); },
   });
+  const ok = !!name.trim() && !create.isPending;
   return (
-    <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
-      <Field value={name} onChange={setName} placeholder={t('place.newBox')} onSubmit={() => name.trim() && create.mutate()} />
-      <Button label={t('list.add')} disabled={!name.trim()} onPress={() => create.mutate()} />
-    </View>
+    <>
+      <Text style={s.h2}>{t('place.newBoxIn', { place: parent.name })}</Text>
+      <Field value={name} onChange={setName} placeholder={t('place.boxPlaceholder')} autoFocus onSubmit={() => ok && create.mutate()} />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {boxIcons.map((ic) => (
+          <Pressable key={ic} onPress={() => setIcon(ic)} accessibilityRole="radio" accessibilityState={{ selected: ic === icon }} accessibilityLabel={ic}
+            style={{ width: 44, height: 44, borderRadius: radii.button, borderWidth: 1.5, borderColor: ic === icon ? accents[colour] : dark.lineStrong, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name={ic} color={ic === icon ? accents[colour] : dark.muted} />
+          </Pressable>
+        ))}
+      </View>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        {colourNames.filter((c) => c !== 'grey' && c !== 'green').map((c) => (
+          <Pressable key={c} onPress={() => setColour(c)} accessibilityRole="radio" accessibilityState={{ selected: c === colour }} accessibilityLabel={c}
+            style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: accents[c], borderWidth: 3, borderColor: c === colour ? dark.text : 'transparent' }} />
+        ))}
+      </View>
+      <Button label={t('place.createBox')} icon="plus" disabled={!ok} onPress={() => create.mutate()} />
+    </>
   );
 }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { suggestIcon } from './icons.ts';
+import { icons, suggestIcon } from './icons.ts';
 import { categoryColour, cssVariables, expiryColour } from './tokens.ts';
 import { expiryKey, resources } from './i18n.ts';
 
@@ -10,6 +10,22 @@ test('icon suggestions', () => {
   assert.equal(suggestIcon('Rotwein'), 'wine');
   assert.equal(suggestIcon('Ei'), 'egg');
   assert.equal(suggestIcon('Something new'), 'basket');
+});
+
+test('icon suggestions for the catalog icons', () => {
+  // Short or ambiguous keys must not catch longer words (pea in pear, nut in nutmeg).
+  assert.equal(suggestIcon('Pears'), 'pear');
+  assert.equal(suggestIcon('Peas'), 'peapod');
+  assert.equal(suggestIcon('Nutmeg'), 'spice');
+  assert.equal(suggestIcon('Haselnüsse'), 'nut');
+  assert.equal(suggestIcon('Ginger'), 'potato');
+  assert.equal(suggestIcon('Cornflakes'), 'bowl');
+  assert.equal(suggestIcon('Eierschwämme Pilze'), 'mushroom');
+  assert.equal(suggestIcon('Chocolate'), 'chocolate');
+});
+
+test('every icon is a valid stroke path', () => {
+  for (const [name, d] of Object.entries(icons)) assert.match(d, /^M[\d .,\-MLHVCSQTAZmlhvcsqtaz]+$/, name);
 });
 
 test('expiry colours and labels', () => {

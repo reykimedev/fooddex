@@ -1,6 +1,7 @@
 from datetime import date, timedelta
 
 import httpx
+
 from fooddex import off
 
 
@@ -27,7 +28,7 @@ def test_using_the_last_one_adds_it_to_the_list(client, fridge, milk):
     item = client.post("/api/stock", json={"product_id": milk["id"], "place_id": fridge["id"]}).get_json()
     r = client.post(f"/api/stock/{item['id']}/use", json={}).get_json()
     assert r["left"] == 0
-    assert r["added_to_list"]["name"] == "Milk 1 l"
+    assert r["added_to_list"]["name"] == "Milch"  # the Milk item, not the exact product
     assert r["added_to_list"]["reason"] == "used_up"
     lists = client.get("/api/lists").get_json()
     assert lists[0]["open_count"] == 1
@@ -118,7 +119,7 @@ def test_off_lookup_fails_quietly():
 
 def test_auto_list_can_be_turned_off(client):
     place = client.post("/api/places", json={"name": "Fridge"}).get_json()
-    p = client.post("/api/products", json={"name": "Saffron"}).get_json()
+    p = client.post("/api/products", json={"name": "Saffron", "type_id": None}).get_json()
     assert client.get(f"/api/products/{p['id']}").get_json()["auto_list"] is True
     client.patch(f"/api/products/{p['id']}", json={"auto_list": False})
     item = client.post("/api/stock", json={"product_id": p["id"], "place_id": place["id"]}).get_json()

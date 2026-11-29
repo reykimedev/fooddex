@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from fooddex.models import (
     Aisle,
     ItemPlacement,
+    ItemType,
     ListEntry,
     Place,
     Product,
@@ -37,6 +38,7 @@ from fooddex.models import (
 # The names the apps use for each synced table.
 TABLES: dict[str, type[Synced]] = {
     "places": Place,
+    "types": ItemType,
     "products": Product,
     "stock": StockItem,
     "lists": ShoppingList,

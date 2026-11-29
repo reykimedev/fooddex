@@ -1,0 +1,349 @@
+"""Item types: generic items (Milk, Mustard) that scanned products group under."""
+
+import httpx
+import pytest
+
+from fooddex import off
+from fooddex.config import Settings
+
+MILK_TAGS = ["en:dairies", "en:milks", "en:uht-milks"]
+
+
+def type_named(client, name):
+    return next(t for t in client.get("/api/types").get_json() if name in (t["name_en"], t["name_de"]))
+
+
+def stock(client, product, place, quantity=1):
+    return client.post(
+        "/api/stock", json={"product_id": product["id"], "place_id": place["id"], "quantity": quantity}
+    ).get_json()
+
+
+def use(client, item, amount=1):
+    return client.post(f"/api/stock/{item['id']}/use", json={"amount": amount}).get_json()
+
+
+def open_entries(client):
+    lid = client.get("/api/lists").get_json()[0]["id"]
+    groups = client.get(f"/api/lists/{lid}").get_json()["groups"]
+    return [e for g in groups for e in g["entries"] if not e["done"]]
+
+
+def test_starter_catalog_is_there(client):
+    types = client.get("/api/types").get_json()
+    assert len(types) >= 100
+    milk = type_named(client, "Milk")
+    assert milk["key"] == "milk" and milk["name_de"] == "Milch" and milk["category"] == "Dairy"
+    assert "en:milks" in milk["off_tags"]
+    assert "mustard" in [t["key"] for t in client.get("/api/types?q=senf").get_json()]
+
+
+def test_catalog_sync_adds_only_missing_keys(app):
+    from fooddex.catalog import ITEMS, sync_catalog
+
+    db = app.extensions["fooddex_db"]
+    with db.session() as s:
+        assert sync_catalog(s) == 0
+    assert len({i["key"] for i in ITEMS}) == len(ITEMS)
+
+
+def test_typed_name_on_the_list_is_the_type(client):
+    lid = client.get("/api/lists").get_json()[0]["id"]
+    e = client.post(f"/api/lists/{lid}/entries", json={"name": "milch"}).get_json()
+    assert e["type_id"] == type_named(client, "Milk")["id"]
+    assert e["category"] == "Dairy"
+
+
+def test_new_product_gets_its_type_by_name(client):
+    p = client.post("/api/products", json={"name": "Thomy Mayonnaise 265 g"}).get_json()
+    assert p["type_name_en"] == "Mayonnaise"
+    # In a type, the product's own rule is off until set: the type restocks.
+    assert p["auto_list"] is False
+
+
+def test_null_type_keeps_a_product_alone(client):
+    p = client.post("/api/products", json={"name": "Milk 1 l", "type_id": None}).get_json()
+    assert p["type_id"] is None and p["auto_list"] is True
+
+
+def test_any_milk_counts_for_the_type(client, fridge):
+    milk = type_named(client, "Milk")
+    whole = client.post("/api/products", json={"name": "Whole milk 1 l", "type_id": milk["id"]}).get_json()
+    uht = client.post("/api/products", json={"name": "UHT milk 1 l", "type_id": milk["id"]}).get_json()
+    a, b = stock(client, whole, fridge), stock(client, uht, fridge)
+    assert use(client, a)["added_to_list"] is None  # one UHT milk is still at home
+    r = use(client, b)
+    assert r["added_to_list"]["type_id"] == milk["id"]
+    assert r["added_to_list"]["name"] == "Milch"
+    assert r["added_to_list"]["product_id"] is None  # any milk
+    assert client.get(f"/api/types/{milk['id']}").get_json()["product_count"] == 2
+
+
+def test_type_minimum_keeps_two_of_any_kind(client, fridge):
+    milk = type_named(client, "Milk")
+    client.patch(f"/api/types/{milk['id']}", json={"min_stock": 2})
+    whole = client.post("/api/products", json={"name": "Whole milk 1 l", "type_id": milk["id"]}).get_json()
+    item = stock(client, whole, fridge, 3)
+    assert use(client, item)["added_to_list"]["reason"] == "restock"
+
+
+def test_usual_product_is_linked(client, fridge):
+    milk = type_named(client, "Milk")
+    whole = client.post("/api/products", json={"name": "Whole milk 1 l", "type_id": milk["id"]}).get_json()
+    client.patch(f"/api/types/{milk['id']}", json={"preferred_product_id": whole["id"]})
+    r = use(client, stock(client, whole, fridge))
+    assert r["added_to_list"]["product_id"] == whole["id"]
+    assert r["added_to_list"]["product_name"] == "Whole milk 1 l"
+
+
+def test_usual_product_must_be_of_the_type(client):
+    milk = type_named(client, "Milk")
+    mayo = client.post("/api/products", json={"name": "Thomy Mayonnaise"}).get_json()
+    res = client.patch(f"/api/types/{milk['id']}", json={"preferred_product_id": mayo["id"]})
+    assert res.status_code == 422
+
+
+def test_product_rule_links_the_exact_product(client, fridge):
+    """Keep this Thomy mayo in stock, while another mayo is still there."""
+    mayo_type = type_named(client, "Mayonnaise")
+    thomy = client.post("/api/products", json={"name": "Thomy Mayonnaise"}).get_json()
+    other = client.post("/api/products", json={"name": "Mayonnaise light"}).get_json()
+    client.patch(f"/api/products/{thomy['id']}", json={"auto_list": True})
+    stock(client, other, fridge)
+    r = use(client, stock(client, thomy, fridge))
+    assert r["added_to_list"]["type_id"] == mayo_type["id"]
+    assert r["added_to_list"]["product_id"] == thomy["id"]
+
+
+def test_one_entry_per_type_and_a_second_rule_adds_the_link(client, fridge):
+    mayo_type = type_named(client, "Mayonnaise")
+    thomy = client.post("/api/products", json={"name": "Thomy Mayonnaise"}).get_json()
+    client.patch(f"/api/products/{thomy['id']}", json={"auto_list": True})
+    lid = client.get("/api/lists").get_json()[0]["id"]
+    client.post(f"/api/lists/{lid}/entries", json={"name": "Mayonnaise"})
+    use(client, stock(client, thomy, fridge))
+    entries = [e for e in open_entries(client) if e["type_id"] == mayo_type["id"]]
+    assert len(entries) == 1 and entries[0]["product_id"] == thomy["id"]
+
+
+def test_untyped_product_restocks_as_before(client, fridge):
+    p = client.post("/api/products", json={"name": "Grandma's chutney", "type_id": None}).get_json()
+    r = use(client, stock(client, p, fridge))
+    assert r["added_to_list"]["name"] == "Grandma's chutney" and r["added_to_list"]["type_id"] is None
+
+
+def test_bringing_any_milk_home_ticks_off_milk(client, fridge):
+    milk = type_named(client, "Milk")
+    lid = client.get("/api/lists").get_json()[0]["id"]
+    any_milk = client.post(f"/api/lists/{lid}/entries", json={"name": "Milk"}).get_json()
+    whole = client.post("/api/products", json={"name": "Whole milk 1 l", "type_id": milk["id"]}).get_json()
+    stock(client, whole, fridge)
+    assert any_milk["id"] not in [e["id"] for e in open_entries(client)]
+
+
+def test_bringing_another_mayo_leaves_the_wanted_one_on_the_list(client, fridge):
+    thomy = client.post("/api/products", json={"name": "Thomy Mayonnaise"}).get_json()
+    other = client.post("/api/products", json={"name": "Mayonnaise light"}).get_json()
+    lid = client.get("/api/lists").get_json()[0]["id"]
+    e = client.post(f"/api/lists/{lid}/entries", json={"name": "Mayonnaise", "product_id": thomy["id"]}).get_json()
+    stock(client, other, fridge)
+    assert e["id"] in [x["id"] for x in open_entries(client)]
+    stock(client, thomy, fridge)
+    assert e["id"] not in [x["id"] for x in open_entries(client)]
+
+
+def test_entry_product_can_be_changed_or_cleared(client):
+    milk = type_named(client, "Milk")
+    whole = client.post("/api/products", json={"name": "Whole milk 1 l", "type_id": milk["id"]}).get_json()
+    lid = client.get("/api/lists").get_json()[0]["id"]
+    e = client.post(f"/api/lists/{lid}/entries", json={"name": "Milk"}).get_json()
+    e = client.patch(f"/api/entries/{e['id']}", json={"product_id": whole["id"]}).get_json()
+    assert e["product_name"] == "Whole milk 1 l"
+    e = client.patch(f"/api/entries/{e['id']}", json={"product_id": None}).get_json()
+    assert e["product_id"] is None and e["type_id"] == milk["id"]
+
+
+def test_own_type_and_hiding_a_starter_type(client):
+    t = client.post("/api/types", json={"name_de": "Rivella", "category": "Drinks", "icon": "bottle"}).get_json()
+    assert t["name_en"] == "Rivella" and t["key"] is None
+    assert client.post("/api/types", json={"name_de": "rivella"}).status_code == 409
+    assert client.delete(f"/api/types/{t['id']}").status_code == 204
+    assert client.get(f"/api/types/{t['id']}").status_code == 404
+
+    milk = type_named(client, "Milk")
+    client.delete(f"/api/types/{milk['id']}")
+    assert milk["id"] not in [x["id"] for x in client.get("/api/types").get_json()]
+    assert client.get(f"/api/types/{milk['id']}").get_json()["hidden"] is True
+
+
+def test_suggestions_and_assigning_in_one_go(client):
+    p = client.post("/api/products", json={"name": "Thomy Senf mild", "type_id": None}).get_json()
+    sug = client.get("/api/types/suggestions").get_json()
+    hit = next(x for x in sug if x["product"]["id"] == p["id"])
+    assert hit["type"]["key"] == "mustard"
+    done = client.post(
+        "/api/types/assign", json={"assignments": [{"product_id": p["id"], "type_id": hit["type"]["id"]}]}
+    ).get_json()
+    assert done[0]["type_name_en"] == "Mustard"
+    assert [x["id"] for x in client.get(f"/api/products?type_id={hit['type']['id']}").get_json()] == [p["id"]]
+
+
+def test_product_search_matches_brand(client):
+    client.post("/api/products", json={"name": "Mayonnaise 265 g", "brand": "Thomy"})
+    assert [p["name"] for p in client.get("/api/products?q=thomy").get_json()] == ["Mayonnaise 265 g"]
+
+
+# Open Food Facts
+
+
+def fake_off(product: dict) -> httpx.Client:
+    return httpx.Client(
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"status": 1, "product": product}))
+    )
+
+
+UHT = {
+    "product_name": "Vollmilch UHT",
+    "brands": "Emmi, Something",
+    "quantity": "1 l",
+    "product_quantity": "1000",
+    "product_quantity_unit": "ml",
+    "categories_tags": MILK_TAGS,
+    "labels_tags": ["en:swiss-made"],
+    "allergens_tags": ["en:milk"],
+    "traces_tags": [],
+    "nutriments": {"energy-kcal_100g": 64, "fat_100g": 3.5, "proteins_100g": 3.3, "salt_100g": "x"},
+    "nutriscore_grade": "B",
+    "nova_group": 1,
+    "conservation_conditions_de": "Nach dem Öffnen gekühlt aufbewahren.",
+    "ingredients_text_de": "Vollmilch",
+    "origins": "Schweiz",
+}
+
+
+def test_lookup_keeps_the_details():
+    info = off.lookup("https://off.test", "7610000000001", client=fake_off(UHT))
+    assert info["name"] == "Vollmilch UHT 1 l" and info["brand"] == "Emmi"
+    assert (info["package_amount"], info["package_unit"]) == (1000.0, "ml")
+    assert info["off_categories"] == MILK_TAGS and info["category"] == "Dairy"
+    assert info["labels"] == ["en:swiss-made"] and info["allergens"] == ["en:milk"]
+    assert info["nutrition"] == {"energy_kcal": 64.0, "fat": 3.5, "proteins": 3.3}
+    assert info["nutriscore"] == "b" and info["nova"] == 1
+    assert info["storage"].startswith("Nach dem Öffnen")
+    assert info["off_data"] == {"ingredients_text_de": "Vollmilch", "origins": "Schweiz"}
+
+
+@pytest.mark.parametrize(
+    ("product", "size"),
+    [
+        ({"quantity": "500 g"}, (500.0, "g")),
+        ({"quantity": "1,5 l"}, (1.5, "l")),
+        ({"product_quantity": 265, "product_quantity_unit": "g"}, (265.0, "g")),
+        ({"quantity": "6 x 1,5 l"}, (None, None)),
+        ({"product_quantity": 1000}, (None, None)),
+    ],
+)
+def test_package_size(product, size):
+    assert off.package_size(product) == size
+
+
+@pytest.fixture()
+def off_client(monkeypatch):
+    from fooddex import create_app
+
+    app = create_app(Settings(database_url="sqlite://", off_enabled=True), create_tables=True)
+    products = {"7610000000001": UHT}
+    real = off.lookup
+
+    def lookup(_base, code, client=None):
+        p = products.get(code)
+        return real("https://off.test", code, client=fake_off(p)) if p else None
+
+    monkeypatch.setattr(off, "lookup", lookup)
+    c = app.test_client()
+    c.environ_base["HTTP_X_FOODDEX"] = "1"
+    from tests.conftest import OWNER
+
+    assert c.post("/api/auth/setup", json=OWNER).status_code == 201
+    return c, products
+
+
+def test_scan_suggests_the_type_from_categories(off_client):
+    client, _ = off_client
+    p = client.get("/api/products/barcode/7610000000001").get_json()
+    assert p["found"] == "open_food_facts"
+    assert p["type_name_en"] == "Milk" and p["package_unit"] == "ml" and p["nutriscore"] == "b"
+
+
+def test_scan_learns_from_what_the_household_did(off_client):
+    """Someone moved an oat drink into Milk: the next oat drink goes there too."""
+    client, products = off_client
+    oat = {
+        "product_name": "Hafer Drink",
+        "categories_tags": ["en:plant-based-milk-alternatives", "en:oat-based-drinks"],
+    }
+    products["7610000000002"] = oat
+    products["7610000000003"] = oat | {"product_name": "Bio Haferdrink"}
+    first = client.get("/api/products/barcode/7610000000002").get_json()
+    assert first["type_name_en"] != "Milk"
+    milk = type_named(client, "Milk")
+    client.patch(f"/api/products/{first['id']}", json={"type_id": milk["id"]})
+    second = client.get("/api/products/barcode/7610000000003").get_json()
+    assert second["type_name_en"] == "Milk"
+
+
+def test_editing_the_details(client, milk):
+    p = client.patch(
+        f"/api/products/{milk['id']}",
+        json={"package_amount": 1, "package_unit": "l", "labels": ["en:organic"], "nutrition": {"fat": 3.5}},
+    ).get_json()
+    assert p["labels"] == ["en:organic"] and p["nutrition"] == {"fat": 3.5} and p["package_amount"] == 1
+    assert client.patch(f"/api/products/{milk['id']}", json={"nutrition": {"vitamins": 1}}).status_code == 422
+
+
+# Form, labels and the household's own items
+
+
+def test_unknown_typed_name_becomes_an_own_item(client):
+    lid = client.get("/api/lists").get_json()[0]["id"]
+    e = client.post(f"/api/lists/{lid}/entries", json={"name": "Rivella  rot", "category": "Drinks"}).get_json()
+    t = client.get(f"/api/types/{e['type_id']}").get_json()
+    assert t["name_de"] == "Rivella rot" and t["key"] is None and t["category"] == "Drinks" and t["icon"] is None
+    again = client.post(f"/api/lists/{lid}/entries", json={"name": "rivella rot"}).get_json()
+    assert again["type_id"] == t["id"]
+    t = client.patch(f"/api/types/{t['id']}", json={"icon": "bottle", "name_en": "Rivella red", "form": "chilled"})
+    assert t.get_json()["icon"] == "bottle" and t.get_json()["form"] == "chilled"
+
+
+def test_frozen_items_sort_into_frozen(client):
+    lid = client.get("/api/lists").get_json()[0]["id"]
+    peas = client.post(f"/api/lists/{lid}/entries", json={"name": "frozen peas"}).get_json()
+    assert peas["form"] == "frozen"
+    spinach = client.post(f"/api/lists/{lid}/entries", json={"name": "Spinat", "form": "frozen"}).get_json()
+    groups = client.get(f"/api/lists/{lid}").get_json()["groups"]
+    frozen = next(g for g in groups if g["title"] == "Frozen")
+    assert {peas["id"], spinach["id"]} <= {e["id"] for e in frozen["entries"]}
+
+
+def test_scanned_frozen_product_keeps_its_form_and_labels(client, fridge):
+    p = client.post(
+        "/api/products",
+        json={"name": "Bio Spinat", "form": "frozen", "labels": ["en:organic", "en:eu-organic"], "type_id": None},
+    ).get_json()
+    client.patch(f"/api/products/{p['id']}", json={"type_id": type_named(client, "Spinach")["id"], "auto_list": True})
+    r = use(client, stock(client, p, fridge))
+    assert r["added_to_list"]["form"] == "frozen"
+    assert r["added_to_list"]["labels"] == ["en:organic"]  # only the labels the apps show
+
+
+def test_form_from_categories():
+    assert off.form_from_tags(["en:plant-based-foods", "en:frozen-foods", "en:frozen-vegetables"]) == "frozen"
+    assert off.form_from_tags(["en:canned-foods"]) == "tinned"
+    assert off.form_from_tags(["en:dairies"]) is None
+
+
+def test_entry_labels_can_be_changed(client):
+    lid = client.get("/api/lists").get_json()[0]["id"]
+    e = client.post(f"/api/lists/{lid}/entries", json={"name": "Milk", "labels": ["en:organic"]}).get_json()
+    e = client.patch(f"/api/entries/{e['id']}", json={"labels": ["en:no-lactose"]}).get_json()
+    assert e["labels"] == ["en:no-lactose"]

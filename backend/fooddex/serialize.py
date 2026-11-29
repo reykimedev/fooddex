@@ -1,6 +1,17 @@
 from datetime import date
 
-from fooddex.models import Aisle, ItemPlacement, ListEntry, Place, Product, ShoppingList, StockItem, Store, StoreChain
+from fooddex.models import (
+    Aisle,
+    ItemPlacement,
+    ItemType,
+    ListEntry,
+    Place,
+    Product,
+    ShoppingList,
+    StockItem,
+    Store,
+    StoreChain,
+)
 
 
 def place(p: Place, counts: dict[int, tuple[int, int]] | None = None) -> dict:
@@ -36,7 +47,46 @@ def product(p: Product) -> dict:
         "auto_list": p.auto_list,
         "source": p.source,
         "in_stock": sum(s.quantity for s in p.stock),
+        "type_id": p.type_id,
+        "type_name_de": p.type.name_de if p.type else None,
+        "type_name_en": p.type.name_en if p.type else None,
+        "package_amount": p.package_amount,
+        "package_unit": p.package_unit,
+        "off_categories": list(p.off_categories or []),
+        "labels": list(p.labels or []),
+        "allergens": list(p.allergens or []),
+        "traces": list(p.traces or []),
+        "nutrition": dict(p.nutrition or {}),
+        "nutriscore": p.nutriscore,
+        "nova": p.nova,
+        "storage": p.storage,
+        "form": p.form,
     }
+
+
+def item_type(t: ItemType, in_stock: float | None = None, products: bool = False) -> dict:
+    out = {
+        "id": t.id,
+        "key": t.key,
+        "name_de": t.name_de,
+        "name_en": t.name_en,
+        "category": t.category,
+        "icon": t.icon,
+        "colour": t.colour,
+        "off_tags": list(t.off_tags or []),
+        "form": t.form,
+        "min_stock": t.min_stock,
+        "auto_list": t.auto_list,
+        "list_id": t.list_id,
+        "preferred_product_id": t.preferred_product_id,
+        "hidden": t.hidden,
+        "unit": t.unit,
+        "product_count": len(t.products),
+        "in_stock": in_stock if in_stock is not None else sum(st.quantity for p in t.products for st in p.stock),
+    }
+    if products:
+        out["products"] = [product(p) for p in t.products]
+    return out
 
 
 def stock(s: StockItem, today: date | None = None) -> dict:
@@ -54,6 +104,7 @@ def stock(s: StockItem, today: date | None = None) -> dict:
         "expires_on": s.expires_on.isoformat() if s.expires_on else None,
         "days_left": days,
         "opened_on": s.opened_on.isoformat() if s.opened_on else None,
+        "colour": s.product.colour,
     }
 
 
@@ -94,13 +145,19 @@ def entry(e: ListEntry) -> dict:
         "id": e.id,
         "list_id": e.list_id,
         "product_id": e.product_id,
+        "product_name": e.product.name if e.product else None,
+        "type_id": e.type_id,
         "name": e.name,
+        "form": e.form,
+        "labels": list(e.labels or []),
         "note": e.note,
         "category": e.category,
         "done": e.done,
         "reason": e.reason,
         "chain_id": e.chain_id,
         "chain_name": e.chain.name if e.chain else None,
+        "amount": e.amount,
+        "unit": e.unit,
     }
 
 
