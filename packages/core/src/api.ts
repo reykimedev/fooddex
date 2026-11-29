@@ -1,7 +1,29 @@
 import { z } from 'zod';
+import type { Action } from './sync/actions.ts';
+import type { PullResponse } from './sync/engine.ts';
 import {
   Aisle, ApiErrorBody, Chain, ListDetail, Placement, SignedIn, StoreDetail, User, ListEntry, Overview, Place, Product, ShoppingList, StockItem, Store, UseResult,
 } from './types.ts';
+
+const SyncPull = z.object({
+  cursor: z.number(),
+  reset: z.boolean(),
+  changes: z.record(z.string(), z.array(z.looseObject({ uid: z.string() }))),
+  deleted: z.array(z.object({ table: z.string(), uid: z.string() })),
+});
+const SyncPush = z.object({
+  cursor: z.number(),
+  results: z.array(
+    z.object({
+      id: z.string(),
+      uid: z.string(),
+      status: z.enum(['applied', 'merged', 'skipped', 'rejected']),
+      into: z.string().optional(),
+      code: z.string().optional(),
+      message: z.string().optional(),
+    }).loose(),
+  ),
+});
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public details?: { field: string; message: string }[]) {
@@ -52,6 +74,11 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     createInvite: () => call(z.object({ token: z.string(), path: z.string() }), 'POST', '/auth/invites'),
     acceptInvite: (a: { token: string; username: string; display_name: string; password: string; client?: 'web' | 'app' }) =>
       call(SignedIn, 'POST', '/auth/accept', a),
+
+    // Offline sync (packages/core/src/sync): what changed since a rev, and the queued changes.
+    syncPull: (since: number) => call(SyncPull, 'GET', `/sync/pull?since=${since}`) as Promise<PullResponse>,
+    syncPush: (actions: Action[]) =>
+      call(SyncPush, 'POST', '/sync/push', { actions: actions.map(({ id, type, uid, data }) => ({ id, type, uid, data })) }),
 
     overview: () => call(Overview, 'GET', '/overview'),
     places: () => call(z.array(Place), 'GET', '/places'),
