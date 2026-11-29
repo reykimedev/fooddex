@@ -1,0 +1,1 @@
+The server keeps a history of every product the household has had, separate from stock: products scanned, put in stock or ticked off the shopping list, including the ones from before. Each member can rate a product and add a short taste note, and anyone can mark it "never buy".
