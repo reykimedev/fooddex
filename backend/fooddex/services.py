@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from fooddex import availability as av
+from fooddex import history
 from fooddex.errors import ApiError
 from fooddex.models import Aisle, Category, ItemPlacement, ItemType, ListEntry, Product, ShoppingList, StockItem, Store
 from fooddex.off import FORM_CATEGORY, SHOWN_LABELS
@@ -104,6 +105,7 @@ def add_stock(
     s.flush()
     if product:
         tick_bought(s, product)
+        history.added(s, product)
     return item, item.uid != uid if uid else False
 
 

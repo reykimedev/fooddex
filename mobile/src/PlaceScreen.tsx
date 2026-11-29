@@ -9,7 +9,7 @@ import { checkDue } from './HomeScreen';
 import { itemColour, ItemSheetById } from './ItemScreen';
 import { LooseForm } from './LooseForm';
 import { useNav } from './nav';
-import { batchSize, FillBehind, StockSheet } from './StockSheet';
+import { batchSize, FillBehind } from './StockSheet';
 import { storage } from './storage';
 import { putOnList } from './toList';
 import {
@@ -90,7 +90,6 @@ export function PlaceScreen({ id }: { id: number }) {
   const closed = new Set<string>(JSON.parse(closedRaw) as string[]);
   const toggleCat = (c: string) => { const n = new Set(closed); if (n.has(c)) n.delete(c); else n.add(c); setClosedRaw(JSON.stringify([...n])); };
   const [sort, setSort] = useRemembered<Sort>(SORT_KEY, 'expiry', (v) => (sorts as string[]).includes(v));
-  const [batch, setBatch] = useState<StockItem | null>(null);
 
   if (id === 0) return <PlaceForm onDone={(newId) => nav.replace({ name: 'place', id: newId })} />;
   const p = place.data;
@@ -139,12 +138,10 @@ export function PlaceScreen({ id }: { id: number }) {
           <View style={{ flex: 1 }}>
             <Text style={s.text} numberOfLines={1}>{i.product_name}</Text>
             {i.quantity <= 0 ? <Text style={s.muted}>{t('place.noneLeft')}</Text> : (
-              /* The line under the name opens size and fill level (long-press is for moving). */
-              <Pressable onPress={() => setBatch(i)} hitSlop={6} accessibilityRole="button" accessibilityLabel={t('stock.edit')}>
-                <Text style={[s.muted, k && i.days_left !== null && i.days_left <= 3 ? { color: c } : null]} numberOfLines={1}>
-                  {[k ? t(k.key, { count: k.count }) : t('place.noDate'), batchSize(i), i.fill_percent !== null ? t('stock.fillLeft', { percent: i.fill_percent }) : null, i.opened_on ? t('place.opened') : null].filter(Boolean).join(' · ')}
-                </Text>
-              </Pressable>
+              /* Shown only: size and fill level are set on the item page (one tap target per row). */
+              <Text style={[s.muted, k && i.days_left !== null && i.days_left <= 3 ? { color: c } : null]} numberOfLines={1}>
+                {[k ? t(k.key, { count: k.count }) : t('place.noDate'), batchSize(i), i.fill_percent !== null ? t('stock.fillLeft', { percent: i.fill_percent }) : null, i.opened_on ? t('place.opened') : null].filter(Boolean).join(' · ')}
+              </Text>
             )}
           </View>
         </Pressable>
@@ -243,7 +240,6 @@ export function PlaceScreen({ id }: { id: number }) {
       <Sheet open={moving} onClose={() => setMoving(false)}>
         {moving && picked && <MoveForm from={p} stockIds={[...picked]} onDone={(to) => { setMoving(false); setPicked(null); refresh(); if (to) nav.go({ name: 'place', id: to }); }} />}
       </Sheet>
-      <StockSheet item={batch} onClose={() => setBatch(null)} />
       <Sheet open={removing} onClose={() => setRemoving(false)}>
         {removing && picked && (
           <RemoveForm place={p.name} items={p.stock.filter((i) => picked.has(i.id))} onDone={(gone) => { setRemoving(false); if (gone) { setPicked(null); refresh(); } }} />
