@@ -22,7 +22,7 @@ SWISS = {
     "categories_tags": ["en:dairies", "en:milks"],
     "labels_tags": ["en:organic", "en:green-dot"],
     "nutriments": {"energy-kcal_100g": 64, "fat_100g": 3.5, "lactose_100g": 4.7},
-    "ingredients_text_de": "Vollmilch",
+    "ingredients_text_de": "Vollmilch &quot;UHT&quot;",
     "ecoscore_grade": "b",
     "serving_size": "250 ml",
     "images": {"front_de": {"rev": "7"}, "nutrition_fr": {"rev": "9"}},
@@ -86,7 +86,7 @@ def test_builtin_lookup_parses_like_the_api(data):
     assert info["name"] == "Vollmilch 1 l" and info["brand"] == "Emmi"
     assert info["labels"] == ["en:organic", "en:green-dot"]
     d = off.details(info["off_data"])
-    assert d["brands"] == ["Emmi", "Migros"] and d["ingredients"] == "Vollmilch"
+    assert d["brands"] == ["Emmi", "Migros"] and d["ingredients"] == 'Vollmilch "UHT"'
     assert d["ecoscore"] == "b" and d["serving_size"] == "250 ml"
     assert d["image_front"].endswith("front_de.7.400.jpg")
 

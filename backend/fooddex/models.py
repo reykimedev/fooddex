@@ -386,7 +386,8 @@ class Category(Synced, Base):
     hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # The household changed this starter category's names, icon or colour: updates leave them alone.
     customised: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
-      
+
+
 class BuiltinChainSeen(Base):
     """A built-in chain that was added once. Deleting it then sticks: updates never bring it back."""
 

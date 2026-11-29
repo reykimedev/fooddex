@@ -4,6 +4,7 @@ Read-only, cached in our own products table, and failing quietly: no network
 means the user types the name instead.
 """
 
+import html
 import logging
 import re
 
@@ -151,7 +152,7 @@ def details(off_data: dict | None) -> dict:
     def text(*keys: str, limit: int = 2000) -> str | None:
         for k in keys:
             if isinstance(v := d.get(k), str) and v.strip():
-                return v.strip()[:limit]
+                return html.unescape(v).strip()[:limit]  # some Open Food Facts texts carry &quot; and the like
         return None
 
     brands = [b.strip() for b in (text("brands") or "").split(",") if b.strip()]
