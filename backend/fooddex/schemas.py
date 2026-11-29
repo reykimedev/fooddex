@@ -253,6 +253,9 @@ ACTION_TYPES = (
     "stock.add",
     "stock.use",
     "stock.move",
+    "category.create",
+    "category.update",
+    "category.delete",
 )
 
 
@@ -388,3 +391,38 @@ class PriceIn(In):
     seen_on: date | None = None
     discounted: bool = False
     source: Literal["manual", "receipt"] = "manual"
+
+
+class CategoryIn(In):
+    name_de: str = Field(min_length=1, max_length=60)
+    name_en: str | None = Field(default=None, min_length=1, max_length=60)
+    icon: str | None = Field(default=None, max_length=40)
+    colour: Colour | None = None
+
+
+class CategoryPatch(In):
+    name_de: str | None = Field(default=None, min_length=1, max_length=60)
+    name_en: str | None = Field(default=None, min_length=1, max_length=60)
+    icon: str | None = Field(default=None, max_length=40)
+    colour: Colour | None = None
+    position: int | None = Field(default=None, ge=0, le=10000)
+    hidden: bool | None = None
+
+
+class CategoryOrder(In):
+    """Category ids in the new order; categories left out keep their order after them."""
+
+    ids: list[int] = Field(max_length=500)
+
+
+class SyncCategoryCreate(CategoryIn):
+    pass
+
+
+class SyncCategoryUpdate(CategoryPatch):
+    pass
+
+
+class SyncCategoryDelete(In):
+    # Where the household's own category's items go; "Other" when left out.
+    into_uid: Uid | None = None
