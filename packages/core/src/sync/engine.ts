@@ -100,7 +100,11 @@ export class SyncEngine {
 
   async load(): Promise<void> {
     const raw = await this.opts.storage.get(KEY);
-    if (raw) this.state = { ...this.state, ...(JSON.parse(raw) as Saved) };
+    if (raw) {
+      const saved = JSON.parse(raw) as Saved;
+      // A copy saved by an older app lacks newer tables (types): start those empty, the next pull fills them.
+      this.state = { ...this.state, ...saved, tables: { ...emptyTables(), ...saved.tables } };
+    }
     this.changed();
   }
 
