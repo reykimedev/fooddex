@@ -347,3 +347,50 @@ def test_entry_labels_can_be_changed(client):
     e = client.post(f"/api/lists/{lid}/entries", json={"name": "Milk", "labels": ["en:organic"]}).get_json()
     e = client.patch(f"/api/entries/{e['id']}", json={"labels": ["en:no-lactose"]}).get_json()
     assert e["labels"] == ["en:no-lactose"]
+
+
+# Catalog care: updates for untouched starter items, exporting the household's own
+
+
+def test_catalog_update_reaches_only_untouched_starter_items(app, client, monkeypatch):
+    from fooddex import catalog
+
+    milk = type_named(client, "Milk")
+    butter = type_named(client, "Butter")
+    client.patch(f"/api/types/{butter['id']}", json={"icon": "cheese"})  # the household's choice
+    client.patch(f"/api/types/{milk['id']}", json={"min_stock": 2})  # a rule is no catalog field
+    items = [dict(i, icon="bottle") if i["key"] in ("milk", "butter") else i for i in catalog.ITEMS]
+    monkeypatch.setattr(catalog, "ITEMS", items)
+    with app.extensions["fooddex_db"].session() as s:
+        catalog.sync_catalog(s)
+    assert client.get(f"/api/types/{milk['id']}").get_json()["icon"] == "bottle"
+    assert client.get(f"/api/types/{milk['id']}").get_json()["min_stock"] == 2
+    assert client.get(f"/api/types/{butter['id']}").get_json()["icon"] == "cheese"
+
+
+def test_export_own_items_most_listed_first(client):
+    lid = client.get("/api/lists").get_json()[0]["id"]
+    for name in ("Rivella rot", "Älplermagronen", "Rivella rot"):
+        e = client.post(f"/api/lists/{lid}/entries", json={"name": name, "category": "Drinks"}).get_json()
+        client.patch(f"/api/entries/{e['id']}", json={"done": True})
+    client.post(f"/api/lists/{lid}/entries", json={"name": "Milk"})  # a starter item: not exported
+    items = client.get("/api/types/custom/export").get_json()["items"]
+    assert [(i["key"], i["times_listed"]) for i in items] == [("rivella_rot", 2), ("aelplermagronen", 1)]
+    assert set(items[0]) >= {"key", "en", "de", "category", "icon", "colour", "form", "off_tags"}
+
+
+def test_export_is_for_the_owner(client):
+    invite = client.post("/api/auth/invites").get_json()
+    member = client.application.test_client()
+    member.environ_base["HTTP_X_FOODDEX"] = "1"
+    res = member.post(
+        "/api/auth/accept",
+        json={
+            "token": invite["token"],
+            "username": "member",
+            "display_name": "Member",
+            "password": "another long password",
+        },
+    )
+    assert res.status_code == 201
+    assert member.get("/api/types/custom/export").status_code == 403

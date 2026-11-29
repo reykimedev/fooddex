@@ -89,6 +89,7 @@ def add_entry(lid: int):
             if "category" not in data.model_fields_set:
                 fields["category"] = t.category
             fields["form"] = data.form or t.form
+            services.listed(t)
         elif data.type_id is not None:
             raise not_found("Item type")
         e = ListEntry(list_id=lid, **fields)

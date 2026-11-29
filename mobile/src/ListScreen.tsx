@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { Platform, Pressable, RefreshControl, ScrollView, TextInput, View } from 'react-native';
 import { api } from './api';
 import { useNav } from './nav';
-import { Button, Choice, Empty, Field, Glyph, Header, Icon, s, Sheet, Text } from './ui';
+import { Button, Choice, Empty, Field, Glyph, Header, Icon, s, Sheet, Stepper, Text } from './ui';
 
 /** Tiles are at least this wide; a phone gets 4 per row, wider windows more. */
 const TILE = 96;
@@ -26,7 +26,26 @@ interface Tile {
 }
 
 /** What tapping a match or suggestion adds. */
-interface Pick { name: string; category?: string; product_id?: number }
+interface Pick { name: string; category?: string; product_id?: number; amount?: number; unit?: string }
+
+/** List units and how far + and − move in each. */
+const units = ['pcs', 'pack', 'g', 'kg', 'ml', 'l'] as const;
+const step: Record<string, number> = { pcs: 1, pack: 1, g: 100, kg: 0.5, ml: 250, l: 0.5 };
+
+/** "6 pcs", "1.5 kg": empty when no amount is set. */
+function useAmountLabel() {
+  const { t } = useTranslation();
+  return (amount: number | null | undefined, unit: string | null | undefined) =>
+    amount == null ? '' : `${Number.isInteger(amount) ? amount : amount.toFixed(1)} ${t(`list.unit.${unit ?? 'pcs'}`)}`;
+}
+
+/** "6 eggs", "1 kg apples", "2l milk": a typed amount in front of the name. */
+export function parseAmount(text: string): Pick {
+  const m = text.trim().match(/^(\d+(?:[.,]\d+)?)\s*(pcs|pack|g|kg|ml|l|x|×)?\s+(.+)$/i);
+  if (!m) return { name: text.trim() };
+  const unit = m[2]?.toLowerCase();
+  return { name: m[3].trim(), amount: Number(m[1].replace(',', '.')), unit: unit && unit !== 'x' && unit !== '×' ? unit : undefined };
+}
 
 export function ListScreen() {
   const { t } = useTranslation();
@@ -69,6 +88,7 @@ export function ListScreen() {
   const { open, done, aisleOf } = useMemo(() => split(l), [l]);
   // Brands of the exact products on the list (picked from scanned items).
   const catalog = useQuery({ queryKey: ['products', ''], queryFn: () => api.products(''), enabled: open.some((o) => o.entry.product_id != null) });
+  const amountLabel = useAmountLabel();
   const brandOf = (e: ListEntry) => catalog.data?.find((p) => p.id === e.product_id)?.brand ?? undefined;
 
   const subtitle = l
@@ -100,7 +120,7 @@ export function ListScreen() {
           {l && open.length > 0 && (
             <Grid>
               {open.map(({ entry: e, colour, onlyAt }) => (
-                <EntryTile key={e.id} entry={e} colour={colour} sub={e.note || brandOf(e) || (onlyAt ? t('list.onlyAtShort', { chain: onlyAt }) : undefined)}
+                <EntryTile key={e.id} entry={e} colour={colour} sub={[amountLabel(e.amount, e.unit), e.note || brandOf(e) || (onlyAt ? t('list.onlyAtShort', { chain: onlyAt }) : '')].filter(Boolean).join(' · ') || undefined}
                   badge={e.reason === 'used_up' ? '0' : e.reason === 'restock' ? 'min' : undefined}
                   hint={t('list.longPress')} onPress={() => toggle.mutate(e)} onLongPress={() => setEditing(e)} />
               ))}
@@ -254,9 +274,10 @@ function useAdd(list: ListDetail | undefined, listId: number) {
       const same = list?.groups.flatMap((g) => g.entries).find((e) => p.product_id != null
         ? e.product_id === p.product_id
         : e.name.trim().toLowerCase() === p.name.trim().toLowerCase());
-      if (same?.done) return api.updateEntry(same.id, { done: false });
-      if (same) return same;
-      return api.addEntry(listId, { name: p.name.trim(), category: p.category, product_id: p.product_id });
+      const amount = p.amount != null ? { amount: p.amount, ...(p.unit ? { unit: p.unit } : {}) } : {};
+      if (same?.done) return api.updateEntry(same.id, { done: false, ...amount });
+      if (same) return p.amount != null ? api.updateEntry(same.id, amount) : same;
+      return api.addEntry(listId, { name: p.name.trim(), category: p.category, product_id: p.product_id, ...amount });
     },
     onSuccess: () => qc.invalidateQueries(),
   });
@@ -350,7 +371,7 @@ function AddBar({ text, setText, adding, setAdding, list, listId, onScan }: {
   const submit = () => {
     const name = text.trim();
     if (!name) return close();
-    add.mutate({ name, category }, { onSuccess: () => { setText(''); setCategory(undefined); input.current?.focus(); } });
+    add.mutate({ ...parseAmount(name), category }, { onSuccess: () => { setText(''); setCategory(undefined); input.current?.focus(); } });
   };
   return (
     <View style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10, gap: 10, borderTopWidth: adding ? 1 : 0, borderColor: dark.line }}>
@@ -397,7 +418,7 @@ type Verdict =
 
 /**
  * Close enough to count: "Mustard" on the list and "Mustard medium hot" in the hand share a word.
- * Until item types land, this is a guess by name.
+ * Only used when the entry or the product has no item type.
  */
 const sameKind = (a: string, b: string) => {
   const words = (x: string) => x.toLowerCase().split(/[^\p{L}]+/u).filter((w) => w.length >= 4);
@@ -434,8 +455,10 @@ function CheckSheet({ open, list, onClose }: { open: boolean; list: ListDetail; 
       const scanned = await api.byBarcode(barcode);
       const openEntries = list.groups.flatMap((g) => g.entries).filter((e) => !e.done);
       const exact = openEntries.find((e) => e.product_id === scanned.id);
-      const generic = openEntries.find((e) => e.product_id == null && sameKind(e.name, scanned.name));
-      const other = openEntries.find((e) => e.product_id != null && sameKind(e.name, scanned.name));
+      // Same item: the same item type when both have one, else a guess from the names.
+      const kin = (e: ListEntry) => (e.type_id != null && scanned.type_id != null ? e.type_id === scanned.type_id : sameKind(e.name, scanned.name));
+      const generic = openEntries.find((e) => e.product_id == null && kin(e));
+      const other = openEntries.find((e) => e.product_id != null && kin(e));
       if (exact || generic) {
         const e = (exact ?? generic)!;
         await tick(e);
@@ -617,18 +640,22 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose }: {
   const [note, setNote] = useState(entry?.note ?? '');
   const [category, setCategory] = useState(entry?.category ?? 'Other');
   const [onlyAt, setOnlyAt] = useState<number | null>(entry?.chain_id ?? null);
+  // How many: starts from the entry, else in the unit the item was last asked in.
+  const type = useQuery({ queryKey: ['type', entry?.type_id], queryFn: () => api.itemType(entry!.type_id!), enabled: entry?.type_id != null && entry?.unit == null });
+  const [amount, setAmount] = useState<number | null>(entry?.amount ?? null);
+  const [pickedUnit, setUnit] = useState<string | null>(entry?.unit ?? null);
+  const unit = pickedUnit ?? type.data?.unit ?? 'pcs';
+  const amountLabel = useAmountLabel();
+  const more = () => setAmount((a) => (a == null ? step[unit] : +(a + step[unit]).toFixed(2)));
+  const less = () => setAmount((a) => (a == null || a <= step[unit] ? null : +(a - step[unit]).toFixed(2)));
   const save = useMutation({
-    mutationFn: () => api.updateEntry(entry!.id, { note: note.trim(), category, chain_id: onlyAt }),
+    mutationFn: () => api.updateEntry(entry!.id, { note: note.trim(), category, chain_id: onlyAt, amount, unit: amount == null ? null : unit }),
     onSuccess: () => { qc.invalidateQueries(); onClose(); },
   });
   const remove = useMutation({ mutationFn: () => api.deleteEntry(entry!.id), onSuccess: () => { qc.invalidateQueries(); onClose(); } });
-  // Any brand again: the entry is re-added without its exact product (same name, note, category, chain).
+  // Any brand again: the entry keeps its item, without the exact product.
   const unlink = useMutation({
-    mutationFn: async () => {
-      const e = entry!;
-      await api.addEntry(e.list_id, { name: e.name, note: note.trim(), category, chain_id: onlyAt });
-      await api.deleteEntry(e.id);
-    },
+    mutationFn: () => api.updateEntry(entry!.id, { product_id: null }),
     onSuccess: () => { qc.invalidateQueries(); onClose(); },
   });
   const product = useQuery({ queryKey: ['product', entry?.product_id], queryFn: () => api.product(entry!.product_id!), enabled: entry?.product_id != null });
@@ -663,6 +690,26 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose }: {
           </Pressable>
         </View>
       )}
+      <View style={{ gap: 8 }}>
+        <Text style={{ color: dark.muted, fontSize: 13 }}>{t('list.howMany')}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          <Stepper value={amount ?? 0} hideValue onMinus={less} onPlus={more} />
+          <Text style={{ fontSize: 20, fontWeight: '700', color: amount == null ? dark.muted : dark.text }}>
+            {amount == null ? t('list.some') : amountLabel(amount, unit)}
+          </Text>
+        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+          {units.map((u) => {
+            const on = u === unit;
+            return (
+              <Pressable key={u} onPress={() => { setUnit(u); if (amount != null && u !== unit) setAmount(step[u]); }} accessibilityRole="radio" accessibilityState={{ selected: on }}
+                style={{ height: 36, paddingHorizontal: 14, borderRadius: radii.chip, justifyContent: 'center', backgroundColor: on ? dark.text : dark.ground }}>
+                <Text style={{ color: on ? dark.ink : dark.text, fontWeight: '600' }}>{t(`list.unit.${u}`)}</Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
       <Field label={t('list.whatExactly')} value={note} onChange={setNote} placeholder={t('list.notePlaceholder')} />
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
         <Choice label={t('list.category')} value={category} onChange={setCategory} options={(cats.data ?? [entry.category]).map((x) => [x, x] as [string, string])} />
