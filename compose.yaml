@@ -9,6 +9,7 @@ services:
       - fooddex-data:/data
     environment:
       FOODDEX_OFF_ENABLED: "true"
+      FOODDEX_OPEN_PRICES_ENABLED: "true"
     restart: unless-stopped
 
 volumes:
