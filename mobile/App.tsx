@@ -19,7 +19,7 @@ import { CheckScreen, PlaceScreen } from './src/PlaceScreen';
 import { ScanScreen } from './src/ScanScreen';
 import { SyncBar } from './src/SyncBar';
 import { ChainScreen, StoreScreen, StoresScreen } from './src/StoresScreens';
-import { AboveKeyboard, Glyph, Text, useKeyboardHeight, useWide, type Glyph as G } from './src/ui';
+import { AboveKeyboard, Glyph, SheetHost, Text, useKeyboardHeight, useWide, type Glyph as G } from './src/ui';
 
 const lng = Intl.DateTimeFormat().resolvedOptions().locale.startsWith('de') ? 'de' : 'en';
 i18n.use(initReactI18next).init({ resources, lng, fallbackLng: 'en', interpolation: { escapeValue: false } });
@@ -46,7 +46,7 @@ export default function App() {
           )}
           {fonts && signedIn && (
             <NavProvider>
-              <Screens onSignedOut={() => setSignedIn(false)} />
+              <SheetHost><Screens onSignedOut={() => setSignedIn(false)} /></SheetHost>
             </NavProvider>
           )}
           <StatusBar style="light" />
