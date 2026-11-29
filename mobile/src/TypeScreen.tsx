@@ -11,6 +11,7 @@ import { useNav } from './nav';
 import {
   BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Segmented, Sheet, Stepper, Text, useWide,
 } from './ui';
+import { TypePriceRange } from './TypePriceRange';
 
 /** A type's colour, or its category's. */
 export const typeColour = (t: { colour: Colour | null; category: string }): Colour => t.colour ?? categoryColour(t.category);
@@ -272,6 +273,7 @@ export function TypeScreen({ id }: { id: number }) {
       </BackHeader>
       <ScrollView contentContainerStyle={s.content}>
         {tab === 'overview' && <>
+        <TypePriceRange typeId={x.id} />
         <Card style={{ paddingVertical: 4, gap: 0 }}>
           <Check label={t('type.autoList')} value={x.auto_list} onChange={(v) => update.mutate({ auto_list: v })} />
           <View style={s.divider} />
