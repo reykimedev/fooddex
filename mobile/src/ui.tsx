@@ -1,12 +1,15 @@
 import { accents, brand, dark, iconPath, radii } from '@fooddex/core';
 import { useState, type ReactNode } from 'react';
 import {
-  Modal, Pressable, StyleSheet, Text as RNText, TextInput, View,
-  type StyleProp, type TextProps, type TextStyle, type ViewStyle,
+  Modal, Pressable, type StyleProp, StyleSheet, Text as RNText, TextInput, type TextProps, type TextStyle, useWindowDimensions, View, type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { useNav } from './nav';
+
+/** Wide windows (a desktop browser, a tablet) get a side menu and a centred column instead of the dock. */
+export const WIDE = 900;
+export const useWide = () => useWindowDimensions().width >= WIDE;
 
 const families: Record<string, string> = {
   '400': 'SpaceGrotesk_400Regular', '500': 'SpaceGrotesk_500Medium', '600': 'SpaceGrotesk_600SemiBold', '700': 'SpaceGrotesk_700Bold',
@@ -255,12 +258,18 @@ export function Check({ label, value, onChange, sub }: { label: string; value: b
 /** Bottom sheet over the current screen. */
 export function Sheet({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
   const bottom = useSafeAreaInsets().bottom;
+  const wide = useWide();
+  // A bottom sheet on the phone; a centred dialog on wide windows.
   return (
-    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)' }} onPress={onClose} accessibilityLabel="Close" />
-      <View style={{ backgroundColor: dark.surface, borderTopLeftRadius: radii.bar, borderTopRightRadius: radii.bar, padding: 18, paddingBottom: 18 + bottom, gap: 14 }}>
-        <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: dark.lineStrong }} />
-        {children}
+    <Modal visible={open} transparent animationType={wide ? 'fade' : 'slide'} onRequestClose={onClose} statusBarTranslucent>
+      <View style={{ flex: 1, justifyContent: wide ? 'center' : 'flex-end', alignItems: wide ? 'center' : 'stretch' }}>
+        <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.55)' }]} onPress={onClose} accessibilityLabel="Close" />
+        <View style={wide
+          ? { width: '100%', maxWidth: 520, backgroundColor: dark.surface, borderRadius: radii.bar, padding: 22, gap: 14 }
+          : { backgroundColor: dark.surface, borderTopLeftRadius: radii.bar, borderTopRightRadius: radii.bar, padding: 18, paddingBottom: 18 + bottom, gap: 14 }}>
+          {!wide && <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: dark.lineStrong }} />}
+          {children}
+        </View>
       </View>
     </Modal>
   );

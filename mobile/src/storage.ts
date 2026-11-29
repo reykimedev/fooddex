@@ -1,6 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 
-/** Session storage: the phone's secure storage (storage.web.ts stands in for browser previews). */
+/** The phone's secure storage for the server address and session token (unused on the web, which uses the cookie). */
 export const storage = {
   get: (key: string) => SecureStore.getItemAsync(key),
   set: (key: string, value: string) => SecureStore.setItemAsync(key, value),

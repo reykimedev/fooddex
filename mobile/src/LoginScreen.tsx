@@ -2,7 +2,7 @@ import { accents, ApiError, brand, createClient, dark, radii } from '@fooddex/co
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
-import { saveSession, serverUrl } from './api';
+import { onWeb, saveSession, serverUrl } from './api';
 import { Icon, Text } from './ui';
 
 /** Fooddex Cloud's address, once it exists; until then the cloud choice says it isn't open yet. */
@@ -22,28 +22,33 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
   const { t } = useTranslation();
   const [where, setWhere] = useState<Where>(CLOUD_URL ? 'cloud' : 'own');
   const [server, setServer] = useState(CLOUD_URL && serverUrl() === CLOUD_URL ? '' : serverUrl());
-  const [probe, setProbe] = useState<Probe>('idle');
-  const [mode, setMode] = useState<'signin' | 'join'>('signin');
+  // The answer for the address it was asked about; anything else is still being checked.
+  const [found, setFound] = useState<{ address: string; probe: Probe } | null>(null);
+  // On the web, an invite link (/invite/<token>) opens the join form with the code filled in.
+  const linked = onWeb ? window.location.pathname.match(/^\/invite\/([\w-]+)$/)?.[1] ?? '' : '';
+  const [mode, setMode] = useState<'signin' | 'join'>(linked ? 'join' : 'signin');
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [invite, setInvite] = useState('');
+  const [invite, setInvite] = useState(linked);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const address = where === 'cloud' ? CLOUD_URL : clean(server);
-  const cloudClosed = where === 'cloud' && !CLOUD_URL;
+  const address = onWeb ? window.location.origin : where === 'cloud' ? CLOUD_URL : clean(server);
+  const cloudClosed = !onWeb && where === 'cloud' && !CLOUD_URL;
+  const client = onWeb ? 'web' : 'app';
+
+  const probe: Probe = !address ? 'idle' : found && found.address === address ? found.probe : 'checking';
 
   // Look for a Fooddex server at the address while the person types.
   useEffect(() => {
-    if (!address) { setProbe('idle'); return; }
-    setProbe('checking');
+    if (!address) return;
     let live = true;
     const timer = setTimeout(() => {
       createClient(address).authStatus()
-        .then((r) => live && setProbe(r.setup_needed ? 'setup' : 'ready'))
-        .catch(() => live && setProbe('none'));
-    }, 500);
+        .then((r) => live && setFound({ address, probe: r.setup_needed ? 'setup' : 'ready' }))
+        .catch(() => live && setFound({ address, probe: 'none' }));
+    }, onWeb ? 0 : 500);
     return () => { live = false; clearTimeout(timer); };
   }, [address]);
 
@@ -58,11 +63,12 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
     try {
       const c = createClient(address);
       const r = setup
-        ? await c.setup({ username, display_name: name, password, client: 'app' })
+        ? await c.setup({ username, display_name: name, password, client })
         : mode === 'join'
-          ? await c.acceptInvite({ token: inviteToken(invite), username, display_name: name, password, client: 'app' })
-          : await c.login({ username, password, client: 'app' });
+          ? await c.acceptInvite({ token: inviteToken(invite), username, display_name: name, password, client })
+          : await c.login({ username, password, client });
       await saveSession(address, r.token);
+      if (onWeb && linked) window.history.replaceState(null, '', '/');
       onSignedIn();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : t('common.error'));
@@ -88,7 +94,7 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
         </View>
 
         <View style={{ padding: 16, gap: 18 }}>
-          <Section label={t('auth.where')}>
+          {!onWeb && <Section label={t('auth.where')}>
             <Segmented value={where} onChange={setWhere} options={[['cloud', t('auth.cloud')], ['own', t('auth.ownServer')]]} />
             {where === 'cloud' ? (
               <Note tone={CLOUD_URL ? 'mint' : 'butter'}>
@@ -100,7 +106,7 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
                 {probe !== 'idle' && <ProbeLine probe={probe} />}
               </>
             )}
-          </Section>
+          </Section>}
 
           {!cloudClosed && (
             <Section label={t('auth.account')}>

@@ -51,6 +51,15 @@
         }
       ],
       "expo-font"
-    ]
+    ],
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro",
+      "output": "single",
+      "backgroundColor": "#1F201D",
+      "name": "Fooddex",
+      "shortName": "Fooddex",
+      "themeColor": "#1F201D"
+    }
   }
 }

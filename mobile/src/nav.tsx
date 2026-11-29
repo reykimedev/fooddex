@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { BackHandler } from 'react-native';
+import { BackHandler, Platform } from 'react-native';
 
 /** The screens of the app. Tabs sit in the dock; the rest open on top and go back with the back button. */
 export type Route =
@@ -32,19 +32,46 @@ interface Nav {
 
 const Ctx = createContext<Nav | null>(null);
 
+const web = Platform.OS === 'web';
+
 export function NavProvider({ children }: { children: ReactNode }) {
-  const [stack, setStack] = useState<Route[]>([{ name: 'home' }]);
-  const back = useCallback(() => setStack((st) => (st.length > 1 ? st.slice(0, -1) : st)), []);
+  const [stack, setStack] = useState<Route[]>(() => (web ? fromHistory() : [{ name: 'home' }]));
+  // In a browser every move goes through the history, so the address bar and the back button work.
+  const move = useCallback((next: (st: Route[]) => Route[], how: 'push' | 'replace') => {
+    setStack((st) => {
+      const n = next(st);
+      if (web) {
+        const url = pathOf(n[n.length - 1]);
+        if (how === 'push') window.history.pushState({ stack: n }, '', url);
+        else window.history.replaceState({ stack: n }, '', url);
+      }
+      return n;
+    });
+  }, []);
+  const back = useCallback(() => {
+    if (web && window.history.state?.stack?.length > 1) window.history.back();
+    else move((st) => (st.length > 1 ? st.slice(0, -1) : st), 'replace');
+  }, [move]);
   const nav = useMemo<Nav>(() => ({
     route: stack[stack.length - 1],
     stack,
-    go: (r) => setStack((st) => [...st, r]),
-    tab: (t) => setStack(t === 'home' ? [{ name: 'home' }] : [{ name: 'home' }, { name: t } as Route]),
+    go: (r) => move((st) => [...st, r], 'push'),
+    tab: (t) => move(() => (t === 'home' ? [{ name: 'home' }] : [{ name: 'home' }, { name: t } as Route]), 'push'),
     back,
-    replace: (r) => setStack((st) => [...st.slice(0, -1), r]),
-  }), [stack, back]);
+    replace: (r) => move((st) => [...st.slice(0, -1), r], 'replace'),
+  }), [stack, back, move]);
+  useEffect(() => {
+    if (web) {
+      const st = fromHistory();
+      window.history.replaceState({ stack: st }, '', pathOf(st[st.length - 1]));
+      const pop = () => setStack(fromHistory());
+      window.addEventListener('popstate', pop);
+      return () => window.removeEventListener('popstate', pop);
+    }
+  }, []);
   // Android's back button walks the stack; on home it leaves the app as usual.
   useEffect(() => {
+    if (web) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (stack.length > 1) { back(); return true; }
       return false;
@@ -52,6 +79,46 @@ export function NavProvider({ children }: { children: ReactNode }) {
     return () => sub.remove();
   }, [stack, back]);
   return <Ctx.Provider value={nav}>{children}</Ctx.Provider>;
+}
+
+/** The browser address of a screen. */
+export function pathOf(r: Route): string {
+  switch (r.name) {
+    case 'home': return '/';
+    case 'scan': return `/scan${r.mode && r.mode !== 'add' ? `?mode=${r.mode}` : ''}${r.placeId ? `${r.mode && r.mode !== 'add' ? '&' : '?'}place=${r.placeId}` : ''}`;
+    case 'place': return `/places/${r.id}`;
+    case 'item': return `/items/${r.id}`;
+    case 'chain': return `/chains/${r.id}`;
+    case 'store': return `/stores/${r.id}`;
+    case 'check': return `/places/${r.placeId}/check`;
+    default: return `/${r.name}`;
+  }
+}
+
+/** The screen at a browser address (the opposite of pathOf). */
+export function routeOf(path: string, search = ''): Route {
+  const q = new URLSearchParams(search);
+  const m = (re: RegExp) => path.match(re)?.[1];
+  let id: string | undefined;
+  if ((id = m(/^\/places\/(\d+)\/check$/))) return { name: 'check', placeId: +id };
+  if ((id = m(/^\/places\/(\d+)$/))) return { name: 'place', id: +id };
+  if ((id = m(/^\/items\/(\d+)$/))) return { name: 'item', id: +id };
+  if ((id = m(/^\/chains\/(\d+)$/))) return { name: 'chain', id: +id };
+  if ((id = m(/^\/stores\/(\d+)$/))) return { name: 'store', id: +id };
+  if (path === '/scan') {
+    const mode = q.get('mode');
+    return { name: 'scan', mode: mode === 'use' || mode === 'label' ? mode : 'add', placeId: q.get('place') ? Number(q.get('place')) : undefined };
+  }
+  const name = path.slice(1);
+  if (['list', 'homie', 'account', 'search', 'stores'].includes(name)) return { name } as Route;
+  return { name: 'home' };
+}
+
+function fromHistory(): Route[] {
+  const saved = window.history.state?.stack as Route[] | undefined;
+  if (saved?.length) return saved;
+  const r = routeOf(window.location.pathname, window.location.search);
+  return r.name === 'home' ? [r] : [{ name: 'home' }, r];
 }
 
 export function useNav(): Nav {

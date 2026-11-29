@@ -17,7 +17,7 @@ import { NavProvider, tabOf, useNav, type Route, type Tab } from './src/nav';
 import { CheckScreen, PlaceScreen } from './src/PlaceScreen';
 import { ScanScreen } from './src/ScanScreen';
 import { ChainScreen, StoreScreen, StoresScreen } from './src/StoresScreens';
-import { Glyph, Text, type Glyph as G } from './src/ui';
+import { Glyph, Text, useWide, type Glyph as G } from './src/ui';
 
 const lng = Intl.DateTimeFormat().resolvedOptions().locale.startsWith('de') ? 'de' : 'en';
 i18n.use(initReactI18next).init({ resources, lng, fallbackLng: 'en', interpolation: { escapeValue: false } });
@@ -36,7 +36,11 @@ export default function App() {
     <SafeAreaProvider>
       <QueryClientProvider client={queries}>
         <View style={{ flex: 1, backgroundColor: dark.ground }}>
-          {fonts && signedIn === false && <LoginScreen onSignedIn={() => { queries.clear(); setSignedIn(true); }} />}
+          {fonts && signedIn === false && (
+            <View style={{ flex: 1, width: '100%', maxWidth: 520, alignSelf: 'center' }}>
+              <LoginScreen onSignedIn={() => { queries.clear(); setSignedIn(true); }} />
+            </View>
+          )}
           {fonts && signedIn && (
             <NavProvider>
               <Screens onSignedOut={() => setSignedIn(false)} />
@@ -52,6 +56,16 @@ export default function App() {
 function Screens({ onSignedOut }: { onSignedOut: () => void }) {
   const nav = useNav();
   const r = nav.route;
+  if (useWide()) {
+    return (
+      <View style={{ flex: 1, flexDirection: 'row' }}>
+        <Sidebar />
+        <View style={{ flex: 1, alignItems: 'center' }}>
+          <View style={{ flex: 1, width: '100%', maxWidth: 760 }}><Screen route={r} onSignedOut={onSignedOut} /></View>
+        </View>
+      </View>
+    );
+  }
   return (
     <>
       <View style={{ flex: 1 }}><Screen route={r} onSignedOut={onSignedOut} /></View>
@@ -108,6 +122,56 @@ function Dock() {
       <Pressable onPress={() => nav.tab('account')} accessibilityRole="tab" accessibilityLabel={t('nav.account')} accessibilityState={{ selected: active === 'account' }}
         style={{ width: 36, height: 36, borderRadius: radii.button, backgroundColor: accents.lilac, alignItems: 'center', justifyContent: 'center', borderWidth: active === 'account' ? 2 : 0, borderColor: dark.text }}>
         <Text style={{ color: dark.ink, fontWeight: '700' }}>{initial}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+/** The dock's places as a side menu, for wide windows. */
+function Sidebar() {
+  const { t } = useTranslation();
+  const nav = useNav();
+  const me = useQuery({ queryKey: ['me'], queryFn: api.me });
+  const active = tabOf(nav.stack);
+  const at = nav.route.name;
+  const item = (key: string, glyph: G, label: string, on: boolean, go: () => void) => (
+    <Pressable key={key} onPress={go} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: on }}
+      style={({ pressed }) => ({ height: 44, paddingHorizontal: 12, borderRadius: radii.button, flexDirection: 'row', alignItems: 'center', gap: 12,
+        backgroundColor: on ? accents.mint : pressed ? dark.surface : 'transparent' })}>
+      <Glyph name={glyph} size={20} color={on ? brand.greenDeep : dark.muted} />
+      <Text style={{ color: on ? brand.greenDeep : dark.text, fontWeight: on ? '700' : '500', fontSize: 15 }}>{label}</Text>
+    </Pressable>
+  );
+  const u = me.data?.user;
+  const initial = (u?.display_name ?? '?').trim().charAt(0).toUpperCase();
+  return (
+    <View style={{ width: 248, backgroundColor: dark.bar, borderRightWidth: 1, borderColor: dark.barLine, borderTopRightRadius: radii.bar, borderBottomRightRadius: radii.bar,
+      paddingHorizontal: 14, paddingTop: 26, paddingBottom: 18, gap: 4 }}>
+      <Text style={{ fontSize: 24, fontWeight: '700', letterSpacing: -0.8, paddingHorizontal: 12, marginBottom: 18 }}>
+        fooddex<Text style={{ color: accents.mint }}>.</Text>
+      </Text>
+      <Pressable onPress={() => nav.go({ name: 'scan', mode: 'add' })} accessibilityRole="button" accessibilityLabel={t('nav.scan')}
+        style={({ pressed }) => ({ height: 48, borderRadius: radii.button, backgroundColor: dark.text, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10,
+          marginBottom: 14, opacity: pressed ? 0.85 : 1 })}>
+        <Glyph name="scan" size={20} color={dark.ink} />
+        <Text style={{ color: dark.ink, fontWeight: '700', fontSize: 15 }}>{t('nav.scan')}</Text>
+      </Pressable>
+      {item('home', 'home', t('nav.home'), active === 'home' && at === 'home', () => nav.tab('home'))}
+      {item('list', 'list', t('nav.list'), at === 'list', () => nav.tab('list'))}
+      {item('stores', 'store', t('homie.stores'), at === 'stores' || at === 'chain' || at === 'store', () => nav.go({ name: 'stores' }))}
+      {item('homie', 'grid', t('nav.homie'), at === 'homie', () => nav.tab('homie'))}
+      {item('search', 'search', t('search.title'), at === 'search', () => nav.go({ name: 'search' }))}
+      <View style={{ flex: 1 }} />
+      <Pressable onPress={() => nav.tab('account')} accessibilityRole="tab" accessibilityLabel={t('nav.account')} accessibilityState={{ selected: at === 'account' }}
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 8, borderRadius: radii.button,
+          backgroundColor: at === 'account' || pressed ? dark.surface : 'transparent' })}>
+        <View style={{ width: 36, height: 36, borderRadius: radii.button, backgroundColor: accents.lilac, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ color: dark.ink, fontWeight: '700' }}>{initial}</Text>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontWeight: '700' }} numberOfLines={1}>{u?.display_name ?? ''}</Text>
+          <Text style={{ color: dark.muted, fontSize: 12 }}>{t('nav.account')}</Text>
+        </View>
       </Pressable>
     </View>
   );

@@ -1,14 +1,13 @@
-# Web app and API in one image: the backend serves the built frontend.
+# The app (the same one that runs on Android, built for the browser) and the API in one image.
 FROM node:22-alpine AS web
 WORKDIR /src
 COPY package.json package-lock.json ./
 COPY packages/core/package.json packages/core/
-COPY frontend/package.json frontend/
 COPY mobile/package.json mobile/
-RUN npm ci --workspace @fooddex/web --include-workspace-root=false --ignore-scripts
+RUN npm ci --workspace @fooddex/mobile --include-workspace-root=false --ignore-scripts
 COPY packages/core packages/core
-COPY frontend frontend
-RUN npm --workspace @fooddex/web run build
+COPY mobile mobile
+RUN npm --workspace @fooddex/mobile run build:web
 
 FROM python:3.13-slim
 COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /usr/local/bin/uv
@@ -19,7 +18,7 @@ COPY backend/pyproject.toml backend/uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY backend/ ./
 RUN uv sync --frozen --no-dev
-COPY --from=web /src/frontend/dist /app/web
+COPY --from=web /src/mobile/dist /app/web
 RUN useradd --system --uid 10001 fooddex && mkdir /data && chown fooddex /data
 USER fooddex
 VOLUME /data

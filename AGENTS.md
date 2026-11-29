@@ -10,15 +10,15 @@ profiles list. The rules below are only what is specific to this repo.
 ## What this is
 
 A household food inventory and shopping-list app for one household (handbook decision 0018: private
-until released). Flask API in `backend/`, web app in `frontend/`, Expo Android app in `mobile/`, and
-`packages/core/` shared by both apps (types, API client, tokens, icons, texts; decision 0019).
+until released). Flask API in `backend/`, the app in `mobile/` (Expo: Android, and the browser via
+react-native-web), and `packages/core/` shared with it (types, API client, tokens, icons, texts; decision 0019).
 
 ## Before you push
 
 `pre-commit run --all-files`, then:
 
 - `backend/`: `uv run ruff check . && uv run ruff format --check . && uv run pytest -q`
-- root: `npm --workspace @fooddex/core test && npm run typecheck && npm run lint && npm --workspace @fooddex/web run build`
+- root: `npm --workspace @fooddex/core test && npm run typecheck && npm run lint && npm --workspace @fooddex/mobile run build:web`
 
 ## Repo-specific rules
 
