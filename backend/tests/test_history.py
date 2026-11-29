@@ -43,6 +43,17 @@ def test_ticking_off_a_product_on_the_list_counts_as_bought(client, milk):
     assert h["product"]["id"] == milk["id"] and h["last_bought_at"] and h["times_added"] == 0 and h["stock"] == []
 
 
+def test_add_to_history_by_hand(client, milk):
+    url = f"/api/history/product/{milk['id']}"
+    assert not client.get(url).get_json()["in_history"]
+    r = client.post(url)
+    assert r.status_code == 201 and r.get_json()["in_history"] and r.get_json()["times_added"] == 0
+    # Adding again changes nothing; it says it was there already.
+    assert client.post(url).status_code == 200
+    assert [h["product"]["id"] for h in client.get("/api/history").get_json()] == [milk["id"]]
+    assert client.post("/api/history/product/999").status_code == 404
+
+
 def test_check_by_barcode_adds_nothing(client):
     r = client.get("/api/history/barcode/7610000000099")
     assert r.status_code == 404 and r.get_json()["found"] is None

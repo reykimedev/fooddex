@@ -1,4 +1,4 @@
-import { accents, ApiError, brand, dark, radii, suggestIcon, type HistoryEntry, type Place, type Product } from '@fooddex/core';
+import { accents, ApiError, brand, dark, radii, type HistoryEntry, type Place, type Product } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DatePicker } from './DatePicker';
 import { api } from './api';
 import { CheckPanel, CheckResults } from './CheckPanel';
+import { AddPhoto, NewProductForm } from './NewProduct';
 import { useNav } from './nav';
 import { FillPicker } from './StockSheet';
 import { Button, Choice, Field, Glyph, Icon, IconButton, Note, s, Stepper, Text, useKeyboardHeight } from './ui';
@@ -100,8 +101,15 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
           const h = await checkByBarcode(barcode);
           setFound({ kind: 'check', productId: h.product.id, entry: h });
         } catch (e) {
-          if (e instanceof ApiError && e.status === 404) setFound({ kind: 'checkUnknown', code: gtin13(barcode) });
-          else throw e;
+          if (!(e instanceof ApiError && e.status === 404)) throw e;
+          // Never scanned here: ask Open Food Facts. Found there, the server adds it to the history at once.
+          try {
+            const p = await byBarcode(barcode);
+            setFound({ kind: 'check', productId: p.id });
+          } catch (e2) {
+            if (e2 instanceof ApiError && e2.status === 404) setFound({ kind: 'checkUnknown', code: gtin13(barcode) });
+            else throw e2;
+          }
         }
         return;
       }
@@ -224,16 +232,8 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
         <Sheet><CheckPanel key={found.productId} productId={found.productId} initial={found.entry} onClose={reset} /></Sheet>
       )}
       {found?.kind === 'checkUnknown' && (
-        <Sheet>
-          <View style={[s.row, { justifyContent: 'space-between' }]}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.h2}>{t('history.unknown')}</Text>
-              <Text style={s.muted}>{t('history.unknownHint', { code: found.code })}</Text>
-            </View>
-            <IconButton glyph="close" label={t('common.close')} onPress={reset} size={36} />
-          </View>
-          <Button kind="outline" icon="scan" label={t('scan.scanAgain')} onPress={reset} />
-        </Sheet>
+        <CheckUnknownPanel code={found.code} onClose={reset}
+          onAdded={(h) => setFound({ kind: 'check', productId: h.product.id, entry: h })} />
       )}
       {found?.kind === 'label' && (
         <LabelPanel code={found.code} onCancel={reset}
@@ -382,6 +382,7 @@ function FoundPanel({ product, source, action, onAction, placeId, onLabel, onDon
         </View>
         <IconButton glyph="close" label={t('common.close')} onPress={onCancel} size={36} />
       </View>
+      <AddPhoto product={product} />
       <Segmented value={action} onChange={(a) => (a === 'label' ? onLabel() : onAction(a))}
         options={[['add', t('scan.mode.add')], ['use', t('scan.mode.use')], ['label', t('scan.mode.label')]] as ['add' | 'use' | 'label', string][]} />
       {action === 'add' && (
@@ -435,17 +436,32 @@ function LabelPanel({ code, onLinked, onCancel }: { code: string; onLinked: (p: 
   );
 }
 
+/**
+ * Nobody knows this code: not the household, not Open Food Facts (asked already, see lookup).
+ * A name is enough to add it to the history.
+ */
+function CheckUnknownPanel({ code, onAdded, onClose }: { code: string; onAdded: (h: HistoryEntry) => void; onClose: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <Sheet>
+      <View style={[s.row, { justifyContent: 'space-between' }]}>
+        <View style={{ flex: 1 }}>
+          <Text style={s.h2}>{t('history.unknown')}</Text>
+          <Text style={s.muted}>{t('history.notFoundHint', { code })}</Text>
+        </View>
+        <IconButton glyph="close" label={t('common.close')} onPress={onClose} size={36} />
+      </View>
+      <NewProductForm barcode={code} submitLabel={t('history.add')}
+        onCreated={async (p) => onAdded(await api.addToHistory(p.id))} />
+      <Button kind="outline" icon="scan" label={t('scan.scanAgain')} onPress={onClose} />
+    </Sheet>
+  );
+}
+
 function UnknownPanel({ barcode, onCreated, onLabel, onRescan, onCancel }: {
   barcode: string; onCreated: (p: Product) => void; onLabel: () => void; onRescan: () => void; onCancel: () => void;
 }) {
   const { t } = useTranslation();
-  const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories });
-  const [name, setName] = useState('');
-  const [category, setCategory] = useState('Other');
-  const create = useMutation({
-    mutationFn: () => api.createProduct({ name: name.trim(), barcode, category, icon: suggestIcon(name) }),
-    onSuccess: onCreated,
-  });
   return (
     <Sheet>
       <View style={[s.row, { justifyContent: 'space-between' }]}>
@@ -457,11 +473,7 @@ function UnknownPanel({ barcode, onCreated, onLabel, onRescan, onCancel }: {
       </View>
       <Text style={{ fontSize: 22, fontWeight: '700', letterSpacing: 2, textAlign: 'center' }}>{barcode}</Text>
       <Button kind="outline" icon="scan" label={t('scan.scanAgain')} onPress={onRescan} />
-      <Field label={t('scan.productName')} value={name} onChange={setName} placeholder="Vollmilch 1 l" />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-        <Choice value={category} onChange={setCategory} options={(cats.data ?? ['Other']).map((c) => [c, c] as [string, string])} />
-      </ScrollView>
-      <Button label={t('scan.createProduct')} disabled={!name.trim() || create.isPending} onPress={() => create.mutate()} />
+      <NewProductForm barcode={barcode} submitLabel={t('scan.createProduct')} onCreated={onCreated} />
       <Button kind="quiet" icon="qr" label={t('scan.useAsLabel')} onPress={onLabel} />
     </Sheet>
   );

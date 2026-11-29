@@ -24,7 +24,7 @@ from fooddex.schemas import In
 
 COOKIE = "fooddex_session"
 CSRF_HEADER = "X-Fooddex"
-PUBLIC = {"api.auth_status", "api.setup", "api.login", "api.accept_invite"}
+PUBLIC = {"api.auth_status", "api.setup", "api.login", "api.accept_invite", "api.photo"}
 audit = logging.getLogger("fooddex.audit")
 
 

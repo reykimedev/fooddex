@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Image, Pressable, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { api } from './api';
+import { AddPhoto } from './NewProduct';
 import { useNav } from './nav';
 import { Button, Chip, Field, Icon, IconButton, Note, s, Text } from './ui';
 
@@ -55,7 +56,8 @@ export function CheckPanel({ productId, initial, onClose }: { productId: number;
     onSuccess: (e) => { after(e); setStars(undefined); setNote(undefined); },
   });
   const never = useMutation({ mutationFn: (v: boolean) => api.setNeverBuy(productId, v), onSuccess: after });
-  const error = rate.error ?? never.error ?? q.error;
+  const add = useMutation({ mutationFn: () => api.addToHistory(productId), onSuccess: after });
+  const error = rate.error ?? never.error ?? add.error ?? q.error;
 
   if (!h) return <Text style={s.muted}>…</Text>;
   const p = h.product;
@@ -78,6 +80,8 @@ export function CheckPanel({ productId, initial, onClose }: { productId: number;
         <IconButton glyph="close" label={t('common.close')} onPress={onClose} size={36} />
       </View>
 
+      <AddPhoto product={p} onUploaded={() => qc.invalidateQueries({ queryKey: key })} />
+
       {h.never_buy && (
         <Note tone="rose">{h.never_buy_by ? t('history.neverBuyBy', { name: h.never_buy_by }) : t('history.neverBuy')}</Note>
       )}
@@ -96,6 +100,7 @@ export function CheckPanel({ productId, initial, onClose }: { productId: number;
             h.last_bought_at ? t('history.lastBought', { date: day(h.last_bought_at, i18n.language) }) : null,
           ].filter(Boolean).join(' · ') || (h.in_history ? '' : t('history.notInHistory'))}
         </Text>
+        {!h.in_history && <Button icon="plus" label={t('history.add')} disabled={add.isPending} onPress={() => add.mutate()} />}
       </View>
 
       <View style={{ gap: 8 }}>

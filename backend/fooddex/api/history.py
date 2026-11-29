@@ -121,6 +121,19 @@ def check_barcode(code: str):
         return jsonify(_entry(s, p, _history(s, p.id)))
 
 
+@api.post("/history/product/<int:pid>")
+def add_to_history(pid: int):
+    """Add a product to the history by hand (tried it somewhere, had it before): no stock, no rating."""
+    with db().session() as s:
+        p = s.get(Product, pid) or _raise(not_found("Product"))
+        h = _history(s, pid)
+        created = h is None
+        if created:
+            history.entry(s, p)
+            h = _history(s, pid)
+        return jsonify(_entry(s, p, h)), 201 if created else 200
+
+
 class RatingIn(BaseModel):
     """Both optional: no stars and no note removes the rating."""
 

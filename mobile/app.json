@@ -36,6 +36,13 @@
         }
       ],
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "Fooddex lets you pick a photo of a product.",
+          "cameraPermission": "Fooddex uses the camera to scan barcodes and take product photos."
+        }
+      ],
+      [
         "expo-camera",
         {
           "cameraPermission": "Fooddex uses the camera to scan barcodes and box labels.",

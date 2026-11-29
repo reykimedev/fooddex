@@ -5,7 +5,7 @@ from flask import jsonify, request
 from pydantic import BaseModel, Field
 from sqlalchemy import case, func, select
 
-from fooddex import off, off_builtin, schemas, serialize, services
+from fooddex import history, off, off_builtin, schemas, serialize, services
 from fooddex.api import api, body, db, settings
 from fooddex.errors import ApiError, not_found
 from fooddex.models import ItemType, Place, Product, StockItem
@@ -220,6 +220,8 @@ def product_by_barcode(code: str):
             services.set_type(p, t.id)
             p.category = t.category
         s.flush()
+        # Scanned for the first time and known to Open Food Facts: it goes into the history straight away.
+        history.entry(s, p)
         s.refresh(p)
         return jsonify(serialize.product(p) | {"found": "open_food_facts"})
 

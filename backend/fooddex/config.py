@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     # Products the household keeps on hand are flagged "use soon" this many days before expiry.
     use_soon_days: int = 3
     static_dir: str | None = None
+    # Product photos taken in the app (on the data volume in the image).
+    photo_dir: str = "photos"
     # Sign-in. Sessions slide: each use within the window extends them.
     session_days: int = 30
     invite_days: int = 7
