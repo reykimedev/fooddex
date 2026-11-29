@@ -2,8 +2,8 @@ import { accents, dark, expiryColour, expiryKey, radii } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Share, View } from 'react-native';
-import { api, saveSession, serverUrl } from './api';
+import { Alert, Pressable, ScrollView, Share, View } from 'react-native';
+import { api, engine, saveSession, serverUrl } from './api';
 import { checkDue } from './HomeScreen';
 import { useNav } from './nav';
 import { Button, Card, Empty, Field, Glyph, Header, Icon, IconBox, Note, Pill, s, SectionTitle, Text, type Glyph as G } from './ui';
@@ -133,11 +133,20 @@ export function AccountScreen({ onSignedOut }: { onSignedOut: () => void }) {
       Share.share({ message: t('account.inviteMessage', { link }) }).catch(() => undefined);
     },
   });
-  const out = async () => {
+  const signOut = async () => {
     await api.logout().catch(() => undefined);
     await saveSession(serverUrl(), null);
     qc.clear();
     onSignedOut();
+  };
+  // Changes made offline that have not reached the server would be lost: ask first.
+  const out = () => {
+    const pending = engine.status.pending;
+    if (!pending) return void signOut();
+    Alert.alert(t('auth.signOut'), t('sync.signOutWaiting', { count: pending }), [
+      { text: t('sync.close'), style: 'cancel' },
+      { text: t('auth.signOut'), style: 'destructive', onPress: () => void signOut() },
+    ]);
   };
   const u = me.data?.user;
   return (

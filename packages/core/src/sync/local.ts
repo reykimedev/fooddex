@@ -1,0 +1,467 @@
+import { ApiError, type Client } from '../api.ts';
+import type {
+  Aisle,
+  Chain,
+  ListDetail,
+  ListEntry,
+  Overview,
+  Place,
+  Placement,
+  Product,
+  ShoppingList,
+  StockItem,
+  Store,
+  StoreDetail,
+  UseResult,
+} from '../types.ts';
+import type { ActionData, ActionType } from './actions.ts';
+import type { SyncEngine } from './engine.ts';
+import type { AisleRow, EntryRow, ListRow, PlaceRow, PlacementRow, ProductRow, StockRow, StoreRow, TableName, Tables } from './rows.ts';
+import { sortEntries, storeAisles } from './sorting.ts';
+
+/**
+ * Rows made offline have no server id yet. They get a stable negative id on this phone, so screens
+ * can keep using number ids; once the server has the row, its real id is used and the old one still resolves.
+ */
+const tempIds = new Map<string, number>();
+const tempUids = new Map<number, string>();
+function idOf(row: { uid: string; id?: number | null } | undefined | null): number | null {
+  if (!row) return null;
+  if (row.id != null) return row.id;
+  let id = tempIds.get(row.uid);
+  if (id === undefined) {
+    id = -(tempIds.size + 1);
+    tempIds.set(row.uid, id);
+    tempUids.set(id, row.uid);
+  }
+  return id;
+}
+
+function uidFor(t: Tables, table: TableName, id: number): string {
+  const temp = tempUids.get(id);
+  if (temp) return temp;
+  const row = Object.values(t[table] as Record<string, { uid: string; id?: number | null }>).find((r) => r.id === id);
+  if (!row) throw new ApiError(404, 'not_found', `${table} ${id} not found`);
+  return row.uid;
+}
+
+const byPosition = <T extends { position: number; id?: number | null }>(a: T, b: T) =>
+  a.position - b.position || (a.id ?? 1e12) - (b.id ?? 1e12);
+const byName = <T extends { name: string }>(a: T, b: T) => a.name.localeCompare(b.name);
+const byExpiry = (a: StockRow, b: StockRow) => (a.expires_on ?? '9999').localeCompare(b.expires_on ?? '9999');
+
+export type OfflineOptions = {
+  /** Days before expiry a batch counts as "use soon" (the server's FOODDEX_USE_SOON_DAYS). */
+  useSoonDays?: number;
+  today?: () => Date;
+};
+
+/**
+ * The same client the screens already use, answered from the phone's copy (SyncEngine.view).
+ * Changes the engine can queue work offline; the rest (stores, aisles, sign-in, invites) go to the
+ * server as before and are followed by a sync.
+ */
+export function createOfflineClient(online: Client, engine: SyncEngine, opts: OfflineOptions = {}): Client {
+  const today = () => (opts.today ?? (() => new Date()))().toISOString().slice(0, 10);
+  const daysLeft = (d: string | null) => (d ? Math.round((Date.parse(d) - Date.parse(today())) / 864e5) : null);
+  const soonLimit = () => new Date(Date.parse(today()) + (opts.useSoonDays ?? 3) * 864e5).toISOString().slice(0, 10);
+  const kick = () => void engine.sync();
+
+  /** Use the copy once it has been filled; before the very first sync, ask the server. */
+  async function view(): Promise<Tables | null> {
+    if (engine.cursor === 0) await engine.sync();
+    return engine.cursor === 0 ? null : engine.view;
+  }
+  async function local<T>(fromCopy: (t: Tables) => T, fromServer: () => Promise<T>): Promise<T> {
+    const t = await view();
+    return t ? fromCopy(t) : fromServer();
+  }
+  async function queue<T extends ActionType>(type: T, data: ActionData[T], uid?: string): Promise<string> {
+    const u = await engine.apply(type, data, uid);
+    kick();
+    return engine.resolve(u);
+  }
+  /** Online only, then fetch what it changed. */
+  const thenSync =
+    <A extends unknown[], R>(f: (...a: A) => Promise<R>) =>
+    async (...a: A): Promise<R> => {
+      const r = await f(...a);
+      await engine.sync();
+      return r;
+    };
+
+  // Shapes the server's endpoints return (fooddex/serialize.py).
+
+  const placeOut = (t: Tables, p: PlaceRow): Place => {
+    const stock = Object.values(t.stock).filter((s) => s.place_uid === p.uid);
+    const limit = soonLimit();
+    return {
+      id: idOf(p)!,
+      name: p.name,
+      kind: p.kind,
+      parent_id: idOf(p.parent_uid ? t.places[p.parent_uid] : null),
+      icon: p.icon,
+      colour: p.colour as Place['colour'],
+      label_code: p.label_code,
+      check_every_days: p.check_every_days,
+      last_checked_at: p.last_checked_at,
+      position: p.position,
+      item_count: stock.length,
+      use_soon_count: stock.filter((s) => s.expires_on && s.expires_on <= limit).length,
+    };
+  };
+  const inStock = (t: Tables, uid: string) =>
+    Object.values(t.stock).filter((s) => s.product_uid === uid).reduce((n, s) => n + s.quantity, 0);
+  const productOut = (t: Tables, p: ProductRow): Product => ({
+    id: idOf(p)!,
+    name: p.name,
+    barcode: p.barcode,
+    brand: p.brand,
+    category: p.category,
+    icon: p.icon,
+    colour: p.colour as Product['colour'],
+    image_url: p.image_url ?? null,
+    min_stock: p.min_stock,
+    list_id: idOf(p.list_uid ? t.lists[p.list_uid] : null),
+    auto_list: p.auto_list ?? true,
+    source: p.source,
+    in_stock: inStock(t, p.uid),
+  });
+  const stockOut = (t: Tables, s: StockRow): StockItem => {
+    const product = t.products[s.product_uid];
+    const place = t.places[s.place_uid];
+    return {
+      id: idOf(s)!,
+      product_id: idOf(product)!,
+      product_name: product?.name ?? '',
+      icon: product?.icon ?? null,
+      category: product?.category ?? 'Other',
+      place_id: idOf(place)!,
+      place_name: place?.name ?? '',
+      quantity: s.quantity,
+      unit: s.unit,
+      expires_on: s.expires_on,
+      days_left: daysLeft(s.expires_on),
+      opened_on: s.opened_on,
+    };
+  };
+  const entryOut = (t: Tables, e: EntryRow): ListEntry => {
+    const chain = e.chain_uid ? t.chains[e.chain_uid] : undefined;
+    return {
+      id: idOf(e)!,
+      list_id: idOf(t.lists[e.list_uid])!,
+      product_id: idOf(e.product_uid ? t.products[e.product_uid] : null),
+      name: e.name,
+      note: e.note,
+      category: e.category,
+      done: e.done,
+      reason: e.reason,
+      chain_id: idOf(chain),
+      chain_name: chain?.name ?? null,
+    };
+  };
+  const storeOut = (t: Tables, s: StoreRow): Store => {
+    const chain = s.chain_uid ? t.chains[s.chain_uid] : undefined;
+    return {
+      id: idOf(s)!,
+      chain_id: idOf(chain),
+      chain_name: chain?.name ?? null,
+      name: s.name,
+      label: chain ? `${chain.name} ${s.name}` : s.name,
+      own_aisles: s.own_aisles,
+      latitude: s.latitude,
+      longitude: s.longitude,
+    };
+  };
+  const aisleOut = (t: Tables, a: AisleRow): Aisle => ({
+    id: idOf(a)!,
+    chain_id: idOf(a.chain_uid ? t.chains[a.chain_uid] : null),
+    store_id: idOf(a.store_uid ? t.stores[a.store_uid] : null),
+    name: a.name,
+    position: a.position,
+    categories: a.categories,
+  });
+  const placementOut = (t: Tables, p: PlacementRow): Placement => ({
+    id: idOf(p)!,
+    chain_id: idOf(p.chain_uid ? t.chains[p.chain_uid] : null),
+    store_id: idOf(p.store_uid ? t.stores[p.store_uid] : null),
+    item: p.item,
+    aisle_name: p.aisle_name,
+  });
+  const listOut = (t: Tables, l: ListRow): ShoppingList => ({
+    id: idOf(l)!,
+    name: l.name,
+    position: l.position,
+    auto_store: l.auto_store,
+    open_count: Object.values(t.entries).filter((e) => e.list_uid === l.uid && !e.done).length,
+  });
+  const storeDetail = (t: Tables, s: StoreRow): StoreDetail => {
+    const own = !!s.own_aisles || s.chain_uid == null;
+    const placements = Object.values(t.placements);
+    return {
+      ...storeOut(t, s),
+      aisles: storeAisles(t, s).map((a) => aisleOut(t, a)),
+      aisles_from: own ? 'store' : 'chain',
+      placements: placements.filter((p) => p.store_uid === s.uid).map((p) => placementOut(t, p)),
+      chain_placements: s.chain_uid ? placements.filter((p) => p.chain_uid === s.chain_uid).map((p) => placementOut(t, p)) : [],
+    };
+  };
+  const placeWithStock = (t: Tables, p: PlaceRow) => ({
+    ...placeOut(t, p),
+    stock: Object.values(t.stock).filter((s) => s.place_uid === p.uid).sort(byExpiry).map((s) => stockOut(t, s)),
+  });
+  const after = async <T>(f: (t: Tables) => T): Promise<T> => f(engine.view);
+
+  return {
+    ...online,
+
+    overview: () =>
+      local(
+        (t): Overview => {
+          const limit = soonLimit();
+          const stock = Object.values(t.stock);
+          return {
+            item_count: stock.length,
+            use_soon: stock.filter((s) => s.expires_on && s.expires_on <= limit).sort(byExpiry).map((s) => stockOut(t, s)),
+            low_stock: Object.values(t.products)
+              .filter((p) => p.min_stock > 0 && inStock(t, p.uid) <= p.min_stock)
+              .map((p) => productOut(t, p)),
+            open_list_entries: Object.values(t.entries).filter((e) => !e.done).length,
+          };
+        },
+        online.overview,
+      ),
+    places: () => local((t) => Object.values(t.places).sort(byPosition).map((p) => placeOut(t, p)), online.places),
+    place: (id) => local((t) => placeWithStock(t, t.places[uidFor(t, 'places', id)]), () => online.place(id)),
+    placeByLabel: (code) =>
+      local(
+        (t) => {
+          const p = Object.values(t.places).find((x) => x.label_code === code);
+          if (!p) throw new ApiError(404, 'not_found', 'Label not found');
+          return placeWithStock(t, p);
+        },
+        () => online.placeByLabel(code),
+      ),
+    createPlace: async (p) => {
+      const t = engine.view;
+      const parent = p.parent_id != null ? uidFor(t, 'places', p.parent_id) : null;
+      const uid = await queue('place.create', {
+        name: p.name,
+        kind: p.kind,
+        parent_uid: parent,
+        icon: p.icon,
+        colour: p.colour,
+        label_code: p.label_code,
+        check_every_days: p.check_every_days,
+      });
+      return after((v) => placeOut(v, v.places[uid]));
+    },
+    updatePlace: async (id, patch) => {
+      const uid = await queue('place.update', patch, uidFor(engine.view, 'places', id));
+      return after((v) => placeOut(v, v.places[uid]));
+    },
+    deletePlace: async (id) => {
+      await queue('place.delete', {}, uidFor(engine.view, 'places', id));
+    },
+    markChecked: async (id) => {
+      const uid = await queue('place.checked', {}, uidFor(engine.view, 'places', id));
+      return after((v) => placeOut(v, v.places[uid]));
+    },
+
+    products: (q = '') =>
+      local(
+        (t) =>
+          Object.values(t.products)
+            .filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()))
+            .sort(byName)
+            .slice(0, 50)
+            .map((p) => productOut(t, p)),
+        () => online.products(q),
+      ),
+    product: (id) => local((t) => productOut(t, t.products[uidFor(t, 'products', id)]), () => online.product(id)),
+    updateProduct: async (id, patch) => {
+      const uid = await queue('product.update', patch, uidFor(engine.view, 'products', id));
+      return after((v) => productOut(v, v.products[uid]));
+    },
+    createProduct: async (p) => {
+      const t = engine.view;
+      const uid = await queue('product.create', {
+        name: p.name,
+        barcode: p.barcode,
+        brand: p.brand,
+        category: p.category,
+        icon: p.icon,
+        colour: p.colour,
+        min_stock: p.min_stock,
+        auto_list: p.auto_list,
+        list_uid: p.list_id != null ? uidFor(t, 'lists', p.list_id) : null,
+      });
+      return after((v) => productOut(v, v.products[uid]));
+    },
+    byBarcode: async (code) => {
+      const t = await view();
+      const known = t && Object.values(t.products).find((p) => p.barcode === code);
+      if (t && known) return { ...productOut(t, known), found: 'local' as const };
+      // Unknown here: Open Food Facts is asked through the server, which needs the network.
+      const found = await online.byBarcode(code);
+      kick();
+      return found;
+    },
+
+    stock: (filter = {}) =>
+      local(
+        (t) => {
+          const place = filter.place_id != null ? uidFor(t, 'places', filter.place_id) : null;
+          const product = filter.product_id != null ? uidFor(t, 'products', filter.product_id) : null;
+          return Object.values(t.stock)
+            .filter((s) => (!place || s.place_uid === place) && (!product || s.product_uid === product))
+            .sort(byExpiry)
+            .map((s) => stockOut(t, s));
+        },
+        () => online.stock(filter),
+      ),
+    addStock: async (s) => {
+      const t = engine.view;
+      const uid = await queue('stock.add', {
+        product_uid: uidFor(t, 'products', s.product_id),
+        place_uid: uidFor(t, 'places', s.place_id),
+        quantity: s.quantity,
+        unit: s.unit,
+        expires_on: s.expires_on,
+      });
+      return after((v) => stockOut(v, v.stock[uid]));
+    },
+    useStock: async (id, amount = 1): Promise<UseResult> => {
+      const t = engine.view;
+      const uid = uidFor(t, 'stock', id);
+      const product = t.stock[uid]?.product_uid;
+      const entry = engine.newId();
+      await queue('stock.use', { amount, entry_uid: entry }, uid);
+      return after((v) => ({
+        left: product ? inStock(v, product) : 0,
+        added_to_list: v.entries[entry] ? entryOut(v, v.entries[entry]) : null,
+      }));
+    },
+    moveStock: async (id, placeId) => {
+      const t = engine.view;
+      const uid = await queue('stock.move', { place_uid: uidFor(t, 'places', placeId) }, uidFor(t, 'stock', id));
+      return after((v) => stockOut(v, v.stock[uid]));
+    },
+
+    lists: () => local((t) => Object.values(t.lists).sort(byPosition).map((l) => listOut(t, l)), online.lists),
+    list: (id, storeId) =>
+      local(
+        (t): ListDetail => {
+          const l = t.lists[uidFor(t, 'lists', id)];
+          const linked = l.store_uids.map((u) => t.stores[u]).filter(Boolean).sort(byName);
+          const picked = storeId != null ? Object.values(t.stores).find((s) => idOf(s) === storeId) : undefined;
+          const store = picked ?? linked[0] ?? null;
+          const entries = Object.values(t.entries).filter((e) => e.list_uid === l.uid);
+          return {
+            ...listOut(t, l),
+            store: store ? storeOut(t, store) : null,
+            stores: linked.map((s) => storeOut(t, s)),
+            groups: sortEntries(t, entries, store).map((g) => ({
+              title: g.title,
+              aisle_id: idOf(g.aisle_uid ? t.aisles[g.aisle_uid] : null),
+              only_at: g.only_at,
+              entries: g.entries.map((e) => entryOut(t, e)),
+            })),
+          };
+        },
+        () => online.list(id, storeId),
+      ),
+    createList: async (name) => {
+      const uid = await queue('list.create', { name });
+      return after((v) => listOut(v, v.lists[uid]));
+    },
+    updateList: async (id, patch) => {
+      const uid = await queue('list.update', patch, uidFor(engine.view, 'lists', id));
+      return after((v) => listOut(v, v.lists[uid]));
+    },
+    addEntry: async (listId, e) => {
+      const t = engine.view;
+      const uid = await queue('entry.create', {
+        list_uid: uidFor(t, 'lists', listId),
+        name: e.name,
+        note: e.note,
+        category: e.category,
+        product_uid: e.product_id != null ? uidFor(t, 'products', e.product_id) : null,
+        chain_uid: e.chain_id != null ? uidFor(t, 'chains', e.chain_id) : null,
+      });
+      return after((v) => entryOut(v, v.entries[engine.resolve(uid)]));
+    },
+    updateEntry: async (id, e) => {
+      const t = engine.view;
+      const { chain_id, ...rest } = e;
+      const data: ActionData['entry.update'] = { ...rest };
+      if (chain_id !== undefined) data.chain_uid = chain_id == null ? null : uidFor(t, 'chains', chain_id);
+      const uid = await queue('entry.update', data, uidFor(t, 'entries', id));
+      return after((v) => entryOut(v, v.entries[uid]));
+    },
+    deleteEntry: async (id) => {
+      await queue('entry.delete', {}, uidFor(engine.view, 'entries', id));
+    },
+    clearDone: async (listId) => {
+      const t = engine.view;
+      const uid = uidFor(t, 'lists', listId);
+      const done = Object.values(t.entries).filter((e) => e.list_uid === uid && e.done).map((e) => e.uid);
+      await queue('list.clear_done', { entry_uids: done }, uid);
+    },
+
+    // Read offline, changed online only.
+    categories: async () => {
+      if (engine.status.online !== false) {
+        try {
+          return await online.categories();
+        } catch {
+          // fall through to the copy
+        }
+      }
+      const t = engine.view;
+      return [...new Set([...Object.values(t.products), ...Object.values(t.entries)].map((x) => x.category))].sort();
+    },
+    chains: () =>
+      local(
+        (t) => {
+          const stores = Object.values(t.stores);
+          const chains: Chain[] = Object.values(t.chains)
+            .sort(byName)
+            .map((c) => ({
+              id: idOf(c)!,
+              name: c.name,
+              colour: c.colour as Chain['colour'],
+              stores: stores.filter((s) => s.chain_uid === c.uid).sort(byName).map((s) => storeOut(t, s)),
+            }));
+          return { chains, stores: stores.filter((s) => !s.chain_uid).sort(byName).map((s) => storeOut(t, s)) };
+        },
+        online.chains,
+      ),
+    store: (id) => local((t) => storeDetail(t, t.stores[uidFor(t, 'stores', id)]), () => online.store(id)),
+    chainAisles: (id) =>
+      local(
+        (t) => {
+          const uid = uidFor(t, 'chains', id);
+          return {
+            aisles: Object.values(t.aisles).filter((a) => a.chain_uid === uid).sort(byPosition).map((a) => aisleOut(t, a)),
+            placements: Object.values(t.placements).filter((p) => p.chain_uid === uid).map((p) => placementOut(t, p)),
+          };
+        },
+        () => online.chainAisles(id),
+      ),
+    setListStores: thenSync(online.setListStores),
+    createChain: thenSync(online.createChain),
+    deleteChain: thenSync(online.deleteChain),
+    createStore: thenSync(online.createStore),
+    updateStore: thenSync(online.updateStore),
+    deleteStore: thenSync(online.deleteStore),
+    customiseStore: thenSync(online.customiseStore),
+    inheritStore: thenSync(online.inheritStore),
+    createAisle: thenSync(online.createAisle),
+    updateAisle: thenSync(online.updateAisle),
+    deleteAisle: thenSync(online.deleteAisle),
+    orderAisles: thenSync(online.orderAisles),
+    placeItem: thenSync(online.placeItem),
+    unplaceItem: thenSync(online.unplaceItem),
+  };
+}

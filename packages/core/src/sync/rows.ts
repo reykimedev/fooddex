@@ -36,6 +36,7 @@ export type ProductRow = Base & {
   colour: string | null;
   image_url?: string | null;
   min_stock: number;
+  auto_list?: boolean;
   list_uid: string | null;
   source: string;
 };
