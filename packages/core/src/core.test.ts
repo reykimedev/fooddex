@@ -55,3 +55,17 @@ test('nearby stores: only the list stores, nearest first', async () => {
   const found = nearbyStores([st(1, 47.3778, 8.5417), st(2, 47.3772, 8.5417), st(3, 47.39, 8.54), st(4, null, null)], here);
   assert.deepEqual(found.map((s) => s.id), [2, 1]);
 });
+
+test('category icons and colours', async () => {
+  const { categoryIcon, itemIcon, icons } = await import('./icons.ts');
+  assert.equal(categoryIcon('Pets and baby'), 'paw');
+  assert.equal(categoryIcon('Unknown'), 'basket');
+  assert.equal(itemIcon(null, 'Something new', 'Snacks'), 'crisps');
+  assert.equal(itemIcon(null, 'Vollmilch', 'Snacks'), 'milk');
+  assert.equal(itemIcon('egg', 'Vollmilch', 'Snacks'), 'egg');
+  for (const c of ['Bakery', 'Baking', 'Bathroom and pharmacy', 'Breakfast', 'Dairy', 'Drinks', 'Frozen', 'Fruit and veg', 'Household',
+    'Meat and fish', 'Pasta and rice', 'Pets and baby', 'Ready meals', 'Snacks', 'Spices and sauces', 'Tins and jars']) {
+    assert.ok(icons[categoryIcon(c)], c);
+    assert.notEqual(categoryColour(c), 'grey', c);
+  }
+});

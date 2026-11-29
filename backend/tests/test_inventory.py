@@ -125,3 +125,13 @@ def test_auto_list_can_be_turned_off(client):
     item = client.post("/api/stock", json={"product_id": p["id"], "place_id": place["id"]}).get_json()
     r = client.post(f"/api/stock/{item['id']}/use", json={"amount": 1}).get_json()
     assert r["left"] == 0 and r["added_to_list"] is None
+
+
+def test_stock_shows_the_item_look_when_the_product_has_none(client, fridge):
+    milk = next(t for t in client.get("/api/types?q=milk").get_json() if t["key"] == "milk")
+    p = client.post("/api/products", json={"name": "Whole milk 1 l", "type_id": milk["id"]}).get_json()
+    client.patch(f"/api/products/{p['id']}", json={"icon": None, "colour": None})
+    client.post("/api/stock", json={"product_id": p["id"], "place_id": fridge["id"], "quantity": 1})
+    row = next(i for i in client.get(f"/api/stock?product_id={p['id']}").get_json())
+    assert row["icon"] == milk["icon"]
+    assert row["colour"] == milk["colour"]

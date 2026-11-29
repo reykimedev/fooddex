@@ -1,0 +1,352 @@
+import {
+  accents, categoryColour, colourNames, dark, formNames, icons, radii, shownLabels, suggestIcon, typeName,
+  type Colour, type ItemType, type Product,
+} from '@fooddex/core';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Pressable, ScrollView, View } from 'react-native';
+import { api } from './api';
+import { useNav } from './nav';
+import {
+  BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Sheet, Stepper, Text, useWide,
+} from './ui';
+
+/** A type's colour, or its category's. */
+export const typeColour = (t: { colour: Colour | null; category: string }): Colour => t.colour ?? categoryColour(t.category);
+/** A type's icon, or the one its name suggests. */
+export const typeIcon = (t: { icon: string | null; name_en: string; name_de: string }) => t.icon ?? suggestIcon(`${t.name_en} ${t.name_de}`);
+
+/** Icon grid and colour swatches, shared by items and products. The icon that fits the name comes first. */
+export function LookPicker({ name, icon, colour, auto, onIcon, onColour }: {
+  name: string; icon: string; colour: Colour | null; auto: Colour; onIcon: (i: string) => void; onColour: (c: Colour | null) => void;
+}) {
+  const { t } = useTranslation();
+  const shown = accents[colour ?? auto];
+  const hint = suggestIcon(name);
+  const all = [hint, ...Object.keys(icons).filter((k) => k !== hint)];
+  return (
+    <>
+      <View style={{ gap: 6 }}>
+        <Text style={{ fontSize: 12, color: dark.muted }}>{t('place.colour')}</Text>
+        <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+          <Pressable onPress={() => onColour(null)} accessibilityRole="radio" accessibilityState={{ selected: colour === null }}
+            style={{ height: 36, paddingHorizontal: 12, borderRadius: 18, justifyContent: 'center', borderWidth: 2, borderColor: colour === null ? dark.text : dark.lineStrong }}>
+            <Text style={{ fontSize: 13, fontWeight: '600' }}>{t('item.colourAuto')}</Text>
+          </Pressable>
+          {colourNames.filter((c) => c !== 'green').map((c) => (
+            <Pressable key={c} onPress={() => onColour(c)} accessibilityRole="radio" accessibilityState={{ selected: c === colour }} accessibilityLabel={c}
+              style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: accents[c], borderWidth: 3, borderColor: c === colour ? dark.text : 'transparent' }} />
+          ))}
+        </View>
+      </View>
+      <View style={{ gap: 6 }}>
+        <Text style={{ fontSize: 12, color: dark.muted }}>{t('place.icon')}</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {all.map((ic) => (
+            <Pressable key={ic} onPress={() => onIcon(ic)} accessibilityRole="radio" accessibilityState={{ selected: ic === icon }} accessibilityLabel={ic}
+              style={{ width: 44, height: 44, borderRadius: radii.button, borderWidth: 1.5, borderColor: ic === icon ? shown : dark.line, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name={ic} size={22} color={ic === icon ? shown : dark.muted} />
+            </Pressable>
+          ))}
+        </View>
+      </View>
+    </>
+  );
+}
+
+/** Square tile with an item's icon in its colour (catalog, rows, headers). */
+export function LookTile({ icon, colour, size = 40, onPress, label }: { icon: string; colour: string; size?: number; onPress?: () => void; label?: string }) {
+  const inner = (
+    <View style={{ width: size, height: size, borderRadius: size > 60 ? radii.card : radii.button, borderWidth: 1.5, borderColor: colour, backgroundColor: dark.surface, alignItems: 'center', justifyContent: 'center' }}>
+      <Icon name={icon} size={size * 0.55} color={colour} />
+    </View>
+  );
+  return onPress ? <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={4}>{inner}</Pressable> : inner;
+}
+
+/** All items (Milk, Mustard, the household's own) as tiles by category, like the list mockup. Your own come first. */
+export function CatalogScreen() {
+  const { t, i18n } = useTranslation();
+  const nav = useNav();
+  const wide = useWide();
+  const [q, setQ] = useState('');
+  const [editing, setEditing] = useState<ItemType | null>(null);
+  const [creating, setCreating] = useState(false);
+  const types = useQuery({ queryKey: ['types', q], queryFn: () => api.types(q) });
+  const own = (types.data ?? []).filter((x) => x.key === null);
+  const groups = new Map<string, ItemType[]>();
+  for (const x of types.data ?? []) if (x.key !== null) groups.set(x.category, [...(groups.get(x.category) ?? []), x]);
+  const tile = wide ? '18.6%' : '31.5%';
+  const tiles = (list: ItemType[]) => (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+      {list.map((x) => {
+        const c = accents[typeColour(x)];
+        return (
+          <Pressable key={x.id} onPress={() => nav.go({ name: 'type', id: x.id })} onLongPress={() => setEditing(x)}
+            accessibilityRole="button" accessibilityLabel={typeName(x, i18n.language)}
+            style={({ pressed }) => ({ width: tile, aspectRatio: 1, borderRadius: radii.card, borderWidth: 1.5, borderColor: c, backgroundColor: dark.surface,
+              alignItems: 'center', justifyContent: 'center', gap: 6, padding: 6, opacity: pressed ? 0.8 : 1 })}>
+            <Icon name={typeIcon(x)} size={30} color={c} />
+            <Text numberOfLines={2} style={{ fontSize: 13, fontWeight: '600', textAlign: 'center' }}>{typeName(x, i18n.language)}</Text>
+            {x.in_stock > 0 && <Text style={{ fontSize: 11, color: dark.muted }}>{t('catalog.atHome', { n: x.in_stock })}</Text>}
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+  const heading = (title: string, colour: string) => (
+    <View style={[s.row, { gap: 8 }]}>
+      <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: colour }} />
+      <Text style={{ fontSize: 12, fontWeight: '700', letterSpacing: 1, color: dark.muted }}>{title.toUpperCase()}</Text>
+    </View>
+  );
+  return (
+    <View style={s.screen}>
+      <BackHeader title={t('catalog.title')} kicker={t('place.items', { count: types.data?.length ?? 0 })}
+        right={<IconButton glyph="plus" label={t('type.new')} onPress={() => setCreating(true)} />}>
+        <Field value={q} onChange={setQ} placeholder={t('catalog.search')} />
+      </BackHeader>
+      <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+        <Text style={s.muted}>{t('catalog.hint')}</Text>
+        {types.data?.length === 0 && <Empty>{q ? t('catalog.none') : t('catalog.empty')}</Empty>}
+        {own.length > 0 && <View style={{ gap: 8 }}>{heading(t('catalog.own'), accents.mint)}{tiles(own)}</View>}
+        {[...groups].map(([cat, list]) => (
+          <View key={cat} style={{ gap: 8 }}>{heading(cat, accents[categoryColour(cat)])}{tiles(list)}</View>
+        ))}
+      </ScrollView>
+      <TypeSheet type={editing} open={!!editing} onClose={() => setEditing(null)} />
+      <TypeSheet open={creating} onClose={() => setCreating(false)} initialName={q} onCreated={(id) => nav.go({ name: 'type', id })} />
+    </View>
+  );
+}
+
+/** Edit an item (names, category, icon, colour, form), or create one when no type is given. */
+export function TypeSheet({ type, open, onClose, initialName = '', onCreated }: {
+  type?: ItemType | null; open: boolean; onClose: () => void; initialName?: string; onCreated?: (id: number) => void;
+}) {
+  return (
+    <Sheet open={open} onClose={onClose}>
+      {open && <TypeForm key={type?.id ?? 'new'} type={type ?? null} initialName={initialName} onDone={(id) => { onClose(); if (!type && id) onCreated?.(id); }} />}
+    </Sheet>
+  );
+}
+
+function TypeForm({ type, initialName, onDone }: { type: ItemType | null; initialName: string; onDone: (id?: number) => void }) {
+  const { t, i18n } = useTranslation();
+  const qc = useQueryClient();
+  const de = i18n.language.startsWith('de');
+  const [nameDe, setNameDe] = useState(type?.name_de ?? (de ? initialName : ''));
+  const [nameEn, setNameEn] = useState(type?.name_en ?? (de ? '' : initialName));
+  const [category, setCategory] = useState(type?.category ?? 'Other');
+  const [icon, setIcon] = useState(type ? typeIcon(type) : suggestIcon(initialName));
+  const [colour, setColour] = useState<Colour | null>(type?.colour ?? null);
+  const [form, setForm] = useState<string | null>(type?.form ?? null);
+  const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories });
+  const fields = () => ({ name_de: (nameDe || nameEn).trim(), name_en: (nameEn || nameDe).trim(), category, icon, colour, form });
+  const save = useMutation({
+    mutationFn: async () => (type ? api.updateType(type.id, fields()) : api.createType(fields())),
+    onSuccess: (x) => { qc.invalidateQueries(); onDone(x.id); },
+  });
+  const ok = !!(nameDe.trim() || nameEn.trim()) && !save.isPending;
+  const categories = [...new Set([...(cats.data ?? []), category])];
+  return (
+    <ScrollView style={{ maxHeight: 600 }} contentContainerStyle={{ gap: 14 }} keyboardShouldPersistTaps="handled">
+      <View style={[s.row, { gap: 12 }]}>
+        <LookTile icon={icon} colour={accents[colour ?? categoryColour(category)]} size={52} />
+        <View style={{ flex: 1 }}>
+          <Text style={s.h2}>{type ? typeName(type, i18n.language) : t('type.new')}</Text>
+          <Text style={s.muted}>{type ? t(type.key ? 'type.starter' : 'type.own') : t('type.own')}</Text>
+        </View>
+      </View>
+      <Field label={t('type.nameDe')} value={nameDe} onChange={setNameDe} autoFocus={!type && de} />
+      <Field label={t('type.nameEn')} value={nameEn} onChange={setNameEn} autoFocus={!type && !de} />
+      <LookPicker name={`${nameEn} ${nameDe}`} icon={icon} colour={colour} auto={categoryColour(category)} onIcon={setIcon} onColour={setColour} />
+      <Choice label={t('type.form')} value={form} onChange={setForm} options={[[null, t('form.none')], ...formNames.map((f) => [f, t(`form.${f}`)] as [string, string])]} />
+      <Choice label={t('type.category')} value={category} onChange={setCategory} options={categories.map((c) => [c, c])} />
+      <Button label={type ? t('common.save') : t('type.new')} disabled={!ok} onPress={() => save.mutate()} />
+    </ScrollView>
+  );
+}
+
+/** One item (Milk): every product of it, how many at home of any kind, and its restock rule. */
+export function TypeScreen({ id }: { id: number }) {
+  const { t, i18n } = useTranslation();
+  const nav = useNav();
+  const qc = useQueryClient();
+  const type = useQuery({ queryKey: ['type', id], queryFn: () => api.itemType(id) });
+  const [editing, setEditing] = useState(false);
+  const update = useMutation({ mutationFn: (p: Parameters<typeof api.updateType>[1]) => api.updateType(id, p), onSuccess: () => qc.invalidateQueries() });
+  const remove = useMutation({ mutationFn: () => api.deleteType(id), onSuccess: () => { qc.invalidateQueries(); nav.back(); } });
+  const x = type.data;
+  if (!x) return <View style={s.screen}><BackHeader title="…" />{type.isError && <View style={s.content}><Empty>{t('common.error')}</Empty></View>}</View>;
+  const c = accents[typeColour(x)];
+  const name = typeName(x, i18n.language);
+  return (
+    <View style={s.screen}>
+      <BackHeader title="" kicker={t(x.key ? 'type.starter' : 'type.own')}
+        right={<IconButton glyph="edit" label={t('item.edit')} onPress={() => setEditing(true)} />}>
+        <View style={[s.row, { alignItems: 'flex-start', gap: 14 }]}>
+          <LookTile icon={typeIcon(x)} colour={c} size={88} onPress={() => setEditing(true)} label={t('item.editLook')} />
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={{ fontSize: 22, fontWeight: '700', letterSpacing: -0.5 }}>{name}</Text>
+            <Text style={s.muted}>{[x.category, x.form ? t(`form.${x.form}`) : null].filter(Boolean).join(' · ')}</Text>
+            <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
+              <Chip>{t('type.atHome', { count: x.in_stock })}</Chip>
+              <Chip>{t('type.products', { count: x.product_count })}</Chip>
+              {x.hidden && <Chip tone="butter">{t('catalog.hidden')}</Chip>}
+            </View>
+          </View>
+        </View>
+      </BackHeader>
+      <ScrollView contentContainerStyle={s.content}>
+        <Card style={{ paddingVertical: 4, gap: 0 }}>
+          <Check label={t('type.autoList')} value={x.auto_list} onChange={(v) => update.mutate({ auto_list: v })} />
+          <View style={s.divider} />
+          <View style={[s.row, { minHeight: 56, justifyContent: 'space-between' }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 15, fontWeight: '500' }}>{t('type.minStock')}</Text>
+              <Text style={s.muted}>{t('item.minHint')}</Text>
+            </View>
+            <Stepper value={x.min_stock} onMinus={() => update.mutate({ min_stock: Math.max(0, x.min_stock - 1) })} onPlus={() => update.mutate({ min_stock: x.min_stock + 1 })} />
+          </View>
+        </Card>
+
+        <SectionTitle>{t('catalog.products')}</SectionTitle>
+        {x.products.length === 0 ? <Empty>{t('catalog.noProducts', { name })}</Empty> : (
+          <Card style={{ paddingVertical: 4, gap: 0 }}>
+            {x.products.map((p, n) => (
+              <Pressable key={p.id} onPress={() => nav.go({ name: 'item', id: p.id })} accessibilityRole="button"
+                style={[s.row, { paddingVertical: 10, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
+                <LookTile icon={p.icon ?? typeIcon(x)} colour={accents[p.colour ?? typeColour(x)]} />
+                <View style={{ flex: 1 }}>
+                  <Text style={s.text} numberOfLines={1}>{p.name}</Text>
+                  <Text style={s.muted} numberOfLines={1}>{[p.brand, p.in_stock ? t('catalog.atHome', { n: p.in_stock }) : null].filter(Boolean).join(' · ')}</Text>
+                </View>
+                {x.preferred_product_id === p.id && <Chip tone="mint">{t('type.usual')}</Chip>}
+                <Glyph name="next" size={18} color={dark.muted} />
+              </Pressable>
+            ))}
+          </Card>
+        )}
+        {x.products.length > 1 && (
+          <Choice label={t('type.usual')} value={x.preferred_product_id} onChange={(v) => update.mutate({ preferred_product_id: v })}
+            options={[[null, t('type.usualNone')], ...x.products.map((p) => [p.id, p.brand ? `${p.brand} · ${p.name}` : p.name] as [number, string])]} />
+        )}
+
+        {x.key ? (
+          <Button kind="quiet" label={t(x.hidden ? 'type.show' : 'type.hide')} onPress={() => update.mutate({ hidden: !x.hidden })} />
+        ) : (
+          <Button kind="danger" label={t('type.delete')} onPress={() => remove.mutate()} />
+        )}
+        <Text style={s.muted}>{t(x.key ? 'type.hideHint' : 'type.deleteHint')}</Text>
+      </ScrollView>
+      <TypeSheet type={x} open={editing} onClose={() => setEditing(false)} />
+    </View>
+  );
+}
+
+/** Pick the item a product belongs to, or make a new one from the search text. */
+export function TypePicker({ open, onClose, onPick, initial = '' }: { open: boolean; onClose: () => void; onPick: (t: ItemType) => void; initial?: string }) {
+  return (
+    <Sheet open={open} onClose={onClose}>
+      {open && <TypePickerBody initial={initial} onPick={(x) => { onPick(x); onClose(); }} />}
+    </Sheet>
+  );
+}
+
+function TypePickerBody({ initial, onPick }: { initial: string; onPick: (t: ItemType) => void }) {
+  const { t, i18n } = useTranslation();
+  const [q, setQ] = useState(initial);
+  const types = useQuery({ queryKey: ['types', q], queryFn: () => api.types(q) });
+  const create = useMutation({
+    mutationFn: () => api.createType({ name_de: q.trim(), name_en: q.trim(), icon: suggestIcon(q) }),
+    onSuccess: (x) => onPick(x),
+  });
+  return (
+    <>
+      <Text style={s.h2}>{t('type.pick')}</Text>
+      <Field value={q} onChange={setQ} placeholder={t('type.search')} autoFocus />
+      <ScrollView style={{ maxHeight: 380 }} keyboardShouldPersistTaps="handled">
+        {(types.data ?? []).slice(0, 30).map((x) => (
+          <Pressable key={x.id} onPress={() => onPick(x)} accessibilityRole="button" style={[s.row, { paddingVertical: 8, gap: 12 }]}>
+            <LookTile icon={typeIcon(x)} colour={accents[typeColour(x)]} size={36} />
+            <View style={{ flex: 1 }}>
+              <Text style={s.text}>{typeName(x, i18n.language)}</Text>
+              <Text style={s.muted}>{x.category}</Text>
+            </View>
+          </Pressable>
+        ))}
+        {!!q.trim() && !(types.data ?? []).some((x) => [x.name_de, x.name_en].some((n) => n.toLowerCase() === q.trim().toLowerCase())) && (
+          <Pressable onPress={() => create.mutate()} accessibilityRole="button" style={[s.row, { paddingVertical: 10, gap: 12 }]}>
+            <View style={{ width: 36, height: 36, borderRadius: radii.button, borderWidth: 1.5, borderStyle: 'dashed', borderColor: dark.lineStrong, alignItems: 'center', justifyContent: 'center' }}>
+              <Glyph name="plus" size={18} color={accents.mint} />
+            </View>
+            <Text style={s.text}>{t('type.newNamed', { name: q.trim() })}</Text>
+          </Pressable>
+        )}
+      </ScrollView>
+    </>
+  );
+}
+
+/** Open Food Facts details of a product: package, form, labels, allergens, scores, nutrition. Form and labels are editable. */
+export function ProductDetails({ product: p }: { product: Product }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const update = useMutation({ mutationFn: (patch: Parameters<typeof api.updateProduct>[1]) => api.updateProduct(p.id, patch), onSuccess: () => qc.invalidateQueries() });
+  const shown = Object.entries(shownLabels) as [string, string][];
+  const has = (key: string) => shown.some(([tag, k]) => k === key && p.labels.includes(tag));
+  const toggle = (key: string) => {
+    const tags = shown.filter(([, k]) => k === key).map(([tag]) => tag);
+    update.mutate({ labels: has(key) ? p.labels.filter((l) => !tags.includes(l)) : [...p.labels, tags[0]] });
+  };
+  const clean = (tags: string[]) => tags.map((x) => x.replace(/^[a-z]{2}:/, '').replace(/-/g, ' ')).join(', ');
+  const rows: [string, string][] = [
+    ...(p.package_amount ? [[t('details.package'), `${p.package_amount} ${p.package_unit ?? ''}`.trim()] as [string, string]] : []),
+    ...(p.allergens.length ? [[t('details.allergens'), clean(p.allergens)] as [string, string]] : []),
+    ...(p.traces.length ? [[t('details.traces'), clean(p.traces)] as [string, string]] : []),
+    ...(p.nutriscore ? [[t('details.nutriscore'), p.nutriscore.toUpperCase()] as [string, string]] : []),
+    ...(p.nova ? [[t('details.nova'), String(p.nova)] as [string, string]] : []),
+    ...(p.storage ? [[t('details.storage'), p.storage] as [string, string]] : []),
+  ];
+  const nutrients = ['energy_kcal', 'fat', 'saturated_fat', 'carbohydrates', 'sugars', 'fiber', 'proteins', 'salt'].filter((k) => p.nutrition[k] !== undefined);
+  return (
+    <>
+      <SectionTitle>{t('details.title')}</SectionTitle>
+      <Card style={{ gap: 12 }}>
+        <Choice label={t('type.form')} value={p.form} onChange={(v) => update.mutate({ form: v })}
+          options={[[null, t('form.none')], ...formNames.map((f) => [f, t(`form.${f}`)] as [string, string])]} />
+        <View style={{ gap: 6 }}>
+          <Text style={{ fontSize: 12, color: dark.muted }}>{t('details.labels')}</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {[...new Set(shown.map(([, k]) => k))].map((k) => (
+              <Pressable key={k} onPress={() => toggle(k)} accessibilityRole="checkbox" accessibilityState={{ checked: has(k) }}
+                style={{ height: 34, paddingHorizontal: 12, borderRadius: radii.chip, justifyContent: 'center', backgroundColor: has(k) ? dark.text : dark.ground, borderWidth: 1, borderColor: has(k) ? dark.text : dark.lineStrong }}>
+                <Text style={{ color: has(k) ? dark.ink : dark.text, fontWeight: '600', fontSize: 13 }}>{t(`label.${k}`)}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+        {rows.map(([k, v]) => (
+          <View key={k} style={[s.row, { justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }]}>
+            <Text style={{ fontSize: 14, fontWeight: '500' }}>{k}</Text>
+            <Text style={[s.muted, { flex: 1, textAlign: 'right', fontSize: 14 }]}>{v}</Text>
+          </View>
+        ))}
+        {nutrients.length > 0 && (
+          <View style={{ gap: 4 }}>
+            <Text style={{ fontSize: 12, color: dark.muted }}>{t('details.nutrition')}</Text>
+            {nutrients.map((k) => (
+              <View key={k} style={[s.row, { justifyContent: 'space-between' }]}>
+                <Text style={{ fontSize: 14, color: k === 'saturated_fat' || k === 'sugars' ? dark.muted : dark.text, paddingLeft: k === 'saturated_fat' || k === 'sugars' ? 12 : 0 }}>{t(`details.${k}`)}</Text>
+                <Text style={{ fontSize: 14, fontVariant: ['tabular-nums'] }}>{`${p.nutrition[k]}${k === 'energy_kcal' ? '' : ' g'}`}</Text>
+              </View>
+            ))}
+          </View>
+        )}
+        {p.source === 'off' && <Text style={[s.muted, { fontSize: 12 }]}>{t('details.source')}</Text>}
+      </Card>
+    </>
+  );
+}
