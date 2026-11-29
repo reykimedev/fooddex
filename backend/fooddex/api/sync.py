@@ -19,7 +19,17 @@ from fooddex import schemas as sc
 from fooddex import services, sync
 from fooddex.api import api, body, db
 from fooddex.errors import ApiError
-from fooddex.models import ListEntry, Place, Product, ShoppingList, StockItem, StoreChain, SyncAction, Synced
+from fooddex.models import (
+    ItemType,
+    ListEntry,
+    Place,
+    Product,
+    ShoppingList,
+    StockItem,
+    StoreChain,
+    SyncAction,
+    Synced,
+)
 
 MAX_PUSH_BYTES = 256 * 1024
 
@@ -135,18 +145,29 @@ def list_clear_done(s: Session, uid: str, data: dict) -> Result:
 
 
 def entry_create(s: Session, uid: str, data: dict) -> Result:
-    """Adding what is already open on the list (same product, or same name) merges into it; notes are joined."""
+    """Adding what is already open on the list merges into it; notes are joined.
+
+    Already open means: the same item type ("Milch" and "Milk" are one), else the same product, else the same name.
+    """
     d = sc.SyncEntryCreate.model_validate(data)
     if _exists(s, ListEntry, uid):
         return APPLIED
     sl = _need(s, ShoppingList, d.list_uid)
     product_id = _opt_id(s, Product, d.product_uid)
     chain_id = _opt_id(s, StoreChain, d.chain_uid)
-    same = ListEntry.product_id == product_id if product_id else func.lower(ListEntry.name) == d.name.lower()
+    t = services.entry_type(s, d.name, _opt_id(s, ItemType, d.type_uid))
+    if t:
+        same = ListEntry.type_id == t.id
+    elif product_id:
+        same = ListEntry.product_id == product_id
+    else:
+        same = func.lower(ListEntry.name) == d.name.lower()
     dup = s.scalar(select(ListEntry).where(ListEntry.list_id == sl.id, ListEntry.done.is_(False), same))
     if dup:
         if d.note and d.note not in dup.note:
             dup.note = f"{dup.note}; {d.note}" if dup.note else d.note
+        if product_id and dup.product_id is None:
+            dup.product_id = product_id
         sync.merged(s, uid, dup)
         return {"status": "merged", "into": dup.uid}
     s.add(
@@ -155,8 +176,9 @@ def entry_create(s: Session, uid: str, data: dict) -> Result:
             list_id=sl.id,
             name=d.name,
             note=d.note,
-            category=d.category,
+            category=t.category if t and "category" not in d.model_fields_set else d.category,
             product_id=product_id,
+            type_id=t.id if t else None,
             chain_id=chain_id,
         )
     )
@@ -170,6 +192,8 @@ def entry_update(s: Session, uid: str, data: dict) -> Result:
     fields = d.model_dump(exclude_unset=True)
     if "chain_uid" in fields:
         e.chain_id = _opt_id(s, StoreChain, fields.pop("chain_uid"))
+    if "product_uid" in fields:
+        e.product_id = _opt_id(s, Product, fields.pop("product_uid"))
     for k, v in fields.items():
         if v is not None:
             setattr(e, k, v)
@@ -197,20 +221,73 @@ def product_create(s: Session, uid: str, data: dict) -> Result:
     if d.barcode and (known := s.scalar(select(Product).where(Product.barcode == d.barcode))):
         sync.merged(s, uid, known)
         return {"status": "merged", "into": known.uid}
-    fields = d.model_dump(exclude={"list_uid"})
-    s.add(Product(uid=uid, list_id=_opt_id(s, ShoppingList, d.list_uid), **fields))
+    fields = sc.without_unset_details(d.model_dump(exclude={"list_uid", "type_uid"}))
+    p = Product(uid=uid, list_id=_opt_id(s, ShoppingList, d.list_uid), **fields)
+    s.add(p)
+    services.set_type(p, _opt_id(s, ItemType, d.type_uid), d.model_fields_set)
     return APPLIED
 
 
 def product_update(s: Session, uid: str, data: dict) -> Result:
     d = sc.SyncProductUpdate.model_validate(data)
     p = _need(s, Product, uid)
-    fields = d.model_dump(exclude_unset=True)
+    fields = sc.without_unset_details(d.model_dump(exclude_unset=True))
     if "list_uid" in fields:
         p.list_id = _opt_id(s, ShoppingList, fields.pop("list_uid"))
+    if "type_uid" in fields:
+        services.set_type(p, _opt_id(s, ItemType, fields.pop("type_uid")), set(fields))
     for k, v in fields.items():
         if v is not None:
             setattr(p, k, v)
+    return APPLIED
+
+
+# Item types
+
+
+def type_create(s: Session, uid: str, data: dict) -> Result:
+    """Two phones adding "Senf" offline end up with one type."""
+    d = sc.SyncTypeCreate.model_validate(data)
+    if _exists(s, ItemType, uid):
+        return APPLIED
+    name_en = d.name_en or d.name_de
+    if known := services.type_by_name(s, d.name_de) or services.type_by_name(s, name_en):
+        sync.merged(s, uid, known)
+        return {"status": "merged", "into": known.uid}
+    fields = d.model_dump(exclude={"list_uid"}) | {"name_en": name_en}
+    s.add(ItemType(uid=uid, list_id=_opt_id(s, ShoppingList, d.list_uid), **fields))
+    return APPLIED
+
+
+def type_update(s: Session, uid: str, data: dict) -> Result:
+    d = sc.SyncTypeUpdate.model_validate(data)
+    t = _need(s, ItemType, uid)
+    fields = d.model_dump(exclude_unset=True)
+    if "list_uid" in fields:
+        t.list_id = _opt_id(s, ShoppingList, fields.pop("list_uid"))
+    if "preferred_product_uid" in fields:
+        pid = _opt_id(s, Product, fields.pop("preferred_product_uid"))
+        if pid is not None and s.get(Product, pid).type_id != t.id:  # type: ignore[union-attr]
+            raise ApiError(422, "invalid", "The usual product must belong to this item")
+        t.preferred_product_id = pid
+    for k, v in fields.items():
+        if v is not None or k in ("icon", "colour"):
+            setattr(t, k, v)
+    return APPLIED
+
+
+def type_delete(s: Session, uid: str, data: dict) -> Result:
+    """As on the normal endpoint: a starter type is hidden, the household's own is deleted."""
+    try:
+        t = sync.find(s, ItemType, uid)
+    except sync.Gone:
+        return APPLIED
+    if t and t.key:
+        t.hidden = True
+        for p in t.products:
+            p.type_id = None
+    elif t:
+        s.delete(t)
     return APPLIED
 
 
@@ -297,6 +374,9 @@ HANDLERS: dict[str, Callable[[Session, str, dict], Result]] = {
     "entry.delete": entry_delete,
     "product.create": product_create,
     "product.update": product_update,
+    "type.create": type_create,
+    "type.update": type_update,
+    "type.delete": type_delete,
     "place.create": place_create,
     "place.update": place_update,
     "place.checked": place_checked,

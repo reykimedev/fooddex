@@ -5,7 +5,7 @@ from fooddex import schemas, serialize, services
 from fooddex.api import api, body, db
 from fooddex.api.inventory import _raise
 from fooddex.errors import not_found
-from fooddex.models import ListEntry, ShoppingList, Store
+from fooddex.models import ListEntry, Product, ShoppingList, Store
 
 
 @api.get("/lists")
@@ -79,7 +79,15 @@ def add_entry(lid: int):
     data = body(schemas.EntryIn)
     with db().session() as s:
         s.get(ShoppingList, lid) or _raise(not_found("List"))
-        e = ListEntry(list_id=lid, **data.model_dump())
+        fields = data.model_dump()
+        # A typed "Milch" is the Milk item: it takes the type's category, and its aisle placement.
+        if t := services.entry_type(s, data.name, data.type_id):
+            fields["type_id"] = t.id
+            if "category" not in data.model_fields_set:
+                fields["category"] = t.category
+        elif data.type_id is not None:
+            raise not_found("Item type")
+        e = ListEntry(list_id=lid, **fields)
         s.add(e)
         s.flush()
         return jsonify(serialize.entry(e)), 201
@@ -90,8 +98,13 @@ def update_entry(eid: int):
     data = body(schemas.EntryPatch)
     with db().session() as s:
         e = s.get(ListEntry, eid) or _raise(not_found("Entry"))
-        for k, v in data.model_dump(exclude_unset=True).items():
+        fields = data.model_dump(exclude_unset=True)
+        if fields.get("product_id") is not None:
+            s.get(Product, fields["product_id"]) or _raise(not_found("Product"))
+        for k, v in fields.items():
             setattr(e, k, v)
+        s.flush()
+        s.refresh(e)
         return jsonify(serialize.entry(e))
 
 

@@ -19,6 +19,6 @@ def settings():
 
 
 from fooddex import auth  # noqa: E402,F401
-from fooddex.api import inventory, lists, stores, sync  # noqa: E402,F401  (routes register on import)
+from fooddex.api import inventory, lists, stores, sync, types  # noqa: E402,F401  (routes register on import)
 
 __all__ = ["api", "body", "db", "g", "settings"]

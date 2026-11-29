@@ -1,11 +1,12 @@
-"""Rules that span tables: using things up, restocking, sorting a list for a store."""
+"""Rules that span tables: using things up, restocking, item types, sorting a list for a store."""
 
+import re
 from datetime import date, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from fooddex.models import Aisle, ItemPlacement, ListEntry, Product, ShoppingList, StockItem, Store
+from fooddex.models import Aisle, ItemPlacement, ItemType, ListEntry, Product, ShoppingList, StockItem, Store
 
 
 def default_list(s: Session) -> ShoppingList:
@@ -22,6 +23,16 @@ def in_stock(s: Session, product_id: int) -> float:
     return float(total or 0)
 
 
+def type_in_stock(s: Session, type_id: int) -> float:
+    """Every product of the type together: 1 whole milk and 1 UHT milk are 2 milk."""
+    total = s.scalar(
+        select(func.coalesce(func.sum(StockItem.quantity), 0))
+        .join(Product, StockItem.product_id == Product.id)
+        .where(Product.type_id == type_id)
+    )
+    return float(total or 0)
+
+
 def add_stock(
     s: Session,
     product_id: int,
@@ -31,7 +42,10 @@ def add_stock(
     expires_on: date | None,
     uid: str | None = None,
 ) -> tuple[StockItem, bool]:
-    """Scan and add: the same product, place, unit and expiry tops up the batch. Returns (batch, topped up)."""
+    """Scan and add: the same product, place, unit and expiry tops up the batch. Returns (batch, topped up).
+
+    Bringing it home ticks off the open list entries it answers (see `tick_bought`).
+    """
     item = s.scalar(
         select(StockItem).where(
             StockItem.product_id == product_id,
@@ -48,7 +62,25 @@ def add_stock(
             item.uid = uid
         s.add(item)
     s.flush()
+    product = s.get(Product, product_id)
+    if product:
+        tick_bought(s, product)
     return item, item.uid != uid if uid else False
+
+
+def tick_bought(s: Session, product: Product) -> list[ListEntry]:
+    """Open entries this product answers: its own, and its type's unless they ask for another product."""
+    answers = ListEntry.product_id == product.id
+    if product.type_id:
+        answers = answers | (
+            (ListEntry.type_id == product.type_id)
+            & (ListEntry.product_id.is_(None) | (ListEntry.product_id == product.id))
+        )
+    entries = list(s.scalars(select(ListEntry).where(ListEntry.done.is_(False), answers)))
+    for e in entries:
+        e.done = True
+    s.flush()
+    return entries
 
 
 def put_on_list(s: Session, product: Product, reason: str, uid: str | None = None) -> ListEntry | None:
@@ -69,22 +101,151 @@ def put_on_list(s: Session, product: Product, reason: str, uid: str | None = Non
     return e
 
 
+def put_type_on_list(
+    s: Session, t: ItemType, reason: str, product: Product | None = None, uid: str | None = None
+) -> ListEntry | None:
+    """One open entry per type ("Milk"). `product` is the exact one wanted; None means the usual one or any.
+
+    When the type is already on the list, a wanted product is added to that entry instead of a second line.
+    """
+    list_id = t.list_id or default_list(s).id
+    open_entry = s.scalar(
+        select(ListEntry).where(ListEntry.list_id == list_id, ListEntry.type_id == t.id, ListEntry.done.is_(False))
+    )
+    if open_entry:
+        if product and open_entry.product_id is None:
+            open_entry.product_id = product.id
+        return None
+    e = ListEntry(
+        list_id=list_id,
+        type_id=t.id,
+        product_id=product.id if product else t.preferred_product_id,
+        name=type_name(t),
+        category=t.category,
+        reason=reason,
+    )
+    if uid:
+        e.uid = uid
+    s.add(e)
+    s.flush()
+    return e
+
+
+def _rule(auto_list: bool, min_stock: float, left: float) -> str | None:
+    if not auto_list:
+        return None
+    if left <= 0:
+        return "used_up"
+    if min_stock and left <= min_stock:
+        return "restock"
+    return None
+
+
 def use(s: Session, item: StockItem, amount: float, entry_uid: str | None = None) -> tuple[float, ListEntry | None]:
-    """Take `amount` from a batch. When the product runs out (or hits its minimum) it goes on the list."""
+    """Take `amount` from a batch. When the product runs out (or hits its minimum) it goes on the list.
+
+    A typed product has two rules: the type's ("2 milk of any kind", all its products count) and its own
+    ("this exact mayo"). Either one puts the type on the list; the product's own rule links that product.
+    """
     product = item.product
     item.quantity = round(item.quantity - amount, 3)
     if item.quantity <= 0:
         s.delete(item)
     s.flush()
     left = in_stock(s, product.id)
+    t = product.type
+    if t is None or t.hidden:
+        reason = _rule(product.auto_list, product.min_stock, left)
+        return left, put_on_list(s, product, reason, entry_uid) if reason else None
     added = None
-    if not product.auto_list:
-        return left, None
-    if left <= 0:
-        added = put_on_list(s, product, "used_up", entry_uid)
-    elif product.min_stock and left <= product.min_stock:
-        added = put_on_list(s, product, "restock", entry_uid)
+    if reason := _rule(t.auto_list, t.min_stock, type_in_stock(s, t.id)):
+        added = put_type_on_list(s, t, reason, uid=entry_uid)
+    if reason := _rule(product.auto_list, product.min_stock, left):
+        added = put_type_on_list(s, t, reason, product, entry_uid if added is None else None) or added
     return left, added
+
+
+# Item types
+
+
+def type_name(t: ItemType, lang: str = "de") -> str:
+    return t.name_de if lang == "de" else t.name_en
+
+
+def type_by_name(s: Session, name: str) -> ItemType | None:
+    """A typed "Milch" or "milk" names the Milk type (German or English, any case)."""
+    key = item_key(name)
+    for t in s.scalars(select(ItemType).where(ItemType.hidden.is_(False))):
+        if key in (item_key(t.name_de), item_key(t.name_en)):
+            return t
+    return None
+
+
+def suggest_type(
+    s: Session, off_categories: list[str], name: str = "", exclude_product: int | None = None
+) -> ItemType | None:
+    """The type a new product most likely belongs to. First hit wins:
+
+    1. Open Food Facts categories: the products the household already put in a type, and each type's own
+       tags. The deepest shared category wins ("en:uht-milks" before "en:milks" before "en:dairies"), so
+       a catch-all like "Other dairy" only gets what nothing more specific covers. At the same depth,
+       what the household did before wins over the catalog.
+    2. A type name in the product name ("Thomy Mayonnaise" -> Mayonnaise).
+    """
+    types = {t.id: t for t in s.scalars(select(ItemType).where(ItemType.hidden.is_(False)))}
+    if not types:
+        return None
+    depth = {tag: i for i, tag in enumerate(off_categories)}  # Open Food Facts lists general to specific
+    # (depth, learned first, type): the deepest category wins; at the same depth, what the household did.
+    best: tuple[int, int, ItemType] | None = None
+    q = select(Product.type_id, Product.off_categories).where(Product.type_id.is_not(None))
+    if exclude_product:
+        q = q.where(Product.id != exclude_product)
+    candidates = [(1, types.get(tid), cats) for tid, cats in s.execute(q)]
+    candidates += [(0, t, t.off_tags) for t in types.values()]
+    for learned, t, tags in candidates:
+        shared = [depth[c] for c in tags or [] if c in depth]
+        if t and shared and (best is None or (max(shared), learned) > best[:2]):
+            best = (max(shared), learned, t)
+    if best:
+        return best[2]
+    return type_in_name(list(types.values()), name)
+
+
+def type_in_name(types: list[ItemType], name: str) -> ItemType | None:
+    """The longest type name found as a word, or the end of a compound ("Vollmilch" -> Milch), in `name`."""
+    words = re.split(r"[^\w]+", name.lower())
+    found: tuple[int, ItemType] | None = None
+    for t in types:
+        for n in {item_key(t.name_de), item_key(t.name_en)}:
+            if len(n) < 3:
+                continue
+            hit = n in words if " " not in n else n in item_key(name)
+            hit = hit or (len(n) >= 4 and any(w.endswith(n) for w in words))
+            if hit and (found is None or len(n) > found[0]):
+                found = (len(n), t)
+    return found[1] if found else None
+
+
+def set_type(p: Product, type_id: int | None, keep: set[str] | frozenset[str] = frozenset()) -> None:
+    """Putting a product into a type hands restocking to the type: its own rule stays off until set.
+
+    `keep` names the rule fields the caller sets in the same request, so they are not switched off.
+    """
+    if type_id and p.type_id is None:
+        own_minimum = "min_stock" in keep and p.min_stock > 0  # "keep 1 of this one" is a rule of its own
+        if "auto_list" not in keep and not own_minimum:
+            p.auto_list = False
+        if "min_stock" not in keep:
+            p.min_stock = 0
+    p.type_id = type_id
+
+
+def entry_type(s: Session, name: str, type_id: int | None) -> ItemType | None:
+    """The type a new list entry names: the one asked for, or the one its name matches ("Milch")."""
+    if type_id is not None:
+        return s.get(ItemType, type_id)
+    return type_by_name(s, name)
 
 
 def use_soon(s: Session, days: int, today: date | None = None) -> list[StockItem]:

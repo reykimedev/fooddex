@@ -1,7 +1,6 @@
 from datetime import date, timedelta
 
 import httpx
-
 from fooddex import off
 
 
@@ -28,7 +27,7 @@ def test_using_the_last_one_adds_it_to_the_list(client, fridge, milk):
     item = client.post("/api/stock", json={"product_id": milk["id"], "place_id": fridge["id"]}).get_json()
     r = client.post(f"/api/stock/{item['id']}/use", json={}).get_json()
     assert r["left"] == 0
-    assert r["added_to_list"]["name"] == "Milk 1 l"
+    assert r["added_to_list"]["name"] == "Milch"  # the Milk item, not the exact product
     assert r["added_to_list"]["reason"] == "used_up"
     lists = client.get("/api/lists").get_json()
     assert lists[0]["open_count"] == 1
