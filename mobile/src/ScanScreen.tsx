@@ -44,6 +44,16 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
   const [message, setMessage] = useState<Message | null>(null);
   const busy = useRef(false);
   const lastCode = useRef<{ code: string; at: number } | null>(null);
+  const firstRead = useRef<{ code: string; at: number } | null>(null);
+  // Last camera read, shown as the frame colour and a short note above it.
+  const [read, setRead] = useState<{ ok: boolean; text: string } | null>(null);
+  const readTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showRead = (ok: boolean, text: string) => {
+    setRead((r) => (r?.ok === ok && r.text === text ? r : { ok, text }));
+    if (readTimer.current) clearTimeout(readTimer.current);
+    readTimer.current = setTimeout(() => setRead(null), 1800);
+  };
+  useEffect(() => () => { if (readTimer.current) clearTimeout(readTimer.current); }, []);
 
   useEffect(() => { if (permission && !permission.granted && permission.canAskAgain) requestPermission(); }, [permission, requestPermission]);
 
@@ -74,10 +84,14 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
         }
         return;
       }
-      const r = await api.byBarcode(barcode);
+      if (!productCodeOk(barcode)) {
+        setMessage({ tone: 'butter', text: t('scan.badCode', { code: barcode }) });
+        return;
+      }
+      const r = await byBarcode(barcode);
       setFound({ kind: 'product', product: r, source: r.found, code: barcode });
     } catch (e) {
-      if (e instanceof ApiError && e.status === 404) setFound({ kind: 'unknown', code: barcode });
+      if (e instanceof ApiError && e.status === 404) setFound({ kind: 'unknown', code: gtin13(barcode) });
       else setMessage({ tone: 'rose', text: e instanceof ApiError ? e.message : t('common.error') });
     } finally {
       busy.current = false;
@@ -94,10 +108,24 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
 
   const onScan = (r: BarcodeScanningResult) => {
     if (found || manual) return;
+    const data = r.data.trim();
     const now = Date.now();
-    if (lastCode.current && lastCode.current.code === r.data && now - lastCode.current.at < 2500) return;
-    lastCode.current = { code: r.data, at: now };
-    lookup(r.data.trim());
+    // A product code with a wrong length or check digit is a misread: say so and keep reading.
+    if (tab === 'items' && /^\d+$/.test(data) && !productCodeOk(data)) {
+      showRead(false, [8, 12, 13, 14].includes(data.length) ? t('scan.read.checksum') : t('scan.read.length', { count: data.length }));
+      return;
+    }
+    // Act only once two frames in a row agree, so one bad frame can't open "New product".
+    const first = firstRead.current;
+    if (!first || first.code !== data || now - first.at > 1500) {
+      firstRead.current = { code: data, at: now };
+      return;
+    }
+    firstRead.current = null;
+    showRead(true, t('scan.read.ok', { code: data }));
+    if (lastCode.current && lastCode.current.code === data && now - lastCode.current.at < 2500) return;
+    lastCode.current = { code: data, at: now };
+    lookup(data);
   };
 
   const camera = Platform.OS !== 'web' && permission?.granted;
@@ -120,7 +148,14 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
       {/* Viewfinder */}
       {!found && !manual && (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 18, paddingHorizontal: 30 }}>
-          <View style={{ width: 260, height: 170, borderRadius: radii.hero, borderWidth: 2, borderColor: 'rgba(236,235,230,0.85)', backgroundColor: camera ? 'transparent' : dark.surface, alignItems: 'center', justifyContent: 'center' }}>
+          {camera && (
+            <View style={{ minHeight: 30, paddingHorizontal: 12, paddingVertical: 5, borderRadius: radii.chip, justifyContent: 'center',
+              backgroundColor: read ? 'rgba(21,22,19,0.85)' : 'transparent' }} accessibilityLiveRegion="polite">
+              {read && <Text style={{ color: read.ok ? accents.mint : accents.rose, fontWeight: '700', fontSize: 13, textAlign: 'center' }}>{read.text}</Text>}
+            </View>
+          )}
+          <View style={{ width: 260, height: 170, borderRadius: radii.hero, borderWidth: read ? 3 : 2,
+            borderColor: read ? (read.ok ? accents.mint : accents.rose) : 'rgba(236,235,230,0.85)', backgroundColor: camera ? 'transparent' : dark.surface, alignItems: 'center', justifyContent: 'center' }}>
             {!camera && <Glyph name="scan" size={48} color={dark.faint} />}
           </View>
           <Text style={{ color: dark.text, textAlign: 'center', fontSize: 15 }}>
@@ -150,7 +185,7 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
           onLabel={() => asLabel(found.code)} onDone={(text) => done({ tone: 'mint', text })} onCancel={reset} />
       )}
       {found?.kind === 'unknown' && (
-        <UnknownPanel barcode={found.code} onLabel={() => asLabel(found.code)} onCancel={reset}
+        <UnknownPanel barcode={found.code} onLabel={() => asLabel(found.code)} onCancel={reset} onRescan={() => { reset(); setManual(false); }}
           onCreated={(p) => setFound({ kind: 'product', product: p, source: 'local', code: found.code })} />
       )}
       {found?.kind === 'label' && (
@@ -353,7 +388,9 @@ function LabelPanel({ code, onLinked, onCancel }: { code: string; onLinked: (p: 
   );
 }
 
-function UnknownPanel({ barcode, onCreated, onLabel, onCancel }: { barcode: string; onCreated: (p: Product) => void; onLabel: () => void; onCancel: () => void }) {
+function UnknownPanel({ barcode, onCreated, onLabel, onRescan, onCancel }: {
+  barcode: string; onCreated: (p: Product) => void; onLabel: () => void; onRescan: () => void; onCancel: () => void;
+}) {
   const { t } = useTranslation();
   const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories });
   const [name, setName] = useState('');
@@ -371,7 +408,9 @@ function UnknownPanel({ barcode, onCreated, onLabel, onCancel }: { barcode: stri
         </View>
         <IconButton glyph="close" label={t('common.close')} onPress={onCancel} size={36} />
       </View>
-      <Field label={t('scan.productName')} value={name} onChange={setName} placeholder="Vollmilch 1 l" autoFocus />
+      <Text style={{ fontSize: 22, fontWeight: '700', letterSpacing: 2, textAlign: 'center' }}>{barcode}</Text>
+      <Button kind="outline" icon="scan" label={t('scan.scanAgain')} onPress={onRescan} />
+      <Field label={t('scan.productName')} value={name} onChange={setName} placeholder="Vollmilch 1 l" />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <Choice value={category} onChange={setCategory} options={(cats.data ?? ['Other']).map((c) => [c, c] as [string, string])} />
       </ScrollView>
@@ -379,6 +418,49 @@ function UnknownPanel({ barcode, onCreated, onLabel, onCancel }: { barcode: stri
       <Button kind="quiet" icon="qr" label={t('scan.useAsLabel')} onPress={onLabel} />
     </Sheet>
   );
+}
+
+/** Mod-10 check digit used by EAN-8, UPC-A, EAN-13 and GTIN-14. */
+function gtinOk(code: string): boolean {
+  if (!/^(\d{8}|\d{12,14})$/.test(code)) return false;
+  const digits = [...code].map(Number);
+  const check = digits.pop()!;
+  const sum = digits.reverse().reduce((n, d, i) => n + d * (i % 2 === 0 ? 3 : 1), 0);
+  return (10 - (sum % 10)) % 10 === check;
+}
+
+/** UPC-E (8 digits) carries the check digit of its long UPC-A form. */
+function upcEOk(code: string): boolean {
+  const m = code.match(/^([01])(\d{6})(\d)$/);
+  if (!m) return false;
+  const [n, x, c] = [m[1], m[2], m[3]];
+  const last = Number(x[5]);
+  const body = last <= 2 ? `${x.slice(0, 2)}${last}0000${x.slice(2, 5)}`
+    : last === 3 ? `${x.slice(0, 3)}00000${x.slice(3, 5)}`
+      : last === 4 ? `${x.slice(0, 4)}00000${x[4]}`
+        : `${x.slice(0, 5)}0000${last}`;
+  return gtinOk(`${n}${body}${c}`);
+}
+
+/** A product barcode whose length and check digit add up. */
+export function productCodeOk(code: string): boolean {
+  return gtinOk(code) || upcEOk(code);
+}
+
+/** UPC-A (12 digits) is the same product as the EAN-13 with a leading 0; the camera may read it either way. */
+export function gtin13(code: string): string {
+  return code.length === 12 ? `0${code}` : code;
+}
+
+/** Look a product up by its EAN-13 form first, then as read (products saved before this had either). */
+async function byBarcode(code: string) {
+  const norm = gtin13(code);
+  try {
+    return await api.byBarcode(norm);
+  } catch (e) {
+    if (norm !== code && e instanceof ApiError && e.status === 404) return api.byBarcode(code);
+    throw e;
+  }
 }
 
 /** 14.02.2027, 14.2.27 or 2027-02-14 → 2027-02-14. */
