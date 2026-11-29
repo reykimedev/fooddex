@@ -37,6 +37,15 @@ export const en = {
   'stores.down': 'Move down',
   'stores.categoriesHint': 'What do you find in this aisle?',
   'stores.deleteAisle': 'Delete aisle',
+  'stores.kind.supermarket': 'Supermarkets',
+  'stores.kind.discounter': 'Discounters',
+  'stores.kind.convenience': 'Station and corner shops',
+  'stores.kind.department': 'Department stores',
+  'stores.kind.drugstore': 'Drugstores and pharmacies',
+  'stores.kind.diy': 'DIY and garden',
+  'stores.kind.online': 'Online shops',
+  'stores.kind.specialty': 'Specialty shops',
+  'stores.builtinHint': 'Swiss chains come built in. Rename, change or delete any of them.',
 };
 
 export const de: Record<keyof typeof en, string> = {
@@ -77,4 +86,13 @@ export const de: Record<keyof typeof en, string> = {
   'stores.down': 'Nach unten',
   'stores.categoriesHint': 'Was findest du in diesem Gang?',
   'stores.deleteAisle': 'Gang löschen',
+  'stores.kind.supermarket': 'Supermärkte',
+  'stores.kind.discounter': 'Discounter',
+  'stores.kind.convenience': 'Bahnhof- und Quartierläden',
+  'stores.kind.department': 'Warenhäuser',
+  'stores.kind.drugstore': 'Drogerien und Apotheken',
+  'stores.kind.diy': 'Bau und Garten',
+  'stores.kind.online': 'Onlineshops',
+  'stores.kind.specialty': 'Fachgeschäfte',
+  'stores.builtinHint': 'Schweizer Ketten sind schon dabei. Du kannst jede umbenennen, ändern oder löschen.',
 };

@@ -121,7 +121,17 @@ export const Placement = z.object({
 });
 export type Placement = z.infer<typeof Placement>;
 
-export const Chain = z.object({ id: z.number(), name: z.string(), colour: Colour, stores: z.array(Store) });
+export const ChainKind = z.enum(['supermarket', 'discounter', 'convenience', 'department', 'drugstore', 'diy', 'online', 'specialty']);
+export type ChainKind = z.infer<typeof ChainKind>;
+export const Chain = z.object({
+  id: z.number(),
+  name: z.string(),
+  colour: Colour,
+  stores: z.array(Store),
+  // Set on the chains Fooddex ships (Migros, Coop, ...); null on the household's own.
+  builtin_key: z.string().nullable().default(null),
+  kind: ChainKind.catch('supermarket').default('supermarket'),
+});
 export type Chain = z.infer<typeof Chain>;
 
 export const StoreDetail = Store.extend({
@@ -326,3 +336,14 @@ export const CustomTypeExport = z.object({
   hidden: z.boolean(),
 });
 export type CustomTypeExport = z.infer<typeof CustomTypeExport>;
+
+/** The price range across an item type's products (Milk: about CHF 1.20 to 2.40). */
+export const TypePrices = z.object({
+  type_id: z.number(),
+  min_cents: z.number().nullable(),
+  max_cents: z.number().nullable(),
+  currency: z.string(),
+  preferred_product_id: z.number().nullable(),
+  products: z.array(z.object({ product_id: z.number(), name: z.string(), amount_cents: z.number(), source: z.enum(['own', 'open_prices']) })),
+});
+export type TypePrices = z.infer<typeof TypePrices>;

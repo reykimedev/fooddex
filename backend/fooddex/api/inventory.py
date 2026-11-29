@@ -1,6 +1,8 @@
+import secrets
 from datetime import UTC, datetime
 
 from flask import jsonify, request
+from pydantic import BaseModel, Field
 from sqlalchemy import case, func, select
 
 from fooddex import off, schemas, serialize, services
@@ -54,12 +56,51 @@ def get_place(pid: int):
         return jsonify(serialize.place(p, _place_counts(s)) | {"stock": [serialize.stock(i) for i in items]})
 
 
-@api.get("/places/by-label/<code>")
+# Printed labels carry a link (https://server/l/k7m2x9qp), so any phone camera opens the box.
+LABEL_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz"
+
+
+def label_code(raw: str | None) -> str | None:
+    """The code inside a scanned label: the last part of a printed label's link, or the text as it is."""
+    if raw is None:
+        return None
+    raw = raw.strip()
+    return raw.rstrip("/").rsplit("/l/", 1)[-1] if "/l/" in raw else raw
+
+
+def _new_label_code(s) -> str:
+    while True:
+        code = "".join(secrets.choice(LABEL_ALPHABET) for _ in range(8))
+        if not s.scalar(select(Place.id).where(Place.label_code == code)):
+            return code
+
+
+@api.get("/places/by-label/<path:code>")
 def place_by_label(code: str):
     """A scanned QR code or NFC tag opens its box."""
     with db().session() as s:
-        p = s.scalar(select(Place).where(Place.label_code == code)) or _raise(not_found("Label"))
+        p = s.scalar(select(Place).where(Place.label_code == label_code(code))) or _raise(not_found("Label"))
         return get_place(p.id)
+
+
+class LabelsIn(BaseModel):
+    place_ids: list[int] = Field(min_length=1, max_length=500)
+
+
+@api.post("/places/labels")
+def make_labels():
+    """Places and boxes to print labels for: the ones without a code get a new one, the others keep theirs."""
+    data = body(LabelsIn)
+    with db().session() as s:
+        counts = _place_counts(s)
+        out = []
+        for pid in data.place_ids:
+            p = s.get(Place, pid) or _raise(not_found("Place"))
+            if not p.label_code:
+                p.label_code = _new_label_code(s)
+                s.flush()
+            out.append(serialize.place(p, counts))
+        return jsonify(out)
 
 
 @api.patch("/places/<int:pid>")
@@ -68,7 +109,7 @@ def update_place(pid: int):
     with db().session() as s:
         p = s.get(Place, pid) or _raise(not_found("Place"))
         for k, v in data.model_dump(exclude_unset=True).items():
-            setattr(p, k, v)
+            setattr(p, k, label_code(v) if k == "label_code" else v)
         return jsonify(serialize.place(p, _place_counts(s)))
 
 

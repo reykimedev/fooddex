@@ -21,6 +21,8 @@ export const en = {
   'prices.delete': 'Delete price',
   'prices.listTotal': 'About {{total}} for {{count}} items',
   'prices.listMissing': '{{count}} without a price',
+  'prices.range': 'about {{min}} to {{max}}',
+  'prices.usual': 'Usually {{name}}: about {{price}}',
 };
 
 export const de: Record<keyof typeof en, string> = {
@@ -45,4 +47,6 @@ export const de: Record<keyof typeof en, string> = {
   'prices.delete': 'Preis löschen',
   'prices.listTotal': 'Etwa {{total}} für {{count}} Artikel',
   'prices.listMissing': '{{count}} ohne Preis',
+  'prices.range': 'etwa {{min}} bis {{max}}',
+  'prices.usual': 'Meistens {{name}}: etwa {{price}}',
 };

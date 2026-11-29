@@ -1,4 +1,4 @@
-import { accents, dark, radii, type Aisle, type Placement } from '@fooddex/core';
+import { accents, dark, radii, type Aisle, type Chain, type ChainKind, type Placement } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Location from 'expo-location';
 import { useState } from 'react';
@@ -25,7 +25,10 @@ export function StoresScreen() {
       <BackHeader title={t('stores.title')} kicker={t('stores.kicker')} />
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
         <Text style={s.muted}>{t('stores.hint')}</Text>
-        {data.data?.chains.map((c) => (
+        {data.data?.chains.some((c) => c.builtin_key) && <Text style={s.muted}>{t('stores.builtinHint')}</Text>}
+        {byKind(data.data?.chains ?? []).map(([kind, chains]) => [
+          <SectionTitle key={kind}>{t(`stores.kind.${kind}`)}</SectionTitle>,
+          ...chains.map((c) => (
           <Card key={c.id} style={{ borderTopWidth: 3, borderTopColor: accents[c.colour], gap: 0, paddingVertical: 4 }}>
             <Row title={c.name} sub={t('stores.chainAisles')} onPress={() => nav.go({ name: 'chain', id: c.id })} />
             {c.stores.map((st) => (
@@ -34,7 +37,8 @@ export function StoresScreen() {
             ))}
             <AddRow placeholder={t('stores.newBranch')} onAdd={(name) => addStore.mutate({ name, chain_id: c.id })} />
           </Card>
-        ))}
+          )),
+        ])}
         {!!data.data?.stores.length && (
           <Card style={{ gap: 0, paddingVertical: 4 }}>
             {data.data.stores.map((st, n) => (
@@ -55,6 +59,14 @@ export function StoresScreen() {
       </ScrollView>
     </View>
   );
+}
+
+const KINDS: ChainKind[] = ['supermarket', 'discounter', 'convenience', 'department', 'drugstore', 'diy', 'online', 'specialty'];
+
+/** Chains grouped by kind, supermarkets first; chains with branches first within a group. */
+function byKind(chains: Chain[]): [ChainKind, Chain[]][] {
+  return KINDS.map((k) => [k, chains.filter((c) => c.kind === k).sort((a, b) => Number(!a.stores.length) - Number(!b.stores.length) || a.name.localeCompare(b.name))] as [ChainKind, Chain[]])
+    .filter(([, cs]) => cs.length);
 }
 
 /** Which stores a list is shopped at. */

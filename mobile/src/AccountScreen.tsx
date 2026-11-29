@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Linking, Pressable, ScrollView, Share, View } from 'react-native';
 import { version } from '../package.json';
 import { api, engine, loadLanguage, onWeb, saveLanguage, saveSession, serverUrl, type Language } from './api';
+import { useNav } from './nav';
 import { storage } from './storage';
 import { useSyncStatus } from './SyncBar';
 import { Button, Card, Check, Field, Glyph, Header, Note, Segmented, Sheet, s, SectionTitle, Text, type Glyph as G } from './ui';
@@ -16,6 +17,7 @@ type Ask = { title: string; hint: string; action: string; run: () => Promise<unk
 export function AccountScreen({ onSignedOut }: { onSignedOut: () => void }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
+  const nav = useNav();
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const devices = useQuery({ queryKey: ['devices'], queryFn: api.devices });
   const members = useQuery({ queryKey: ['members'], queryFn: api.members });
@@ -135,6 +137,9 @@ export function AccountScreen({ onSignedOut }: { onSignedOut: () => void }) {
 
         {/* App */}
         <SectionTitle>{t('settings.app')}</SectionTitle>
+        <Card style={{ gap: 0, paddingVertical: 4 }}>
+          <Row glyph="qr" title={t('labels.title')} sub={t('labels.entryHint')} chevron first onPress={() => nav.go({ name: 'labels' })} />
+        </Card>
         <Card>
           <Text style={s.muted}>{t('settings.language')}</Text>
           <Segmented value={lang} onChange={(l) => { setLang(l); void saveLanguage(l); }}
