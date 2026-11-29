@@ -163,6 +163,10 @@ class StoreChain(Synced, Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(80), unique=True)
     colour: Mapped[str] = mapped_column(String(20), default="mint")
+    # Set on the chains Fooddex ships (fooddex/stores_ch.json): "migros", "coop", ... None for the household's own.
+    builtin_key: Mapped[str | None] = mapped_column(String(40), unique=True)
+    # supermarket | discounter | convenience | department | drugstore | diy | online | specialty
+    kind: Mapped[str] = mapped_column(String(20), default="supermarket", server_default="supermarket")
 
     stores: Mapped[list["Store"]] = relationship(back_populates="chain", order_by="Store.name")
 
@@ -358,6 +362,14 @@ class OpenPriceFetch(Base):
     __tablename__ = "open_price_fetches"
     barcode: Mapped[str] = mapped_column(String(32), primary_key=True)
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class BuiltinChainSeen(Base):
+    """A built-in chain that was added once. Deleting it then sticks: updates never bring it back."""
+
+    __tablename__ = "builtin_chains_seen"
+    key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
 class Category(Synced, Base):

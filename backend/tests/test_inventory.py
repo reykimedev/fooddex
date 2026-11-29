@@ -135,3 +135,28 @@ def test_stock_shows_the_item_look_when_the_product_has_none(client, fridge):
     row = next(i for i in client.get(f"/api/stock?product_id={p['id']}").get_json())
     assert row["icon"] == milk["icon"]
     assert row["colour"] == milk["colour"]
+
+
+def test_printing_labels_gives_codes_only_to_places_without_one(client, fridge):
+    box = client.post("/api/places", json={"name": "Drawer", "parent_id": fridge["id"], "kind": "box"}).get_json()
+    client.patch(f"/api/places/{fridge['id']}", json={"label_code": "own-sticker"})
+    out = client.post("/api/places/labels", json={"place_ids": [fridge["id"], box["id"]]}).get_json()
+    assert out[0]["label_code"] == "own-sticker"
+    assert len(out[1]["label_code"]) == 8
+    again = client.post("/api/places/labels", json={"place_ids": [box["id"]]}).get_json()
+    assert again[0]["label_code"] == out[1]["label_code"]
+
+
+def test_a_printed_label_link_opens_its_box(client, fridge):
+    code = client.post("/api/places/labels", json={"place_ids": [fridge["id"]]}).get_json()[0]["label_code"]
+    link = f"https://fooddex.example.ch/l/{code}"
+    assert client.get(f"/api/places/by-label/{link}").get_json()["id"] == fridge["id"]
+    # Linking a scanned label link stores just its code.
+    other = client.post("/api/places", json={"name": "Cellar"}).get_json()
+    client.patch(f"/api/places/{fridge['id']}", json={"label_code": None})
+    assert client.patch(f"/api/places/{other['id']}", json={"label_code": link}).get_json()["label_code"] == code
+
+
+def test_labels_need_places(client):
+    assert client.post("/api/places/labels", json={"place_ids": []}).status_code == 422
+    assert client.post("/api/places/labels", json={"place_ids": [999]}).status_code == 404

@@ -1,0 +1,1455 @@
+{
+ "_comment": "Built-in chains every household starts with. Keys never change once shipped. 'check' marks entries still to be verified; aisle orders are a rough starting point.",
+ "chains": [
+  {
+   "key": "migros",
+   "name": "Migros",
+   "kind": "supermarket",
+   "colour": "butter",
+   "aisles": [
+    [
+     "Fruit and veg",
+     [
+      "Fruit and veg"
+     ]
+    ],
+    [
+     "Bakery",
+     [
+      "Bakery"
+     ]
+    ],
+    [
+     "Meat and fish",
+     [
+      "Meat and fish"
+     ]
+    ],
+    [
+     "Dairy and eggs",
+     [
+      "Dairy"
+     ]
+    ],
+    [
+     "Ready meals",
+     [
+      "Ready meals"
+     ]
+    ],
+    [
+     "Pasta, rice and tins",
+     [
+      "Pasta and rice",
+      "Tins and jars"
+     ]
+    ],
+    [
+     "Spices, sauces and baking",
+     [
+      "Spices and sauces",
+      "Baking"
+     ]
+    ],
+    [
+     "Breakfast",
+     [
+      "Breakfast"
+     ]
+    ],
+    [
+     "Snacks and sweets",
+     [
+      "Snacks"
+     ]
+    ],
+    [
+     "Drinks",
+     [
+      "Drinks"
+     ]
+    ],
+    [
+     "Frozen",
+     [
+      "Frozen"
+     ]
+    ],
+    [
+     "Household and bathroom",
+     [
+      "Household",
+      "Bathroom and pharmacy",
+      "Pets and baby"
+     ]
+    ]
+   ]
+  },
+  {
+   "key": "coop",
+   "name": "Coop",
+   "kind": "supermarket",
+   "colour": "rose",
+   "aisles": [
+    [
+     "Fruit and veg",
+     [
+      "Fruit and veg"
+     ]
+    ],
+    [
+     "Bakery",
+     [
+      "Bakery"
+     ]
+    ],
+    [
+     "Meat and fish",
+     [
+      "Meat and fish"
+     ]
+    ],
+    [
+     "Dairy and eggs",
+     [
+      "Dairy"
+     ]
+    ],
+    [
+     "Ready meals",
+     [
+      "Ready meals"
+     ]
+    ],
+    [
+     "Pasta, rice and tins",
+     [
+      "Pasta and rice",
+      "Tins and jars"
+     ]
+    ],
+    [
+     "Spices, sauces and baking",
+     [
+      "Spices and sauces",
+      "Baking"
+     ]
+    ],
+    [
+     "Breakfast",
+     [
+      "Breakfast"
+     ]
+    ],
+    [
+     "Snacks and sweets",
+     [
+      "Snacks"
+     ]
+    ],
+    [
+     "Drinks",
+     [
+      "Drinks"
+     ]
+    ],
+    [
+     "Frozen",
+     [
+      "Frozen"
+     ]
+    ],
+    [
+     "Household and bathroom",
+     [
+      "Household",
+      "Bathroom and pharmacy",
+      "Pets and baby"
+     ]
+    ]
+   ]
+  },
+  {
+   "key": "denner",
+   "name": "Denner",
+   "kind": "discounter",
+   "colour": "grey",
+   "aisles": [
+    [
+     "Fruit and veg",
+     [
+      "Fruit and veg"
+     ]
+    ],
+    [
+     "Bakery",
+     [
+      "Bakery"
+     ]
+    ],
+    [
+     "Meat and fish",
+     [
+      "Meat and fish"
+     ]
+    ],
+    [
+     "Dairy and eggs",
+     [
+      "Dairy"
+     ]
+    ],
+    [
+     "Ready meals",
+     [
+      "Ready meals"
+     ]
+    ],
+    [
+     "Pasta, rice and tins",
+     [
+      "Pasta and rice",
+      "Tins and jars"
+     ]
+    ],
+    [
+     "Spices, sauces and baking",
+     [
+      "Spices and sauces",
+      "Baking"
+     ]
+    ],
+    [
+     "Breakfast",
+     [
+      "Breakfast"
+     ]
+    ],
+    [
+     "Snacks and sweets",
+     [
+      "Snacks"
+     ]
+    ],
+    [
+     "Drinks",
+     [
+      "Drinks"
+     ]
+    ],
+    [
+     "Frozen",
+     [
+      "Frozen"
+     ]
+    ],
+    [
+     "Household and bathroom",
+     [
+      "Household",
+      "Bathroom and pharmacy",
+      "Pets and baby"
+     ]
+    ]
+   ]
+  },
+  {
+   "key": "aldi",
+   "name": "Aldi Suisse",
+   "kind": "discounter",
+   "colour": "sky",
+   "aisles": [
+    [
+     "Fruit and veg",
+     [
+      "Fruit and veg"
+     ]
+    ],
+    [
+     "Bakery",
+     [
+      "Bakery"
+     ]
+    ],
+    [
+     "Meat and fish",
+     [
+      "Meat and fish"
+     ]
+    ],
+    [
+     "Dairy and eggs",
+     [
+      "Dairy"
+     ]
+    ],
+    [
+     "Ready meals",
+     [
+      "Ready meals"
+     ]
+    ],
+    [
+     "Pasta, rice and tins",
+     [
+      "Pasta and rice",
+      "Tins and jars"
+     ]
+    ],
+    [
+     "Spices, sauces and baking",
+     [
+      "Spices and sauces",
+      "Baking"
+     ]
+    ],
+    [
+     "Breakfast",
+     [
+      "Breakfast"
+     ]
+    ],
+    [
+     "Snacks and sweets",
+     [
+      "Snacks"
+     ]
+    ],
+    [
+     "Drinks",
+     [
+      "Drinks"
+     ]
+    ],
+    [
+     "Frozen",
+     [
+      "Frozen"
+     ]
+    ],
+    [
+     "Household and bathroom",
+     [
+      "Household",
+      "Bathroom and pharmacy",
+      "Pets and baby"
+     ]
+    ]
+   ]
+  },
+  {
+   "key": "lidl",
+   "name": "Lidl",
+   "kind": "discounter",
+   "colour": "aqua",
+   "aisles": [
+    [
+     "Fruit and veg",
+     [
+      "Fruit and veg"
+     ]
+    ],
+    [
+     "Bakery",
+     [
+      "Bakery"
+     ]
+    ],
+    [
+     "Meat and fish",
+     [
+      "Meat and fish"
+     ]
+    ],
+    [
+     "Dairy and eggs",
+     [
+      "Dairy"
+     ]
+    ],
+    [
+     "Ready meals",
+     [
+      "Ready meals"
+     ]
+    ],
+    [
+     "Pasta, rice and tins",
+     [
+      "Pasta and rice",
+      "Tins and jars"
+     ]
+    ],
+    [
+     "Spices, sauces and baking",
+     [
+      "Spices and sauces",
+      "Baking"
+     ]
+    ],
+    [
+     "Breakfast",
+     [
+      "Breakfast"
+     ]
+    ],
+    [
+     "Snacks and sweets",
+     [
+      "Snacks"
+     ]
+    ],
+    [
+     "Drinks",
+     [
+      "Drinks"
+     ]
+    ],
+    [
+     "Frozen",
+     [
+      "Frozen"
+     ]
+    ],
+    [
+     "Household and bathroom",
+     [
+      "Household",
+      "Bathroom and pharmacy",
+      "Pets and baby"
+     ]
+    ]
+   ]
+  },
+  {
+   "key": "spar",
+   "name": "Spar",
+   "kind": "supermarket",
+   "colour": "green",
+   "aisles": [
+    [
+     "Fruit and veg",
+     [
+      "Fruit and veg"
+     ]
+    ],
+    [
+     "Bakery",
+     [
+      "Bakery"
+     ]
+    ],
+    [
+     "Meat and fish",
+     [
+      "Meat and fish"
+     ]
+    ],
+    [
+     "Dairy and eggs",
+     [
+      "Dairy"
+     ]
+    ],
+    [
+     "Ready meals",
+     [
+      "Ready meals"
+     ]
+    ],
+    [
+     "Pasta, rice and tins",
+     [
+      "Pasta and rice",
+      "Tins and jars"
+     ]
+    ],
+    [
+     "Spices, sauces and baking",
+     [
+      "Spices and sauces",
+      "Baking"
+     ]
+    ],
+    [
+     "Breakfast",
+     [
+      "Breakfast"
+     ]
+    ],
+    [
+     "Snacks and sweets",
+     [
+      "Snacks"
+     ]
+    ],
+    [
+     "Drinks",
+     [
+      "Drinks"
+     ]
+    ],
+    [
+     "Frozen",
+     [
+      "Frozen"
+     ]
+    ],
+    [
+     "Household and bathroom",
+     [
+      "Household",
+      "Bathroom and pharmacy",
+      "Pets and baby"
+     ]
+    ]
+   ]
+  },
+  {
+   "key": "volg",
+   "name": "Volg",
+   "kind": "supermarket",
+   "colour": "mint",
+   "aisles": [
+    [
+     "Fruit and veg",
+     [
+      "Fruit and veg"
+     ]
+    ],
+    [
+     "Bakery",
+     [
+      "Bakery"
+     ]
+    ],
+    [
+     "Meat and fish",
+     [
+      "Meat and fish"
+     ]
+    ],
+    [
+     "Dairy and eggs",
+     [
+      "Dairy"
+     ]
+    ],
+    [
+     "Ready meals",
+     [
+      "Ready meals"
+     ]
+    ],
+    [
+     "Pasta, rice and tins",
+     [
+      "Pasta and rice",
+      "Tins and jars"
+     ]
+    ],
+    [
+     "Spices, sauces and baking",
+     [
+      "Spices and sauces",
+      "Baking"
+     ]
+    ],
+    [
+     "Breakfast",
+     [
+      "Breakfast"
+     ]
+    ],
+    [
+     "Snacks and sweets",
+     [
+      "Snacks"
+     ]
+    ],
+    [
+     "Drinks",
+     [
+      "Drinks"
+     ]
+    ],
+    [
+     "Frozen",
+     [
+      "Frozen"
+     ]
+    ],
+    [
+     "Household and bathroom",
+     [
+      "Household",
+      "Bathroom and pharmacy",
+      "Pets and baby"
+     ]
+    ]
+   ]
+  },
+  {
+   "key": "migrolino",
+   "name": "Migrolino",
+   "kind": "convenience",
+   "colour": "butter",
+   "aisles": [
+    [
+     "Bakery",
+     [
+      "Bakery"
+     ]
+    ],
+    [
+     "Drinks",
+     [
+      "Drinks"
+     ]
+    ],
+    [
+     "Snacks and sweets",
+     [
+      "Snacks"
+     ]
+    ],
+    [
+     "Dairy and eggs",
+     [
+      "Dairy"
+     ]
+    ],
+    [
+     "Ready meals",
+     [
+      "Ready meals"
+     ]
+    ],
+    [
+     "Household and bathroom",
+     [
+      "Household",
+      "Bathroom and pharmacy"
+     ]
+    ]
+   ]
+  },
+  {
+   "key": "coop-pronto",
+   "name": "Coop Pronto",
+   "kind": "convenience",
+   "colour": "rose",
+   "aisles": [
+    [
+     "Bakery",
+     [
+      "Bakery"
+     ]
+    ],
+    [
+     "Drinks",
+     [
+      "Drinks"
+     ]
+    ],
+    [
+     "Snacks and sweets",
+     [
+      "Snacks"
+     ]
+    ],
+    [
+     "Dairy and eggs",
+     [
+      "Dairy"
+     ]
+    ],
+    [
+     "Ready meals",
+     [
+      "Ready meals"
+     ]
+    ],
+    [
+     "Household and bathroom",
+     [
+      "Household",
+      "Bathroom and pharmacy"
+     ]
+    ]
+   ]
+  },
+  {
+   "key": "avec",
+   "name": "Avec",
+   "kind": "convenience",
+   "colour": "lilac",
+   "aisles": [
+    [
+     "Bakery",
+     [
+      "Bakery"
+     ]
+    ],
+    [
+     "Drinks",
+     [
+      "Drinks"
+     ]
+    ],
+    [
+     "Snacks and sweets",
+     [
+      "Snacks"
+     ]
+    ],
+    [
+     "Dairy and eggs",
+     [
+      "Dairy"
+     ]
+    ],
+    [
+     "Ready meals",
+     [
+      "Ready meals"
+     ]
+    ],
+    [
+     "Household and bathroom",
+     [
+      "Household",
+      "Bathroom and pharmacy"
+     ]
+    ]
+   ]
+  },
+  {
+   "key": "pick-pay",
+   "name": "Pick Pay",
+   "kind": "discounter",
+   "colour": "grey",
+   "aisles": [
+    [
+     "Fruit and veg",
+     [
+      "Fruit and veg"
+     ]
+    ],
+    [
+     "Bakery",
+     [
+      "Bakery"
+     ]
+    ],
+    [
+     "Meat and fish",
+     [
+      "Meat and fish"
+     ]
+    ],
+    [
+     "Dairy and eggs",
+     [
+      "Dairy"
+     ]
+    ],
+    [
+     "Ready meals",
+     [
+      "Ready meals"
+     ]
+    ],
+    [
+     "Pasta, rice and tins",
+     [
+      "Pasta and rice",
+      "Tins and jars"
+     ]
+    ],
+    [
+     "Spices, sauces and baking",
+     [
+      "Spices and sauces",
+      "Baking"
+     ]
+    ],
+    [
+     "Breakfast",
+     [
+      "Breakfast"
+     ]
+    ],
+    [
+     "Snacks and sweets",
+     [
+      "Snacks"
+     ]
+    ],
+    [
+     "Drinks",
+     [
+      "Drinks"
+     ]
+    ],
+    [
+     "Frozen",
+     [
+      "Frozen"
+     ]
+    ],
+    [
+     "Household and bathroom",
+     [
+      "Household",
+      "Bathroom and pharmacy",
+      "Pets and baby"
+     ]
+    ]
+   ],
+   "check": "Possibly no longer trading: the stores were taken over by Denner. Check, else drop."
+  },
+  {
+   "key": "ottos",
+   "name": "Otto's",
+   "kind": "discounter",
+   "colour": "sky",
+   "aisles": [
+    [
+     "Fruit and veg",
+     [
+      "Fruit and veg"
+     ]
+    ],
+    [
+     "Bakery",
+     [
+      "Bakery"
+     ]
+    ],
+    [
+     "Meat and fish",
+     [
+      "Meat and fish"
+     ]
+    ],
+    [
+     "Dairy and eggs",
+     [
+      "Dairy"
+     ]
+    ],
+    [
+     "Ready meals",
+     [
+      "Ready meals"
+     ]
+    ],
+    [
+     "Pasta, rice and tins",
+     [
+      "Pasta and rice",
+      "Tins and jars"
+     ]
+    ],
+    [
+     "Spices, sauces and baking",
+     [
+      "Spices and sauces",
+      "Baking"
+     ]
+    ],
+    [
+     "Breakfast",
+     [
+      "Breakfast"
+     ]
+    ],
+    [
+     "Snacks and sweets",
+     [
+      "Snacks"
+     ]
+    ],
+    [
+     "Drinks",
+     [
+      "Drinks"
+     ]
+    ],
+    [
+     "Frozen",
+     [
+      "Frozen"
+     ]
+    ],
+    [
+     "Household and bathroom",
+     [
+      "Household",
+      "Bathroom and pharmacy",
+      "Pets and baby"
+     ]
+    ]
+   ]
+  },
+  {
+   "key": "manor-food",
+   "name": "Manor Food",
+   "kind": "department",
+   "colour": "lilac",
+   "aisles": [
+    [
+     "Fruit and veg",
+     [
+      "Fruit and veg"
+     ]
+    ],
+    [
+     "Bakery",
+     [
+      "Bakery"
+     ]
+    ],
+    [
+     "Meat and fish",
+     [
+      "Meat and fish"
+     ]
+    ],
+    [
+     "Dairy and eggs",
+     [
+      "Dairy"
+     ]
+    ],
+    [
+     "Ready meals",
+     [
+      "Ready meals"
+     ]
+    ],
+    [
+     "Pasta, rice and tins",
+     [
+      "Pasta and rice",
+      "Tins and jars"
+     ]
+    ],
+    [
+     "Spices, sauces and baking",
+     [
+      "Spices and sauces",
+      "Baking"
+     ]
+    ],
+    [
+     "Breakfast",
+     [
+      "Breakfast"
+     ]
+    ],
+    [
+     "Snacks and sweets",
+     [
+      "Snacks"
+     ]
+    ],
+    [
+     "Drinks",
+     [
+      "Drinks"
+     ]
+    ],
+    [
+     "Frozen",
+     [
+      "Frozen"
+     ]
+    ],
+    [
+     "Household and bathroom",
+     [
+      "Household",
+      "Bathroom and pharmacy",
+      "Pets and baby"
+     ]
+    ]
+   ]
+  },
+  {
+   "key": "globus",
+   "name": "Globus",
+   "kind": "department",
+   "colour": "grey",
+   "aisles": [
+    [
+     "Fruit and veg",
+     [
+      "Fruit and veg"
+     ]
+    ],
+    [
+     "Bakery",
+     [
+      "Bakery"
+     ]
+    ],
+    [
+     "Meat and fish",
+     [
+      "Meat and fish"
+     ]
+    ],
+    [
+     "Dairy and eggs",
+     [
+      "Dairy"
+     ]
+    ],
+    [
+     "Ready meals",
+     [
+      "Ready meals"
+     ]
+    ],
+    [
+     "Pasta, rice and tins",
+     [
+      "Pasta and rice",
+      "Tins and jars"
+     ]
+    ],
+    [
+     "Spices, sauces and baking",
+     [
+      "Spices and sauces",
+      "Baking"
+     ]
+    ],
+    [
+     "Breakfast",
+     [
+      "Breakfast"
+     ]
+    ],
+    [
+     "Snacks and sweets",
+     [
+      "Snacks"
+     ]
+    ],
+    [
+     "Drinks",
+     [
+      "Drinks"
+     ]
+    ],
+    [
+     "Frozen",
+     [
+      "Frozen"
+     ]
+    ],
+    [
+     "Household and bathroom",
+     [
+      "Household",
+      "Bathroom and pharmacy",
+      "Pets and baby"
+     ]
+    ]
+   ]
+  },
+  {
+   "key": "dm",
+   "name": "dm",
+   "kind": "drugstore",
+   "colour": "sky",
+   "aisles": [
+    [
+     "Bathroom and pharmacy",
+     [
+      "Bathroom and pharmacy"
+     ]
+    ],
+    [
+     "Household",
+     [
+      "Household"
+     ]
+    ],
+    [
+     "Pets and baby",
+     [
+      "Pets and baby"
+     ]
+    ],
+    [
+     "Food and snacks",
+     [
+      "Snacks",
+      "Breakfast",
+      "Drinks"
+     ]
+    ]
+   ]
+  },
+  {
+   "key": "rossmann",
+   "name": "Rossmann",
+   "kind": "drugstore",
+   "colour": "rose",
+   "aisles": [
+    [
+     "Bathroom and pharmacy",
+     [
+      "Bathroom and pharmacy"
+     ]
+    ],
+    [
+     "Household",
+     [
+      "Household"
+     ]
+    ],
+    [
+     "Pets and baby",
+     [
+      "Pets and baby"
+     ]
+    ],
+    [
+     "Food and snacks",
+     [
+      "Snacks",
+      "Breakfast",
+      "Drinks"
+     ]
+    ]
+   ],
+   "check": "Check: not sure Rossmann has shops in Switzerland."
+  },
+  {
+   "key": "mueller",
+   "name": "Müller",
+   "kind": "drugstore",
+   "colour": "aqua",
+   "aisles": [
+    [
+     "Bathroom and pharmacy",
+     [
+      "Bathroom and pharmacy"
+     ]
+    ],
+    [
+     "Household",
+     [
+      "Household"
+     ]
+    ],
+    [
+     "Pets and baby",
+     [
+      "Pets and baby"
+     ]
+    ],
+    [
+     "Food and snacks",
+     [
+      "Snacks",
+      "Breakfast",
+      "Drinks"
+     ]
+    ]
+   ]
+  },
+  {
+   "key": "coop-vitality",
+   "name": "Coop Vitality",
+   "kind": "drugstore",
+   "colour": "rose",
+   "aisles": [
+    [
+     "Bathroom and pharmacy",
+     [
+      "Bathroom and pharmacy"
+     ]
+    ],
+    [
+     "Household",
+     [
+      "Household"
+     ]
+    ],
+    [
+     "Pets and baby",
+     [
+      "Pets and baby"
+     ]
+    ],
+    [
+     "Food and snacks",
+     [
+      "Snacks",
+      "Breakfast",
+      "Drinks"
+     ]
+    ]
+   ]
+  },
+  {
+   "key": "do-it-garden",
+   "name": "Do it + Garden",
+   "kind": "diy",
+   "colour": "butter",
+   "aisles": [
+    [
+     "Fixings",
+     [
+      "Screws and fixings"
+     ]
+    ],
+    [
+     "Tools",
+     [
+      "Tools"
+     ]
+    ],
+    [
+     "Paint",
+     [
+      "Paint"
+     ]
+    ],
+    [
+     "Electrical",
+     [
+      "Electrical"
+     ]
+    ],
+    [
+     "Garden",
+     [
+      "Garden"
+     ]
+    ],
+    [
+     "Household",
+     [
+      "Household"
+     ]
+    ]
+   ],
+   "check": "Migros sold its DIY business in 2024/25; the name may change. Check."
+  },
+  {
+   "key": "hornbach",
+   "name": "Hornbach",
+   "kind": "diy",
+   "colour": "aqua",
+   "aisles": [
+    [
+     "Fixings",
+     [
+      "Screws and fixings"
+     ]
+    ],
+    [
+     "Tools",
+     [
+      "Tools"
+     ]
+    ],
+    [
+     "Paint",
+     [
+      "Paint"
+     ]
+    ],
+    [
+     "Electrical",
+     [
+      "Electrical"
+     ]
+    ],
+    [
+     "Garden",
+     [
+      "Garden"
+     ]
+    ],
+    [
+     "Household",
+     [
+      "Household"
+     ]
+    ]
+   ]
+  },
+  {
+   "key": "jumbo",
+   "name": "Jumbo",
+   "kind": "diy",
+   "colour": "green",
+   "aisles": [
+    [
+     "Fixings",
+     [
+      "Screws and fixings"
+     ]
+    ],
+    [
+     "Tools",
+     [
+      "Tools"
+     ]
+    ],
+    [
+     "Paint",
+     [
+      "Paint"
+     ]
+    ],
+    [
+     "Electrical",
+     [
+      "Electrical"
+     ]
+    ],
+    [
+     "Garden",
+     [
+      "Garden"
+     ]
+    ],
+    [
+     "Household",
+     [
+      "Household"
+     ]
+    ]
+   ],
+   "check": "Coop merged Bau+Hobby into Jumbo; check whether both names still exist."
+  },
+  {
+   "key": "coop-bau-hobby",
+   "name": "Coop Bau+Hobby",
+   "kind": "diy",
+   "colour": "rose",
+   "aisles": [
+    [
+     "Fixings",
+     [
+      "Screws and fixings"
+     ]
+    ],
+    [
+     "Tools",
+     [
+      "Tools"
+     ]
+    ],
+    [
+     "Paint",
+     [
+      "Paint"
+     ]
+    ],
+    [
+     "Electrical",
+     [
+      "Electrical"
+     ]
+    ],
+    [
+     "Garden",
+     [
+      "Garden"
+     ]
+    ],
+    [
+     "Household",
+     [
+      "Household"
+     ]
+    ]
+   ],
+   "check": "Merged into Jumbo; check whether any shops still use this name."
+  },
+  {
+   "key": "migros-online",
+   "name": "Migros Online",
+   "kind": "online",
+   "colour": "butter",
+   "aisles": []
+  },
+  {
+   "key": "coop-online",
+   "name": "Coop@home",
+   "kind": "online",
+   "colour": "rose",
+   "aisles": [],
+   "check": "May now be called coop.ch; check the name."
+  },
+  {
+   "key": "denner-online",
+   "name": "Denner online",
+   "kind": "online",
+   "colour": "grey",
+   "aisles": [],
+   "check": "Mainly wine and drinks; check what it sells."
+  },
+  {
+   "key": "asian-shop",
+   "name": "Asian shop",
+   "kind": "specialty",
+   "colour": "green",
+   "aisles": [
+    [
+     "Fruit and veg",
+     [
+      "Fruit and veg"
+     ]
+    ],
+    [
+     "Rice and noodles",
+     [
+      "Pasta and rice"
+     ]
+    ],
+    [
+     "Spices and sauces",
+     [
+      "Spices and sauces"
+     ]
+    ],
+    [
+     "Tins and jars",
+     [
+      "Tins and jars"
+     ]
+    ],
+    [
+     "Snacks and sweets",
+     [
+      "Snacks"
+     ]
+    ],
+    [
+     "Drinks",
+     [
+      "Drinks"
+     ]
+    ],
+    [
+     "Frozen",
+     [
+      "Frozen"
+     ]
+    ]
+   ],
+   "check": "A generic example for your own specialty shop. Rename it, e.g. after the shop's name."
+  }
+ ]
+}

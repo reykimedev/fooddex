@@ -24,6 +24,10 @@ def create_app(settings: Settings | None = None, create_tables: bool = False) ->
         Base.metadata.create_all(database.engine)
         with database.session() as s:
             sync_catalog(s)
+            if cfg.builtin_stores:
+                from fooddex.builtin_stores import sync_builtin_chains
+
+                sync_builtin_chains(s)
     _json_logs()
 
     from fooddex import auth

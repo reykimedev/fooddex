@@ -497,6 +497,8 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
               name: c.name,
               colour: c.colour as Chain['colour'],
               stores: stores.filter((s) => s.chain_uid === c.uid).sort(byName).map((s) => storeOut(t, s)),
+              builtin_key: c.builtin_key ?? null,
+              kind: (c.kind ?? 'supermarket') as Chain['kind'],
             }));
           return { chains, stores: stores.filter((s) => !s.chain_uid).sort(byName).map((s) => storeOut(t, s)) };
         },

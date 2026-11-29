@@ -14,7 +14,7 @@ from fooddex import open_prices, schemas
 from fooddex.api import api, body, db, settings
 from fooddex.api.inventory import _raise
 from fooddex.errors import not_found
-from fooddex.models import OpenPrice, OpenPriceFetch, Price, Product, Store, StoreChain
+from fooddex.models import ItemType, OpenPrice, OpenPriceFetch, Price, Product, Store, StoreChain
 
 # Own prices older than this still show in the history but no longer count for the usual price.
 USUAL_DAYS = 180
@@ -197,3 +197,29 @@ def delete_price(price_id: int):
         p = s.get(Price, price_id) or _raise(not_found("Price"))
         s.delete(p)
     return "", 204
+
+
+@api.get("/types/<int:tid>/prices")
+def type_prices(tid: int):
+    """The price range across a type's products (Milk: CHF 1.20 to 2.40), from what is already known.
+
+    Asks Open Prices for nothing new, so a type with many products stays fast.
+    """
+    with db().session() as s:
+        t = s.get(ItemType, tid) or _raise(not_found("Type"))
+        rows = []
+        for product in s.scalars(select(Product).where(Product.type_id == tid).order_by(Product.name)):
+            est = estimates(s, product)["estimate"]
+            if est:
+                rows.append({"product_id": product.id, "name": product.name, **est})
+        rows.sort(key=lambda r: r["amount_cents"])
+        return jsonify(
+            {
+                "type_id": t.id,
+                "min_cents": rows[0]["amount_cents"] if rows else None,
+                "max_cents": rows[-1]["amount_cents"] if rows else None,
+                "currency": "CHF",
+                "preferred_product_id": t.preferred_product_id,
+                "products": rows,
+            }
+        )
