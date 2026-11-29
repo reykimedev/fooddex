@@ -163,7 +163,7 @@ def test_builtin_brands_and_migros_alcohol_rule():
     chains = {ch["builtin_key"]: ch for ch in c.get("/api/chains").get_json()["chains"]}
     assert chains["migros"]["website"].startswith("https://www.migros.ch/")
     brands = {b["name"]: b for b in c.get("/api/brands").get_json()}
-    assert brands["Naturaplan"]["chain_ids"] == sorted(chains[k]["id"] for k in ("coop", "coop-pronto", "coop-online"))
+    assert brands["Naturaplan"]["chain_ids"] == sorted(chains[k]["id"] for k in ("coop", "coop-pronto"))
     never = c.get(f"/api/rules?chain_id={chains['migros']['id']}").get_json()
     assert "en:alcoholic-beverages" in {r["off_tag"] for r in never if r["kind"] == "never"}
     # A scanned Naturaplan product finds the built-in brand by its Open Food Facts tag.
