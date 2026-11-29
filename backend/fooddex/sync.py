@@ -17,9 +17,10 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import delete, event, func, insert, select, update
 from sqlalchemy.orm import Session
 
-from fooddex import live
+from fooddex import categories, live
 from fooddex.models import (
     Aisle,
+    Category,
     ItemPlacement,
     ItemType,
     ListEntry,
@@ -48,6 +49,7 @@ TABLES: dict[str, type[Synced]] = {
     "aisles": Aisle,
     "placements": ItemPlacement,
     "entries": ListEntry,
+    "categories": Category,
 }
 NAMES = {model: name for name, model in TABLES.items()}
 _BY_TABLE = {model.__tablename__: model for model in TABLES.values()}  # type: ignore[attr-defined]
@@ -78,6 +80,7 @@ def _next_rev(session: Session) -> int:
 
 @event.listens_for(Session, "before_flush")
 def _stamp(session: Session, _ctx, _instances) -> None:
+    categories.ensure(session)  # first: the categories it adds are stamped too
     written = [o for o in session.new if isinstance(o, Synced)]
     written += [o for o in session.dirty if isinstance(o, Synced) and session.is_modified(o)]
     gone = [o for o in session.deleted if isinstance(o, Synced)]
