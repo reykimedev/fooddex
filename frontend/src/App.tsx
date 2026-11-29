@@ -11,6 +11,7 @@ import { ListPage } from './pages/ListPage';
 import { PlacePage } from './pages/PlacePage';
 import { HomiePage } from './pages/HomiePage';
 import { ScanPage } from './pages/ScanPage';
+import { ChainPage, StorePage, StoresPage } from './pages/StoresPage';
 
 /** Everything behind sign-in, except the invite link and first-run setup. */
 export function App() {
@@ -35,6 +36,9 @@ export function App() {
         <Route path="/places/:placeId" element={<PlacePage />} />
         <Route path="/scan" element={<ScanPage />} />
         <Route path="/homie" element={<HomiePage />} />
+        <Route path="/stores" element={<StoresPage />} />
+        <Route path="/stores/chain/:chainId" element={<ChainPage />} />
+        <Route path="/stores/:storeId" element={<StorePage />} />
       </Routes>
       <Dock />
     </div>

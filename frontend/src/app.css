@@ -103,3 +103,18 @@ button { font: inherit; }
 .fdx-dock-item.active span { display: inline; }
 .fdx-dock-scan { width: 52px; height: 52px; border-radius: var(--fdx-radius-card); background: var(--fdx-text); color: var(--fdx-ink);
   display: flex; align-items: center; justify-content: center; }
+
+/* Store manager */
+.fdx-aisle { padding: 10px; border-radius: var(--fdx-radius-card); background: var(--fdx-surface); border: 1px solid var(--fdx-line);
+  display: flex; flex-direction: column; gap: 8px; }
+.fdx-aisle-row { display: flex; align-items: center; gap: 6px; }
+.fdx-aisle-pos { width: 26px; height: 26px; flex-shrink: 0; border-radius: var(--fdx-radius-chip); background: var(--fdx-ground);
+  color: var(--fdx-mint); font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.fdx-mini { width: 32px; height: 32px; border-radius: var(--fdx-radius-chip); border: 1px solid var(--fdx-line-strong);
+  background: transparent; color: var(--fdx-text); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.fdx-mini:disabled { opacity: 0.3; cursor: default; }
+.fdx-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.fdx-chip { display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px; border-radius: var(--fdx-radius-chip);
+  border: 1.5px solid; background: var(--fdx-ground); color: var(--fdx-text); font-size: 12px; font-weight: 600; cursor: pointer; }
+.fdx-chip-add { height: 28px; border-radius: var(--fdx-radius-chip); border: 1px dashed var(--fdx-line-strong); background: transparent;
+  color: var(--fdx-muted); font: inherit; font-size: 12px; padding: 0 6px; }

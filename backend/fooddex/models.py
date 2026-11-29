@@ -1,6 +1,6 @@
 from datetime import UTC, date, datetime
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from fooddex.db import Base
@@ -64,28 +64,72 @@ class StockItem(Base):
 
 
 class ShoppingList(Base):
-    """Groceries, Hardware, IKEA: each list has its own stores."""
+    """Groceries, Hardware, IKEA: each list has the stores it is shopped at."""
 
     __tablename__ = "shopping_lists"
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(60))
     position: Mapped[int] = mapped_column(Integer, default=0)
+    # Pick the nearest of the list's stores from the phone's or browser's location.
+    auto_store: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
 
-    stores: Mapped[list["Store"]] = relationship(cascade="all, delete-orphan", order_by="Store.id")
+    stores: Mapped[list["Store"]] = relationship(secondary="list_stores", order_by="Store.name")
     entries: Mapped[list["ListEntry"]] = relationship(cascade="all, delete-orphan", order_by="ListEntry.id")
 
 
+class StoreChain(Base):
+    """Migros, Coop, IKEA: the aisles every branch starts from."""
+
+    __tablename__ = "store_chains"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), unique=True)
+    colour: Mapped[str] = mapped_column(String(20), default="mint")
+
+    stores: Mapped[list["Store"]] = relationship(back_populates="chain", order_by="Store.name")
+
+
 class Store(Base):
-    """A store branch with its own category order (walking order)."""
+    """One branch (or a store without a chain). Uses its chain's aisles unless it has its own."""
 
     __tablename__ = "stores"
     id: Mapped[int] = mapped_column(primary_key=True)
-    list_id: Mapped[int] = mapped_column(ForeignKey("shopping_lists.id", ondelete="CASCADE"), index=True)
+    chain_id: Mapped[int | None] = mapped_column(ForeignKey("store_chains.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(80))
-    branch: Mapped[str | None] = mapped_column(String(80))
-    category_order: Mapped[list[str]] = mapped_column(JSON, default=list)
+    own_aisles: Mapped[bool] = mapped_column(Boolean, default=False)
     latitude: Mapped[float | None] = mapped_column(Float)
     longitude: Mapped[float | None] = mapped_column(Float)
+
+    chain: Mapped[StoreChain | None] = relationship(back_populates="stores")
+
+
+class ListStore(Base):
+    __tablename__ = "list_stores"
+    list_id: Mapped[int] = mapped_column(ForeignKey("shopping_lists.id", ondelete="CASCADE"), primary_key=True)
+    store_id: Mapped[int] = mapped_column(ForeignKey("stores.id", ondelete="CASCADE"), primary_key=True)
+
+
+class Aisle(Base):
+    """An aisle in walking order, owned by a chain or by one branch, with the categories found there."""
+
+    __tablename__ = "aisles"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chain_id: Mapped[int | None] = mapped_column(ForeignKey("store_chains.id", ondelete="CASCADE"), index=True)
+    store_id: Mapped[int | None] = mapped_column(ForeignKey("stores.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(60))
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    categories: Mapped[list[str]] = mapped_column(JSON, default=list)
+
+
+class ItemPlacement(Base):
+    """One item that sits somewhere else than its category, in a chain or in one branch."""
+
+    __tablename__ = "item_placements"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chain_id: Mapped[int | None] = mapped_column(ForeignKey("store_chains.id", ondelete="CASCADE"), index=True)
+    store_id: Mapped[int | None] = mapped_column(ForeignKey("stores.id", ondelete="CASCADE"), index=True)
+    # Lower-case item name, so a typed list entry and a scanned product match the same way.
+    item: Mapped[str] = mapped_column(String(160))
+    aisle_name: Mapped[str] = mapped_column(String(60))
 
 
 class ListEntry(Base):
@@ -98,7 +142,11 @@ class ListEntry(Base):
     category: Mapped[str] = mapped_column(String(60), default="Other")
     done: Mapped[bool] = mapped_column(Boolean, default=False)
     reason: Mapped[str] = mapped_column(String(20), default="manual")  # manual | used_up | restock
+    # Only sold at this chain: shopping elsewhere, it waits in an "Only at ..." group at the end.
+    chain_id: Mapped[int | None] = mapped_column(ForeignKey("store_chains.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+    chain: Mapped["StoreChain | None"] = relationship()
 
 
 class User(Base):

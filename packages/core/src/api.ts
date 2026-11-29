@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-  ApiErrorBody, ListDetail, SignedIn, User, ListEntry, Overview, Place, Product, ShoppingList, StockItem, Store, UseResult,
+  Aisle, ApiErrorBody, Chain, ListDetail, Placement, SignedIn, StoreDetail, User, ListEntry, Overview, Place, Product, ShoppingList, StockItem, Store, UseResult,
 } from './types.ts';
 
 export class ApiError extends Error {
@@ -76,15 +76,33 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     lists: () => call(z.array(ShoppingList), 'GET', '/lists'),
     list: (id: number, storeId?: number) => call(ListDetail, 'GET', `/lists/${id}${storeId ? `?store_id=${storeId}` : ''}`),
     createList: (name: string) => call(ShoppingList, 'POST', '/lists', { name }),
-    addEntry: (listId: number, e: { name: string; note?: string; category?: string; product_id?: number }) =>
+    updateList: (id: number, patch: { name?: string; auto_store?: boolean }) => call(ShoppingList, 'PATCH', `/lists/${id}`, patch),
+    addEntry: (listId: number, e: { name: string; note?: string; category?: string; product_id?: number; chain_id?: number | null }) =>
       call(ListEntry, 'POST', `/lists/${listId}/entries`, e),
-    updateEntry: (id: number, e: Partial<Pick<ListEntry, 'name' | 'note' | 'category' | 'done'>>) =>
+    updateEntry: (id: number, e: Partial<Pick<ListEntry, 'name' | 'note' | 'category' | 'done' | 'chain_id'>>) =>
       call(ListEntry, 'PATCH', `/entries/${id}`, e),
     deleteEntry: (id: number) => call(none, 'DELETE', `/entries/${id}`),
     clearDone: (listId: number) => call(none, 'POST', `/lists/${listId}/clear-done`),
-    addStore: (listId: number, s: { name: string; branch?: string; category_order?: string[] }) =>
-      call(Store, 'POST', `/lists/${listId}/stores`, s),
-    setStoreOrder: (storeId: number, order: string[]) => call(Store, 'PUT', `/stores/${storeId}/order`, { category_order: order }),
+    setListStores: (listId: number, storeIds: number[]) => call(z.array(Store), 'PUT', `/lists/${listId}/stores`, { store_ids: storeIds }),
+
+    categories: () => call(z.array(z.string()), 'GET', '/categories'),
+    chains: () => call(z.object({ chains: z.array(Chain), stores: z.array(Store) }), 'GET', '/chains'),
+    createChain: (name: string) => call(Chain, 'POST', '/chains', { name }),
+    deleteChain: (id: number) => call(none, 'DELETE', `/chains/${id}`),
+    chainAisles: (id: number) => call(z.object({ aisles: z.array(Aisle), placements: z.array(Placement) }), 'GET', `/chains/${id}/aisles`),
+    createStore: (s: { name: string; chain_id?: number | null }) => call(Store, 'POST', '/stores', s),
+    store: (id: number) => call(StoreDetail, 'GET', `/stores/${id}`),
+    updateStore: (id: number, patch: { name?: string; latitude?: number | null; longitude?: number | null }) =>
+      call(Store, 'PATCH', `/stores/${id}`, patch),
+    deleteStore: (id: number) => call(none, 'DELETE', `/stores/${id}`),
+    customiseStore: (id: number) => call(StoreDetail, 'POST', `/stores/${id}/customise`),
+    inheritStore: (id: number) => call(StoreDetail, 'POST', `/stores/${id}/inherit`),
+    createAisle: (a: { chain_id?: number; store_id?: number; name: string; categories?: string[] }) => call(Aisle, 'POST', '/aisles', a),
+    updateAisle: (id: number, a: { name?: string; categories?: string[] }) => call(Aisle, 'PATCH', `/aisles/${id}`, a),
+    deleteAisle: (id: number) => call(none, 'DELETE', `/aisles/${id}`),
+    orderAisles: (ids: number[]) => call(z.array(Aisle), 'PUT', '/aisles/order', { aisle_ids: ids }),
+    placeItem: (p: { chain_id?: number; store_id?: number; item: string; aisle_name: string }) => call(Placement, 'PUT', '/placements', p),
+    unplaceItem: (id: number) => call(none, 'DELETE', `/placements/${id}`),
   };
 }
 

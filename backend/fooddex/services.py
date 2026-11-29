@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from fooddex.models import ListEntry, Product, ShoppingList, StockItem, Store
+from fooddex.models import Aisle, ItemPlacement, ListEntry, Product, ShoppingList, StockItem, Store
 
 
 def default_list(s: Session) -> ShoppingList:
@@ -60,14 +60,59 @@ def use_soon(s: Session, days: int, today: date | None = None) -> list[StockItem
     return list(s.scalars(q.order_by(StockItem.expires_on)))
 
 
-def sorted_entries(entries: list[ListEntry], store: Store | None) -> list[dict]:
-    """Group open and done entries by category in the store's walking order.
+def store_aisles(s: Session, store: Store) -> list[Aisle]:
+    """The aisles a branch walks: its own when it has them, otherwise its chain's."""
+    if store.own_aisles or store.chain_id is None:
+        q = select(Aisle).where(Aisle.store_id == store.id)
+    else:
+        q = select(Aisle).where(Aisle.chain_id == store.chain_id)
+    return list(s.scalars(q.order_by(Aisle.position, Aisle.id)))
 
-    Categories the store doesn't know yet go last, alphabetically.
+
+def store_placements(s: Session, store: Store) -> dict[str, str]:
+    """Item name -> aisle name. The branch's own placements win over its chain's."""
+    out: dict[str, str] = {}
+    if store.chain_id is not None:
+        for p in s.scalars(select(ItemPlacement).where(ItemPlacement.chain_id == store.chain_id)):
+            out[p.item] = p.aisle_name
+    for p in s.scalars(select(ItemPlacement).where(ItemPlacement.store_id == store.id)):
+        out[p.item] = p.aisle_name
+    return out
+
+
+def item_key(name: str) -> str:
+    return " ".join(name.lower().split())
+
+
+def sorted_entries(s: Session, entries: list[ListEntry], store: Store | None) -> list[dict]:
+    """Group entries by aisle in the store's walking order.
+
+    An item placed in an aisle goes there; otherwise it follows its category. Entries whose
+    category no aisle has come last, grouped by category, A to Z. Without a store: by category.
+    Items only sold at another chain come at the very end, one group per chain.
     """
-    order = {c: i for i, c in enumerate(store.category_order if store else [])}
-    groups: dict[str, list[ListEntry]] = {}
+    aisles = store_aisles(s, store) if store else []
+    placements = store_placements(s, store) if store else {}
+    by_name = {a.name.lower(): a for a in aisles}
+    by_category = {c: a for a in aisles for c in a.categories}
+    groups: dict[tuple[int, str], dict] = {}
+    here = store.chain_id if store else None
     for e in entries:
-        groups.setdefault(e.category, []).append(e)
-    names = sorted(groups, key=lambda c: (order.get(c, len(order)), c.lower()))
-    return [{"category": c, "entries": groups[c]} for c in names]
+        if store and e.chain_id and e.chain_id != here:
+            key = (10**7, e.chain.name.lower())
+            g = groups.setdefault(
+                key, {"title": e.chain.name, "aisle_id": None, "only_at": e.chain.name, "entries": []}
+            )
+            g["entries"].append(e)
+            continue
+        placed = placements.get(item_key(e.name))
+        aisle = by_name.get(placed.lower()) if placed else None
+        aisle = aisle or by_category.get(e.category)
+        if aisle:
+            key = (aisle.position, aisle.name)
+            g = groups.setdefault(key, {"title": aisle.name, "aisle_id": aisle.id, "only_at": None, "entries": []})
+        else:
+            key = (10**6, e.category.lower())
+            g = groups.setdefault(key, {"title": e.category, "aisle_id": None, "only_at": None, "entries": []})
+        g["entries"].append(e)
+    return [groups[k] for k in sorted(groups)]
