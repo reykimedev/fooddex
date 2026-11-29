@@ -69,6 +69,8 @@ export type ActionData = {
   'stock.add': { product_uid: string; place_uid: string; quantity?: number; unit?: string; expires_on?: string | null };
   'stock.use': { amount?: number; entry_uid?: string | null };
   'stock.move': { place_uid: string };
+  /** Removed from its place (thrown away, or a used-up row nobody wants to keep). */
+  'stock.delete': Record<string, never>;
   /** "Not here" in the shop: one place (chain or branch), one subject, one kind. */
   'rule.create': {
     chain_uid?: string | null;
@@ -429,6 +431,15 @@ export function applyLocal(t: Tables, a: Action, aliases: Record<string, string>
         (s) => s.product_uid === productUid && s.place_uid === placeUid && s.unit === unit && s.expires_on === expires,
       );
       tickBought(t, t.products[productUid]);
+      // A used-up row of the same thing here (left at 0) is filled again, as services.add_stock does.
+      const empty = batch ? undefined : Object.values(t.stock).find(
+        (s) => s.product_uid === productUid && s.place_uid === placeUid && s.unit === unit && s.quantity <= 0,
+      );
+      if (empty) {
+        t.stock[empty.uid] = { ...empty, quantity: d.quantity ?? 1, expires_on: expires };
+        aliases[uid] = empty.uid;
+        return;
+      }
       if (batch) {
         t.stock[batch.uid] = { ...batch, quantity: batch.quantity + (d.quantity ?? 1) };
         aliases[uid] = batch.uid;
@@ -442,8 +453,8 @@ export function applyLocal(t: Tables, a: Action, aliases: Record<string, string>
       const item = t.stock[uid];
       if (!item) return;
       const rest = Math.round((item.quantity - Math.min(d.amount ?? 1, item.quantity)) * 1000) / 1000;
-      if (rest <= 0) delete t.stock[uid];
-      else t.stock[uid] = { ...item, quantity: rest } as StockRow;
+      // Used up, it stays in its place at 0 until someone removes it.
+      t.stock[uid] = (rest <= 0 ? { ...item, quantity: 0, opened_on: null } : { ...item, quantity: rest }) as StockRow;
       const product = t.products[item.product_uid];
       if (!product) return;
       const left = inStock(t, product.uid);
@@ -485,6 +496,9 @@ export function applyLocal(t: Tables, a: Action, aliases: Record<string, string>
       if (item && placeUid && t.places[placeUid]) t.stock[uid] = { ...item, place_uid: placeUid };
       return;
     }
+    case 'stock.delete':
+      removeRow(t, 'stock', uid);
+      return;
     case 'rule.create': {
       const d = a.data as ActionData['rule.create'];
       if (t.rules[uid]) return;

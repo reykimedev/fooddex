@@ -149,6 +149,7 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     useStock: (id: number, amount = 1) => call(UseResult, 'POST', `/stock/${id}/use`, { amount }),
 
     moveStock: (id: number, placeId: number) => call(StockItem, 'POST', `/stock/${id}/move`, { place_id: placeId }),
+    deleteStock: (id: number) => call(none, 'DELETE', `/stock/${id}`),
 
     lists: () => call(z.array(ShoppingList), 'GET', '/lists'),
     list: (id: number, storeId?: number) => call(ListDetail, 'GET', `/lists/${id}${storeId ? `?store_id=${storeId}` : ''}`),

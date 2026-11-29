@@ -440,6 +440,17 @@ def stock_move(s: Session, uid: str, data: dict) -> Result:
     return APPLIED
 
 
+def stock_delete(s: Session, uid: str, data: dict) -> Result:
+    """Removed from its place; a batch another phone already removed is fine."""
+    try:
+        item = sync.find(s, StockItem, uid)
+    except sync.Gone:
+        return APPLIED
+    if item is not None:
+        s.delete(item)
+    return APPLIED
+
+
 # Categories
 
 
@@ -522,5 +533,6 @@ HANDLERS: dict[str, Callable[[Session, str, dict], Result]] = {
     "rule.delete": rule_delete,
     "stock.update": stock_update,
     "stock.merge": stock_merge,
+    "stock.delete": stock_delete,
 }
 assert set(HANDLERS) == set(sc.ACTION_TYPES)

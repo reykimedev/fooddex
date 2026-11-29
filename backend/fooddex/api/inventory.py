@@ -19,7 +19,7 @@ def _place_counts(s) -> dict[int, tuple[int, int]]:
         select(
             StockItem.place_id,
             func.count(StockItem.id),
-            func.sum(case((StockItem.expires_on <= limit, 1), else_=0)),
+            func.sum(case(((StockItem.expires_on <= limit) & (StockItem.quantity > 0), 1), else_=0)),
         ).group_by(StockItem.place_id)
     )
     return {pid: (n, int(soon or 0)) for pid, n, soon in rows}
@@ -257,6 +257,15 @@ def use_stock(sid: int):
         return jsonify({"left": left, "added_to_list": serialize.entry(added) if added else None})
 
 
+@api.delete("/stock/<int:sid>")
+def delete_stock(sid: int):
+    """Remove a batch from its place (thrown away, or a used-up row nobody wants to keep)."""
+    with db().session() as s:
+        item = s.get(StockItem, sid) or _raise(not_found("Stock item"))
+        s.delete(item)
+        return "", 204
+
+
 @api.post("/stock/<int:sid>/move")
 def move_stock(sid: int):
     data = body(schemas.StockMove)
@@ -315,6 +324,10 @@ def overview():
                 "open_list_entries": s.scalar(select(func.count(ListEntry.id)).where(ListEntry.done.is_(False))) or 0,
                 # The same thing open more than once, emptiest first, so it can be merged.
                 "open_twice": [[serialize.stock(i) for i in g] for g in services.open_twice(s)],
+                # Used up but kept in their place (at 0), and whether they are on a list yet.
+                "used_up": [
+                    serialize.stock(i) | {"on_list": services.on_list(s, i.product)} for i in services.used_up(s)
+                ],
             }
         )
 

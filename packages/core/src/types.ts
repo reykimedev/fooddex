@@ -179,6 +179,8 @@ export const Overview = z.object({
   use_soon: z.array(StockItem),
   low_stock: z.array(Product),
   open_list_entries: z.number(),
+  /** Used up but kept in their place at 0, and whether they are on a list yet. */
+  used_up: z.array(StockItem.extend({ on_list: z.boolean() })).default([]),
 });
 export type Overview = z.infer<typeof Overview>;
 

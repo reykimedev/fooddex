@@ -110,8 +110,21 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       last_checked_at: p.last_checked_at,
       position: p.position,
       item_count: stock.length,
-      use_soon_count: stock.filter((s) => s.expires_on && s.expires_on <= limit).length,
+      use_soon_count: stock.filter((s) => s.quantity > 0 && s.expires_on && s.expires_on <= limit).length,
     };
+  };
+  /** Rows left at 0, one per thing there is none of anywhere, newest first (as services.used_up). */
+  const usedUp = (t: Tables) => {
+    const seen = new Set<string>();
+    return Object.values(t.stock)
+      .filter((s) => s.quantity <= 0)
+      .reverse()
+      .filter((s) => !seen.has(s.product_uid) && inStock(t, s.product_uid) <= 0 && seen.add(s.product_uid))
+      .map((s) => {
+        const type = t.products[s.product_uid]?.type_uid ?? null;
+        const onList = Object.values(t.entries).some((e) => !e.done && (e.product_uid === s.product_uid || (type !== null && e.type_uid === type)));
+        return { ...stockOut(t, s), on_list: onList };
+      });
   };
   const inStock = (t: Tables, uid: string) =>
     Object.values(t.stock).filter((s) => s.product_uid === uid).reduce((n, s) => n + s.quantity, 0);
@@ -288,11 +301,12 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
           const stock = Object.values(t.stock);
           return {
             item_count: stock.length,
-            use_soon: stock.filter((s) => s.expires_on && s.expires_on <= limit).sort(byExpiry).map((s) => stockOut(t, s)),
+            use_soon: stock.filter((s) => s.quantity > 0 && s.expires_on && s.expires_on <= limit).sort(byExpiry).map((s) => stockOut(t, s)),
             low_stock: Object.values(t.products)
               .filter((p) => p.min_stock > 0 && inStock(t, p.uid) <= p.min_stock)
               .map((p) => productOut(t, p)),
             open_list_entries: Object.values(t.entries).filter((e) => !e.done).length,
+            used_up: usedUp(t),
           };
         },
         online.overview,
@@ -416,6 +430,9 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
         left: product ? inStock(v, product) : 0,
         added_to_list: v.entries[entry] ? entryOut(v, v.entries[entry]) : null,
       }));
+    },
+    deleteStock: async (id) => {
+      await queue('stock.delete', {}, uidFor(engine.view, 'stock', id));
     },
     moveStock: async (id, placeId) => {
       const t = engine.view;

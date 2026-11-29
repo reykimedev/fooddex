@@ -178,13 +178,30 @@ test('last one used: the list entry shows at once with a uid the server keeps', 
   await phone.sync();
   server.setOffline(true);
   await phone.useStock('s');
-  assert.equal(phone.view.stock.s, undefined);
+  assert.equal(phone.view.stock.s.quantity, 0); // used up, still in the fridge until removed
   const shown = Object.values(phone.view.entries);
   assert.equal(shown.length, 1);
   assert.equal(shown[0].reason, 'used_up');
   server.setOffline(false);
   await phone.sync();
   assert.deepEqual(Object.keys(phone.view.entries), [shown[0].uid]);
+});
+
+test('a used-up row is filled again by the next one bought, and goes when removed', async () => {
+  const server = fakeServer((t) => {
+    t.places.p = { uid: 'p', name: 'Fridge', kind: 'place', parent_uid: null, icon: 'milk', colour: 'sky', label_code: null, check_every_days: null, last_checked_at: null, position: 0 };
+    t.products.m = { uid: 'm', name: 'Milk 1 l', barcode: null, brand: null, category: 'Dairy', icon: null, colour: null, min_stock: 0, list_uid: null, source: 'manual' };
+    t.stock.s = { uid: 's', product_uid: 'm', place_uid: 'p', quantity: 0, unit: 'pcs', expires_on: '2030-01-01', opened_on: null };
+  });
+  const phone = new SyncEngine({ storage: memoryStorage(), transport: server, newUid: uid });
+  await phone.sync();
+  server.setOffline(true);
+  await phone.apply('stock.add', { product_uid: 'm', place_uid: 'p', quantity: 2, expires_on: '2030-02-01' });
+  assert.deepEqual(Object.keys(phone.view.stock), ['s']);
+  assert.equal(phone.view.stock.s.quantity, 2);
+  assert.equal(phone.view.stock.s.expires_on, '2030-02-01');
+  await phone.apply('stock.delete', {}, 's');
+  assert.equal(phone.view.stock.s, undefined);
 });
 
 test('a deleted list takes its entries with it on the phone', () => {
