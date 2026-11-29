@@ -117,7 +117,7 @@ export function ListScreen() {
       </ScrollView>
 
       {listId && <AddSheet open={adding} listId={listId} onClose={() => setAdding(false)} />}
-      <NoteSheet entry={editing} onClose={() => setEditing(null)} />
+      <NoteSheet key={editing?.id ?? 0} entry={editing} onClose={() => setEditing(null)} />
       {l && (
         <Sheet open={picking} onClose={() => setPicking(false)}>
           <Text style={s.h2}>{t('list.pickStore')}</Text>
@@ -177,12 +177,10 @@ function NoteSheet({ entry, onClose }: { entry: ListEntry | null; onClose: () =>
   const qc = useQueryClient();
   const chains = useQuery({ queryKey: ['chains'], queryFn: api.chains });
   const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories });
-  const [note, setNote] = useState('');
-  const [category, setCategory] = useState('Other');
-  const [onlyAt, setOnlyAt] = useState<number | null>(null);
-  useEffect(() => {
-    if (entry) { setNote(entry.note); setCategory(entry.category); setOnlyAt(entry.chain_id); }
-  }, [entry]);
+  // Keyed by entry, so the form starts from the tapped entry each time.
+  const [note, setNote] = useState(entry?.note ?? '');
+  const [category, setCategory] = useState(entry?.category ?? 'Other');
+  const [onlyAt, setOnlyAt] = useState<number | null>(entry?.chain_id ?? null);
   const save = useMutation({
     mutationFn: () => api.updateEntry(entry!.id, { note: note.trim(), category, chain_id: onlyAt }),
     onSuccess: () => { qc.invalidateQueries(); onClose(); },

@@ -1,7 +1,10 @@
 {
   "name": "fooddex",
   "private": true,
-  "workspaces": ["packages/core", "frontend", "mobile"],
+  "workspaces": [
+    "packages/core",
+    "mobile"
+  ],
   "scripts": {
     "build:core": "npm --workspace @fooddex/core run build",
     "typecheck": "npm --workspaces --if-present run typecheck",

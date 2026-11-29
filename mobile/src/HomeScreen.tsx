@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { api } from './api';
 import { useNav } from './nav';
-import { Empty, Glyph, Header, Icon, IconButton, Pill, s, SectionTitle, Text } from './ui';
+import { Empty, Glyph, Header, Icon, IconButton, Pill, s, SectionTitle, Text, useWide } from './ui';
 
 /** Days since a stock check, or null when the place has no check rhythm. */
 export function checkDue(p: Place): boolean {
@@ -24,12 +24,14 @@ export function HomeScreen() {
   const boxes = (id: number) => places.data?.filter((p) => p.parent_id === id).length ?? 0;
   const due = top.find(checkDue);
   const refresh = () => { overview.refetch(); places.refetch(); };
+  const wide = useWide(); // the side menu already shows the name
 
   return (
     <View style={s.screen}>
       <Header>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Text style={{ fontSize: 22, fontWeight: '700', letterSpacing: -0.6 }}>fooddex<Text style={{ color: accents.mint, fontWeight: '700' }}>.</Text></Text>
+          {wide ? <Text style={s.title}>{t('nav.home')}</Text>
+            : <Text style={{ fontSize: 22, fontWeight: '700', letterSpacing: -0.6 }}>fooddex<Text style={{ color: accents.mint, fontWeight: '700' }}>.</Text></Text>}
           <IconButton glyph="search" label={t('search.title')} onPress={() => nav.go({ name: 'search' })} />
         </View>
       </Header>

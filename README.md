@@ -15,8 +15,7 @@ The mockups and the plan are linked from the project; this repo is the app.
 | Folder | What |
 | --- | --- |
 | `backend/` | Flask API, SQLAlchemy and Alembic, SQLite by default |
-| `frontend/` | Web app: React, Vite, Mantine with `@bitsandbricks/ui` |
-| `mobile/` | Android app: Expo (React Native) |
+| `mobile/` | The app: Expo (React Native) for Android, and for the browser with react-native-web |
 | `packages/core/` | Shared TypeScript: types, API client, colours, icons, German and English texts |
 | `brand/` | Icon and brand notes |
 
@@ -31,8 +30,8 @@ docker compose up -d          # http://localhost:8000
 ```sh
 cd backend && uv sync && uv run python -m fooddex migrate && uv run python -m fooddex seed
 uv run flask --app 'fooddex:create_app()' run          # API on :5000
-npm install && npm --workspace @fooddex/web run dev     # web on :5173, proxies /api
-cd mobile && EXPO_PUBLIC_FOODDEX_URL=http://<your-pc>:5000 npx expo start
+npm install && cd mobile && EXPO_PUBLIC_FOODDEX_URL=http://<your-pc>:5000 npx expo start
+# In a browser: build with `npm run build:web` and run the API with FOODDEX_STATIC_DIR=mobile/dist
 ```
 
 Checks (what CI runs): `uv run ruff check . && uv run pytest` in `backend/`, and
