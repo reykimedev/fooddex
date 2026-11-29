@@ -42,20 +42,20 @@ repos:
       - id: ruff-format
         args: [--config, backend/pyproject.toml]
 
-  # Frontend (uses the repo's own installed versions)
+  # Apps (use the repo's own installed versions)
   - repo: local
     hooks:
       - id: eslint
         name: eslint
-        entry: npm --prefix frontend run lint --
+        entry: npm --prefix mobile run lint --
         language: system
-        files: ^frontend/.*\.(ts|tsx|js)$
+        files: ^mobile/.*\.(ts|tsx|js)$
         pass_filenames: false
       - id: typecheck
         name: typecheck
         entry: npm run typecheck
         language: system
-        files: ^(frontend|mobile|packages)/
+        files: ^(mobile|packages)/
         pass_filenames: false
         stages: [pre-push]
 

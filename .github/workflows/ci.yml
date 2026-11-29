@@ -38,7 +38,7 @@ jobs:
       - run: npm --workspace @fooddex/core test
       - run: npm run typecheck
       - run: npm run lint
-      - run: npm --workspace @fooddex/web run build
+      - run: npm --workspace @fooddex/mobile run build:web
       - name: Android bundle compiles
         run: npx expo export --platform android --output-dir /tmp/expo-out
         working-directory: mobile

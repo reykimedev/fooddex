@@ -1,0 +1,276 @@
+import { accents, ApiError, dark, radii, type Device, type User } from '@fooddex/core';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Pressable, ScrollView, Share, View } from 'react-native';
+import { version } from '../package.json';
+import { api, engine, loadLanguage, onWeb, saveLanguage, saveSession, serverUrl, type Language } from './api';
+import { useSyncStatus } from './SyncBar';
+import { Button, Card, Field, Glyph, Header, Note, Segmented, Sheet, s, SectionTitle, Text, type Glyph as G } from './ui';
+
+type Ask = { title: string; hint: string; action: string; run: () => Promise<unknown> };
+
+/** Settings: you, password and devices, the household, the server, and the app itself. */
+export function AccountScreen({ onSignedOut }: { onSignedOut: () => void }) {
+  const { t, i18n } = useTranslation();
+  const qc = useQueryClient();
+  const me = useQuery({ queryKey: ['me'], queryFn: api.me });
+  const devices = useQuery({ queryKey: ['devices'], queryFn: api.devices });
+  const members = useQuery({ queryKey: ['members'], queryFn: api.members });
+  const sync = useSyncStatus();
+  const [sheet, setSheet] = useState<'name' | 'password' | null>(null);
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [invite, setInvite] = useState<string | null>(null);
+  const [lang, setLang] = useState<Language>('system');
+  useEffect(() => { void loadLanguage().then(setLang); }, []);
+
+  const u = me.data?.user;
+  const owner = u?.role === 'owner';
+  const date = (iso: string) => new Date(iso).toLocaleDateString(i18n.language, { day: 'numeric', month: 'short', year: 'numeric' });
+  const when = (iso: string) => new Date(iso).toLocaleString(i18n.language, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+  const create = useMutation({
+    mutationFn: api.createInvite,
+    onSuccess: (r) => {
+      const link = `${serverUrl()}${r.path}`;
+      setInvite(link);
+      Share.share({ message: t('account.inviteMessage', { link }) }).catch(() => undefined);
+    },
+  });
+
+  /** Sign out here. `pickServer` empties the address so the sign-in screen asks for another server. */
+  const signOut = async (pickServer = false) => {
+    await api.logout().catch(() => undefined);
+    await saveSession(pickServer ? '' : serverUrl(), null);
+    qc.clear();
+    onSignedOut();
+  };
+  // Changes made offline that have not reached the server would be lost: say so first.
+  const leave = (title: string, hint: string, pickServer = false) => (!hint && !sync.pending ? void signOut(pickServer) : setAsk({
+    title, action: title,
+    hint: [hint, sync.pending ? t('settings.waiting', { count: sync.pending }) : ''].filter(Boolean).join('\n\n'),
+    run: () => signOut(pickServer),
+  }));
+
+  const host = serverUrl().replace(/^https?:\/\//, '');
+  const initial = (u?.display_name ?? '?').trim().charAt(0).toUpperCase();
+
+  return (
+    <View style={s.screen}>
+      <Header>
+        <Text style={s.muted}>{t('account.kicker')}</Text>
+        <Text style={s.title}>{t('settings.title')}</Text>
+      </Header>
+      <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+        {notice && <Note>{notice}</Note>}
+
+        {/* You */}
+        <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          <View style={{ width: 52, height: 52, borderRadius: radii.card, backgroundColor: accents.lilac, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ color: dark.ink, fontWeight: '700', fontSize: 22 }}>{initial}</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 18, fontWeight: '700' }} numberOfLines={1}>{u?.display_name ?? '…'}</Text>
+            <Text style={s.muted}>{u ? `@${u.username} · ${t(`account.roles.${u.role}`)}` : ''}</Text>
+          </View>
+          <Button small kind="quiet" icon="edit" label={t('settings.editName')} onPress={() => setSheet('name')} />
+        </Card>
+
+        {/* Password and devices */}
+        <SectionTitle>{t('settings.security')}</SectionTitle>
+        <Card style={{ gap: 0, paddingVertical: 4 }}>
+          <Row glyph="user" title={t('settings.changePassword')} onPress={() => setSheet('password')} chevron />
+          {devices.data?.map((d) => (
+            <DeviceRow key={d.id} device={d} since={date(d.created_at)}
+              onRevoke={() => setAsk({ title: t('settings.revokeTitle'), hint: t('settings.revokeHint'), action: t('settings.revoke'),
+                run: async () => { await api.revokeDevice(d.id); await qc.invalidateQueries({ queryKey: ['devices'] }); } })} />
+          ))}
+        </Card>
+
+        {/* Household */}
+        <SectionTitle>{t('settings.household')}</SectionTitle>
+        <Card style={{ gap: 0, paddingVertical: 4 }}>
+          {members.data?.map((m, n) => (
+            <MemberRow key={m.id} member={m} me={m.id === u?.id} first={n === 0}
+              onRemove={owner && m.id !== u?.id ? () => setAsk({
+                title: t('settings.removeTitle', { name: m.display_name }), hint: t('settings.removeHint', { name: m.display_name }), action: t('settings.remove'),
+                run: async () => { await api.removeMember(m.id); await qc.invalidateQueries({ queryKey: ['members'] }); },
+              }) : undefined} />
+          ))}
+        </Card>
+        {owner && (
+          <Card>
+            <Text style={{ fontWeight: '700', fontSize: 15 }}>{t('auth.invite')}</Text>
+            <Text style={s.muted}>{t('account.inviteHint')}</Text>
+            {invite && <Field value={invite} onChange={() => undefined} />}
+            {invite && <Note>{t('auth.inviteCopied')}</Note>}
+            <Button icon="link" label={invite ? t('account.shareAgain') : t('account.makeInvite')} onPress={() => (invite ? Share.share({ message: invite }) : create.mutate())} />
+          </Card>
+        )}
+
+        {/* Server */}
+        <SectionTitle>{t('settings.server')}</SectionTitle>
+        <Card>
+          <View style={s.row}>
+            <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: onWeb || sync.online !== false ? accents.mint : accents.butter }} />
+            <View style={{ flex: 1 }}>
+              <Text style={s.text} numberOfLines={1}>{host}</Text>
+              <Text style={s.muted}>
+                {onWeb ? t('settings.serverWeb')
+                  : `${sync.online === false ? t('settings.offline') : t('settings.online')} · ${sync.lastSync ? t('settings.lastSync', { when: when(sync.lastSync) }) : t('settings.never')}`}
+              </Text>
+            </View>
+          </View>
+          {!onWeb && <Button small kind="quiet" icon="down" label={t('settings.syncNow')} disabled={sync.syncing} onPress={() => void engine.sync()} />}
+        </Card>
+        <Card style={{ gap: 0, paddingVertical: 4 }}>
+          {!onWeb && <Row glyph="store" title={t('settings.switchServer')} sub={t('settings.switchServerHint')} chevron
+            onPress={() => leave(t('settings.switchServer'), t('settings.switchServerHint'), true)} />}
+          <Row glyph="user" title={t('settings.switchAccount')} sub={t('settings.switchAccountHint')} chevron first={onWeb}
+            onPress={() => leave(t('settings.switchAccount'), t('settings.switchAccountHint'))} />
+        </Card>
+
+        {/* App */}
+        <SectionTitle>{t('settings.app')}</SectionTitle>
+        <Card>
+          <Text style={s.muted}>{t('settings.language')}</Text>
+          <Segmented value={lang} onChange={(l) => { setLang(l); void saveLanguage(l); }}
+            options={[['system', onWeb ? t('settings.languageSystemWeb') : t('settings.languageSystem')], ['de', 'Deutsch'], ['en', 'English']]} />
+          <View style={[s.row, { justifyContent: 'space-between' }]}>
+            <Text style={s.muted}>{t('settings.version')}</Text>
+            <Text style={s.muted}>{version}</Text>
+          </View>
+        </Card>
+
+        <Button kind="danger" icon="logout" label={t('auth.signOut')} onPress={() => leave(t('auth.signOut'), '')} />
+      </ScrollView>
+
+      {/* Mounted only while open, so each opening starts with fresh fields. */}
+      {sheet === 'name' && <NameSheet current={u?.display_name ?? ''} onClose={() => setSheet(null)}
+        onSaved={() => { setSheet(null); setNotice(t('settings.nameSaved')); void qc.invalidateQueries({ queryKey: ['me'] }); void qc.invalidateQueries({ queryKey: ['members'] }); }} />}
+      {sheet === 'password' && <PasswordSheet onClose={() => setSheet(null)}
+        onChanged={(n) => { setSheet(null); setNotice(t('settings.passwordChanged', { count: n })); void qc.invalidateQueries({ queryKey: ['devices'] }); }} />}
+      {ask && <AskSheet key={ask.title} ask={ask} onClose={() => setAsk(null)} />}
+    </View>
+  );
+}
+
+function Row({ glyph, title, sub, onPress, chevron, first = false, right }: {
+  glyph: G; title: string; sub?: string; onPress?: () => void; chevron?: boolean; first?: boolean; right?: ReactNode;
+}) {
+  return (
+    <Pressable onPress={onPress} disabled={!onPress} accessibilityRole={onPress ? 'button' : undefined}
+      style={({ pressed }) => [s.row, { minHeight: 56, paddingVertical: 8, borderTopWidth: first ? 0 : 1, borderColor: dark.line, opacity: pressed ? 0.7 : 1 }]}>
+      <Glyph name={glyph} size={20} color={dark.muted} />
+      <View style={{ flex: 1 }}>
+        <Text style={s.text}>{title}</Text>
+        {!!sub && <Text style={s.muted}>{sub}</Text>}
+      </View>
+      {right}
+      {chevron && <Glyph name="next" size={18} color={dark.muted} />}
+    </Pressable>
+  );
+}
+
+function DeviceRow({ device: d, since, onRevoke }: { device: Device; since: string; onRevoke: () => void }) {
+  const { t } = useTranslation();
+  const kind = d.client === 'app' ? t('settings.devicePhone') : t('settings.deviceWeb');
+  return (
+    <Row glyph={d.client === 'app' ? 'scan' : 'grid'} title={d.current ? `${kind} · ${t('settings.thisDevice')}` : kind} sub={t('settings.since', { date: since })}
+      right={!d.current && <Button small kind="outline" label={t('settings.revoke')} onPress={onRevoke} />} />
+  );
+}
+
+function MemberRow({ member: m, me, first, onRemove }: { member: User; me: boolean; first: boolean; onRemove?: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <View style={[s.row, { minHeight: 56, paddingVertical: 8, borderTopWidth: first ? 0 : 1, borderColor: dark.line }]}>
+      <View style={{ width: 32, height: 32, borderRadius: radii.button, backgroundColor: me ? accents.lilac : accents.sky, alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ color: dark.ink, fontWeight: '700' }}>{m.display_name.trim().charAt(0).toUpperCase()}</Text>
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={s.text} numberOfLines={1}>{me ? `${m.display_name} (${t('settings.you')})` : m.display_name}</Text>
+        <Text style={s.muted}>{`@${m.username} · ${t(`account.roles.${m.role}`)}`}</Text>
+      </View>
+      {onRemove && <Button small kind="outline" label={t('settings.remove')} onPress={onRemove} />}
+    </View>
+  );
+}
+
+const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
+
+function NameSheet({ current, onClose, onSaved }: { current: string; onClose: () => void; onSaved: () => void }) {
+  const { t } = useTranslation();
+  const [name, setName] = useState(current);
+  const save = useMutation({ mutationFn: () => api.updateMe({ display_name: name.trim() }), onSuccess: onSaved });
+  return (
+    <Sheet open onClose={onClose}>
+      <Text style={s.h2}>{t('settings.editName')}</Text>
+      <Field label={t('auth.displayName')} value={name} onChange={setName} autoFocus onSubmit={() => name.trim() && save.mutate()} />
+      {save.error && <Note tone="rose">{message(save.error, t('common.error'))}</Note>}
+      <SheetButtons onCancel={onClose} label={t('common.save')} disabled={!name.trim() || save.isPending} onPress={() => save.mutate()} />
+    </Sheet>
+  );
+}
+
+function PasswordSheet({ onClose, onChanged }: { onClose: () => void; onChanged: (signedOut: number) => void }) {
+  const { t } = useTranslation();
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [again, setAgain] = useState('');
+  const change = useMutation({
+    mutationFn: () => api.changePassword({ current_password: current, new_password: next }),
+    onSuccess: (r) => onChanged(r.signed_out),
+  });
+  const differ = !!again && next !== again;
+  const ready = !!current && next.length >= 10 && next === again && !change.isPending;
+  return (
+    <Sheet open onClose={onClose}>
+      <Text style={s.h2}>{t('settings.changePassword')}</Text>
+      <Text style={s.muted}>{t('settings.passwordHint')}</Text>
+      <Field label={t('settings.currentPassword')} value={current} onChange={setCurrent} secret />
+      <Field label={t('settings.newPassword')} value={next} onChange={setNext} secret hint={t('auth.passwordHint')} />
+      <Field label={t('settings.repeatPassword')} value={again} onChange={setAgain} secret onSubmit={() => ready && change.mutate()} />
+      {differ && <Note tone="butter">{t('settings.passwordsDiffer')}</Note>}
+      {change.error && <Note tone="rose">{message(change.error, t('common.error'))}</Note>}
+      <SheetButtons onCancel={onClose} label={t('settings.changePassword')} disabled={!ready} onPress={() => change.mutate()} />
+    </Sheet>
+  );
+}
+
+/** A yes/no question in a sheet (Alert does nothing in browsers). */
+function AskSheet({ ask, onClose }: { ask: Ask; onClose: () => void }) {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const go = async () => {
+    setBusy(true);
+    try {
+      await ask.run();
+      onClose();
+    } catch (e) {
+      setError(message(e, t('common.error')));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet open onClose={onClose}>
+      <Text style={s.h2}>{ask.title}</Text>
+      {!!ask.hint && <Text style={{ fontSize: 14, lineHeight: 20, color: dark.muted }}>{ask.hint}</Text>}
+      {error && <Note tone="rose">{error}</Note>}
+      <SheetButtons onCancel={onClose} label={ask.action} danger disabled={busy} onPress={() => void go()} />
+    </Sheet>
+  );
+}
+
+function SheetButtons({ onCancel, label, onPress, disabled, danger }: { onCancel: () => void; label: string; onPress: () => void; disabled?: boolean; danger?: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <View style={{ flexDirection: 'row', gap: 10 }}>
+      <Button kind="quiet" label={t('common.cancel')} onPress={onCancel} style={{ flex: 1 }} />
+      <Button kind={danger ? 'danger' : 'primary'} label={label} onPress={onPress} disabled={disabled} style={{ flex: 1 }} />
+    </View>
+  );
+}
