@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 Colour = Literal["mint", "lilac", "butter", "sky", "rose", "aqua", "green", "grey"]
+Form = Literal["fresh", "chilled", "frozen", "tinned", "dried"]
 
 
 class In(BaseModel):
@@ -31,7 +32,35 @@ class PlacePatch(In):
     position: int | None = None
 
 
-class ProductIn(In):
+Tag = Annotated[str, Field(min_length=1, max_length=80)]
+NutritionKey = Literal["energy_kcal", "fat", "saturated_fat", "carbohydrates", "sugars", "fiber", "proteins", "salt"]
+Nutrition = dict[NutritionKey, Annotated[float, Field(ge=0, le=10000)]]
+
+
+class ProductDetails(In):
+    """What Open Food Facts fills in on a scan; all of it can be corrected by hand."""
+
+    package_amount: float | None = Field(default=None, gt=0, le=100000)
+    package_unit: str | None = Field(default=None, max_length=16)
+    labels: list[Tag] | None = Field(default=None, max_length=100)
+    allergens: list[Tag] | None = Field(default=None, max_length=100)
+    traces: list[Tag] | None = Field(default=None, max_length=100)
+    nutrition: Nutrition | None = None
+    nutriscore: Literal["a", "b", "c", "d", "e"] | None = None
+    nova: int | None = Field(default=None, ge=1, le=4)
+    storage: str | None = Field(default=None, max_length=1000)
+    form: Form | None = None
+
+
+# Columns that hold a list or a dict: left out (not None) when not sent.
+NOT_NULL_DETAILS = ("labels", "allergens", "traces", "nutrition")
+
+
+def without_unset_details(fields: dict) -> dict:
+    return {k: v for k, v in fields.items() if not (k in NOT_NULL_DETAILS and v is None)}
+
+
+class ProductIn(ProductDetails):
     name: str = Field(min_length=1, max_length=160)
     barcode: str | None = Field(default=None, pattern=r"^\d{8,14}$")
     brand: str | None = Field(default=None, max_length=120)
@@ -40,9 +69,10 @@ class ProductIn(In):
     colour: Colour | None = None
     min_stock: float = Field(default=0, ge=0)
     list_id: int | None = None
+    type_id: int | None = None
 
 
-class ProductPatch(In):
+class ProductPatch(ProductDetails):
     name: str | None = Field(default=None, min_length=1, max_length=160)
     category: str | None = Field(default=None, max_length=60)
     icon: str | None = Field(default=None, max_length=40)
@@ -50,6 +80,46 @@ class ProductPatch(In):
     min_stock: float | None = Field(default=None, ge=0)
     list_id: int | None = None
     auto_list: bool | None = None
+    type_id: int | None = None
+
+
+class TypeIn(In):
+    name_de: str = Field(min_length=1, max_length=80)
+    name_en: str | None = Field(default=None, min_length=1, max_length=80)
+    category: str = Field(default="Other", max_length=60)
+    icon: str | None = Field(default=None, max_length=40)
+    colour: Colour | None = None
+    form: Form | None = None
+    off_tags: list[Tag] = Field(default_factory=list, max_length=50)
+    min_stock: float = Field(default=0, ge=0)
+    auto_list: bool = True
+    list_id: int | None = None
+
+
+class TypePatch(In):
+    name_de: str | None = Field(default=None, min_length=1, max_length=80)
+    name_en: str | None = Field(default=None, min_length=1, max_length=80)
+    category: str | None = Field(default=None, max_length=60)
+    icon: str | None = Field(default=None, max_length=40)
+    colour: Colour | None = None
+    form: Form | None = None
+    off_tags: list[Tag] | None = Field(default=None, max_length=50)
+    min_stock: float | None = Field(default=None, ge=0)
+    auto_list: bool | None = None
+    list_id: int | None = None
+    preferred_product_id: int | None = None
+    hidden: bool | None = None
+
+
+class TypeAssignment(In):
+    product_id: int
+    type_id: int | None
+
+
+class TypeAssign(In):
+    """Group products under a type in one go (catalog: "group untyped products")."""
+
+    assignments: list[TypeAssignment] = Field(max_length=500)
 
 
 class StockIn(In):
@@ -133,7 +203,10 @@ class EntryIn(In):
     name: str = Field(min_length=1, max_length=160)
     note: str = Field(default="", max_length=500)
     category: str = Field(default="Other", max_length=60)
+    form: Form | None = None
+    labels: list[Tag] = Field(default_factory=list, max_length=20)
     product_id: int | None = None
+    type_id: int | None = None
     chain_id: int | None = None
 
 
@@ -141,8 +214,12 @@ class EntryPatch(In):
     name: str | None = Field(default=None, min_length=1, max_length=160)
     note: str | None = Field(default=None, max_length=500)
     category: str | None = Field(default=None, max_length=60)
+    form: Form | None = None
+    labels: list[Tag] | None = Field(default=None, max_length=20)
     done: bool | None = None
     chain_id: int | None = None
+    # Pick another product of the type, or None for "any".
+    product_id: int | None = None
 
 
 # Sync: actions a phone queued while offline. References use uids, so rows made offline can be named.
@@ -159,6 +236,9 @@ ACTION_TYPES = (
     "entry.delete",
     "product.create",
     "product.update",
+    "type.create",
+    "type.update",
+    "type.delete",
     "place.create",
     "place.update",
     "place.checked",
@@ -193,7 +273,10 @@ class SyncEntryCreate(In):
     name: str = Field(min_length=1, max_length=160)
     note: str = Field(default="", max_length=500)
     category: str = Field(default="Other", max_length=60)
+    form: Form | None = None
+    labels: list[Tag] = Field(default_factory=list, max_length=20)
     product_uid: Uid | None = None
+    type_uid: Uid | None = None
     chain_uid: Uid | None = None
 
 
@@ -201,11 +284,14 @@ class SyncEntryUpdate(In):
     name: str | None = Field(default=None, min_length=1, max_length=160)
     note: str | None = Field(default=None, max_length=500)
     category: str | None = Field(default=None, max_length=60)
+    form: Form | None = None
+    labels: list[Tag] | None = Field(default=None, max_length=20)
     done: bool | None = None
     chain_uid: Uid | None = None
+    product_uid: Uid | None = None
 
 
-class SyncProductCreate(In):
+class SyncProductCreate(ProductDetails):
     name: str = Field(min_length=1, max_length=160)
     barcode: str | None = Field(default=None, pattern=r"^\d{8,14}$")
     brand: str | None = Field(default=None, max_length=120)
@@ -215,9 +301,10 @@ class SyncProductCreate(In):
     min_stock: float = Field(default=0, ge=0)
     auto_list: bool = True
     list_uid: Uid | None = None
+    type_uid: Uid | None = None
 
 
-class SyncProductUpdate(In):
+class SyncProductUpdate(ProductDetails):
     name: str | None = Field(default=None, min_length=1, max_length=160)
     category: str | None = Field(default=None, max_length=60)
     icon: str | None = Field(default=None, max_length=40)
@@ -225,6 +312,35 @@ class SyncProductUpdate(In):
     min_stock: float | None = Field(default=None, ge=0)
     auto_list: bool | None = None
     list_uid: Uid | None = None
+    type_uid: Uid | None = None
+
+
+class SyncTypeCreate(In):
+    name_de: str = Field(min_length=1, max_length=80)
+    name_en: str | None = Field(default=None, min_length=1, max_length=80)
+    category: str = Field(default="Other", max_length=60)
+    icon: str | None = Field(default=None, max_length=40)
+    colour: Colour | None = None
+    form: Form | None = None
+    off_tags: list[Tag] = Field(default_factory=list, max_length=50)
+    min_stock: float = Field(default=0, ge=0)
+    auto_list: bool = True
+    list_uid: Uid | None = None
+
+
+class SyncTypeUpdate(In):
+    name_de: str | None = Field(default=None, min_length=1, max_length=80)
+    name_en: str | None = Field(default=None, min_length=1, max_length=80)
+    category: str | None = Field(default=None, max_length=60)
+    icon: str | None = Field(default=None, max_length=40)
+    colour: Colour | None = None
+    form: Form | None = None
+    off_tags: list[Tag] | None = Field(default=None, max_length=50)
+    min_stock: float | None = Field(default=None, ge=0)
+    auto_list: bool | None = None
+    hidden: bool | None = None
+    list_uid: Uid | None = None
+    preferred_product_uid: Uid | None = None
 
 
 class SyncPlaceCreate(In):

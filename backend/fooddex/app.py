@@ -19,7 +19,11 @@ def create_app(settings: Settings | None = None, create_tables: bool = False) ->
     app.extensions["fooddex_settings"] = cfg
     app.extensions["fooddex_db"] = database = Database(cfg.database_url)
     if create_tables:
+        from fooddex.catalog import sync_catalog
+
         Base.metadata.create_all(database.engine)
+        with database.session() as s:
+            sync_catalog(s)
     _json_logs()
 
     from fooddex import auth
