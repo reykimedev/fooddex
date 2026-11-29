@@ -1,0 +1,1 @@
+Swiss chains come built in: Migros, Coop, Denner, Aldi, Lidl, Spar, Volg, station shops, drugstores, DIY and online shops, each with a starting aisle order. They work like your own chains, and a deleted one stays deleted. The Stores page groups chains by kind.

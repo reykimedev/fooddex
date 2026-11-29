@@ -138,7 +138,14 @@ def placement(p: ItemPlacement) -> dict:
 
 
 def chain(c: StoreChain) -> dict:
-    return {"id": c.id, "name": c.name, "colour": c.colour, "stores": [store(s) for s in c.stores]}
+    return {
+        "id": c.id,
+        "name": c.name,
+        "colour": c.colour,
+        "stores": [store(s) for s in c.stores],
+        "builtin_key": c.builtin_key,
+        "kind": c.kind,
+    }
 
 
 def entry(e: ListEntry) -> dict:

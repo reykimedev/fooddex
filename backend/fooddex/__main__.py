@@ -1,6 +1,6 @@
 """python -m fooddex migrate | seed
 
-migrate: bring the database to the newest schema and add new starter item types.
+migrate: bring the database to the newest schema and add new starter item types and built-in chains.
 seed:    add sample places, products and lists to an empty database (for trying it out).
 """
 
@@ -28,6 +28,10 @@ def migrate() -> None:
 
     with Database(Settings().database_url).session() as s:
         sync_catalog(s)
+        if Settings().builtin_stores:
+            from fooddex.builtin_stores import sync_builtin_chains
+
+            sync_builtin_chains(s)
 
 
 def seed() -> None:
@@ -56,8 +60,11 @@ def seed() -> None:
         )
         s.add_all([groceries, hardware, ikea])
         s.flush()
-        migros = StoreChain(name="Migros", colour="butter")
-        hw = StoreChain(name="Hardware store", colour="sky")
+        # The built-in Migros (python -m fooddex migrate) keeps its own aisles; the sample ones go on a new one.
+        migros = s.scalar(select(StoreChain).where(StoreChain.name == "Migros"))
+        sample_aisles = migros is None
+        migros = migros or StoreChain(name="Migros", colour="butter")
+        hw = StoreChain(name="Hardware store", colour="sky", kind="diy")
         s.add_all([migros, hw])
         s.flush()
         aisles = [
@@ -68,7 +75,7 @@ def seed() -> None:
             ("Frozen", ["Frozen"]),
             ("Drinks", ["Drinks"]),
         ]
-        for k, (name, cats) in enumerate(aisles):
+        for k, (name, cats) in enumerate(aisles if sample_aisles else []):
             s.add(Aisle(chain_id=migros.id, name=name, position=k, categories=cats))
         for k, (name, cats) in enumerate(
             [("Fixings", ["Screws and fixings"]), ("Paint", ["Paint"]), ("Garden", ["Garden"])]

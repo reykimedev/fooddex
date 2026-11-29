@@ -121,7 +121,17 @@ export const Placement = z.object({
 });
 export type Placement = z.infer<typeof Placement>;
 
-export const Chain = z.object({ id: z.number(), name: z.string(), colour: Colour, stores: z.array(Store) });
+export const ChainKind = z.enum(['supermarket', 'discounter', 'convenience', 'department', 'drugstore', 'diy', 'online', 'specialty']);
+export type ChainKind = z.infer<typeof ChainKind>;
+export const Chain = z.object({
+  id: z.number(),
+  name: z.string(),
+  colour: Colour,
+  stores: z.array(Store),
+  // Set on the chains Fooddex ships (Migros, Coop, ...); null on the household's own.
+  builtin_key: z.string().nullable().default(null),
+  kind: ChainKind.catch('supermarket').default('supermarket'),
+});
 export type Chain = z.infer<typeof Chain>;
 
 export const StoreDetail = Store.extend({
