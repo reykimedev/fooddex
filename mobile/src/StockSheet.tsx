@@ -48,6 +48,20 @@ export function FillBehind({ percent, colour }: { percent: number | null; colour
   );
 }
 
+/** A typed percent, the same size as the quick-step chips beside it (fixed width, chip height). */
+function PercentInput({ value, onChange, onSubmit }: { value: string; onChange: (v: string) => void; onSubmit?: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      <View style={{ width: 84 }}>
+        <Field value={value} onChange={onChange} keyboard="numeric" placeholder={t('stock.otherPercent')} onSubmit={onSubmit}
+          style={{ height: 36, borderRadius: radii.chip, borderWidth: 1, paddingHorizontal: 10, fontSize: 13, textAlign: 'center' }} />
+      </View>
+      <Text style={s.muted}>%</Text>
+    </View>
+  );
+}
+
 /** Size and fill level of one batch: quick fill steps, the package size as bought. */
 export function StockSheet({ item, onClose, onOpenPlace }: { item: StockItem | null; onClose: () => void; onOpenPlace?: () => void }) {
   const { t } = useTranslation();
@@ -99,10 +113,7 @@ export function StockSheet({ item, onClose, onOpenPlace }: { item: StockItem | n
             <Choice label={t('stock.fill')} value={fillSteps.includes(d.fill as never) && !d.other ? (d.fill as (typeof fillSteps)[number]) : (-1 as never)}
               onChange={pick} options={fillSteps.map((v) => [v, v === null ? t('stock.full') : `${v} %`])} />
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <View style={{ width: 110 }}>
-                <Field value={d.other} onChange={(v) => edit({ other: v })} keyboard="numeric" placeholder={t('stock.otherPercent')} onSubmit={saveOther} />
-              </View>
-              <Text style={s.muted}>%</Text>
+              <PercentInput value={d.other} onChange={(v) => edit({ other: v })} onSubmit={saveOther} />
               <FillBar percent={d.fill} width={80} />
             </View>
           </View>
@@ -217,10 +228,7 @@ export function FillPicker({ value, onChange }: { value: number | null; onChange
       <Choice label={t('stock.fillAdd')} value={!other && fillSteps.includes(value as never) ? (value as (typeof fillSteps)[number]) : (-1 as never)}
         onChange={(v) => { setOther(''); onChange(v); }} options={fillSteps.map((v) => [v, v === null ? t('stock.full') : `${v} %`])} />
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <View style={{ width: 110 }}>
-          <Field value={other} onChange={typed} keyboard="numeric" placeholder={t('stock.otherPercent')} />
-        </View>
-        <Text style={s.muted}>%</Text>
+        <PercentInput value={other} onChange={typed} />
       </View>
     </View>
   );
