@@ -1,5 +1,5 @@
 import { SpaceGrotesk_400Regular, SpaceGrotesk_500Medium, SpaceGrotesk_600SemiBold, SpaceGrotesk_700Bold, useFonts } from '@expo-google-fonts/space-grotesk';
-import { accents, brand, dark, radii, resources } from '@fooddex/core';
+import { accents, brand, dark, radii, resources, watchChanges } from '@fooddex/core';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { StatusBar } from 'expo-status-bar';
 import i18n from 'i18next';
@@ -36,6 +36,7 @@ export default function App() {
     if (err?.status === 401) setSignedIn(false);
   }), []);
   useOfflineSync(!!signedIn, () => setSignedIn(false));
+  useLiveUpdates(!!signedIn);
   return (
     <SafeAreaProvider>
       <QueryClientProvider client={queries}>
@@ -85,6 +86,32 @@ function useOfflineSync(on: boolean, onSignedOut: () => void) {
     const every = setInterval(() => void engine.sync(), 30_000);
     const app = AppState.addEventListener('change', (st) => st === 'active' && void engine.sync());
     return () => { off(); clearInterval(every); clearTimeout(soon); app.remove(); };
+  }, [on]);
+}
+
+/**
+ * Live updates: while the app is open, wait for the household to change and show it within a second.
+ * The phone pulls into its copy; the web reloads what the screens show. Paused in the background.
+ */
+function useLiveUpdates(on: boolean) {
+  useEffect(() => {
+    if (!on) return;
+    let seen = -1; // the web's last counter; -1 until the first answer
+    const start = () => watchChanges({
+      wait: (since) => api.syncWait(since),
+      cursor: () => (onWeb ? seen : engine.cursor),
+      onChange: async (cursor) => {
+        if (!onWeb) return engine.sync();
+        if (seen >= 0) await queries.invalidateQueries();
+        seen = cursor;
+      },
+    });
+    let stop: (() => void) | null = AppState.currentState === 'background' ? null : start();
+    const app = AppState.addEventListener('change', (st) => {
+      if (st === 'active' && !stop) stop = start();
+      if (st === 'background' && stop) { stop(); stop = null; }
+    });
+    return () => { stop?.(); app.remove(); };
   }, [on]);
 }
 
