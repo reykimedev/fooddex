@@ -1,7 +1,7 @@
 import { accents, brand, dark, iconPath, radii } from '@fooddex/core';
-import { useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
-  Modal, Pressable, type StyleProp, StyleSheet, Text as RNText, TextInput, type TextProps, type TextStyle, useWindowDimensions, View, type ViewStyle,
+  BackHandler, Keyboard, Modal, Platform, Pressable, ScrollView, type StyleProp, StyleSheet, Text as RNText, TextInput, type TextProps, type TextStyle, useWindowDimensions, View, type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
@@ -255,24 +255,100 @@ export function Check({ label, value, onChange, sub }: { label: string; value: b
   );
 }
 
-/** Bottom sheet over the current screen. */
-export function Sheet({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
-  const bottom = useSafeAreaInsets().bottom;
-  const wide = useWide();
-  // A bottom sheet on the phone; a centred dialog on wide windows.
+/**
+ * Sheets are drawn by the app shell's <SheetHost>, inside the app's own window. A React Native Modal is a
+ * separate Android window that never hears about the keyboard, so sheets in it ended up behind it.
+ */
+type Layer = { id: number; node: ReactNode; onClose: () => void };
+const SheetCtx = createContext<((id: number, layer: Layer | null) => void) | null>(null);
+let nextSheet = 1;
+
+/** Wraps the signed-in app: shows the open sheets on top of it, above the keyboard. */
+export function SheetHost({ children }: { children: ReactNode }) {
+  const [layers, setLayers] = useState<Layer[]>([]);
+  const set = useCallback((id: number, layer: Layer | null) => setLayers((ls) => {
+    const at = ls.findIndex((l) => l.id === id);
+    if (!layer) return at < 0 ? ls : ls.filter((l) => l.id !== id);
+    if (at < 0) return [...ls, layer];
+    const next = ls.slice();
+    next[at] = layer;
+    return next;
+  }), []);
   return (
-    <Modal visible={open} transparent animationType={wide ? 'fade' : 'slide'} onRequestClose={onClose} statusBarTranslucent>
-      <View style={{ flex: 1, justifyContent: wide ? 'center' : 'flex-end', alignItems: wide ? 'center' : 'stretch' }}>
-        <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.55)' }]} onPress={onClose} accessibilityLabel="Close" />
-        <View style={wide
-          ? { width: '100%', maxWidth: 520, backgroundColor: dark.surface, borderRadius: radii.bar, padding: 22, gap: 14 }
-          : { backgroundColor: dark.surface, borderTopLeftRadius: radii.bar, borderTopRightRadius: radii.bar, padding: 18, paddingBottom: 18 + bottom, gap: 14 }}>
-          {!wide && <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: dark.lineStrong }} />}
-          {children}
-        </View>
+    <SheetCtx.Provider value={set}>
+      <View style={{ flex: 1 }}>
+        {children}
+        {layers.map((l) => <SheetFrame key={l.id} onClose={l.onClose}>{l.node}</SheetFrame>)}
       </View>
+    </SheetCtx.Provider>
+  );
+}
+
+/** Bottom sheet over the current screen (a centred dialog on wide windows). */
+export function Sheet({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
+  const host = useContext(SheetCtx);
+  const [id] = useState(() => nextSheet++);
+  useEffect(() => { host?.(id, open ? { id, node: children, onClose } : null); }, [host, id, open, children, onClose]);
+  useEffect(() => () => host?.(id, null), [host, id]);
+  // Android's back button closes the sheet first (the newest listener is asked first).
+  useEffect(() => {
+    if (!open || Platform.OS === 'web') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { onClose(); return true; });
+    return () => sub.remove();
+  }, [open, onClose]);
+  if (host) return null;
+  // Outside the shell (not used today): a plain modal.
+  return (
+    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <SheetFrame onClose={onClose}>{children}</SheetFrame>
     </Modal>
   );
+}
+
+/** The backdrop and the card. Rises above the keyboard and scrolls when taller than the space left. */
+function SheetFrame({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  const insets = useSafeAreaInsets();
+  const wide = useWide();
+  const keyboard = useKeyboardHeight();
+  return (
+    <View style={[StyleSheet.absoluteFill, { justifyContent: wide ? 'center' : 'flex-end', alignItems: wide ? 'center' : 'stretch', paddingTop: insets.top + 12, paddingBottom: keyboard }]}>
+      <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.55)' }]} onPress={onClose} accessibilityLabel="Close" />
+      <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+        style={wide
+          ? { flexGrow: 0, width: '100%', maxWidth: 520, backgroundColor: dark.surface, borderRadius: radii.bar }
+          : { flexGrow: 0, backgroundColor: dark.surface, borderTopLeftRadius: radii.bar, borderTopRightRadius: radii.bar }}
+        contentContainerStyle={wide ? { padding: 22, gap: 14 } : { padding: 18, paddingBottom: 18 + (keyboard ? 0 : insets.bottom), gap: 14 }}>
+        {!wide && <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: dark.lineStrong }} />}
+        {children}
+      </ScrollView>
+    </View>
+  );
+}
+
+/**
+ * How much of the bottom of the app the keyboard covers, including the strip some keyboards show on
+ * top (clipboard, suggestions). 0 when hidden, and always 0 in a browser, which resizes the page itself.
+ * Android draws the app edge to edge and no longer shrinks it for the keyboard, so screens pad by this.
+ * Android reports the height above the navigation bar, and the app reaches under that bar, so it is added.
+ * The event comes again whenever the height changes while the keyboard stays open (strip shown or hidden).
+ */
+export function useKeyboardHeight() {
+  const [height, setHeight] = useState(0);
+  const navBar = useSafeAreaInsets().bottom;
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const ios = Platform.OS === 'ios';
+    const show = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', (e) => setHeight(e.endCoordinates.height));
+    const hide = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setHeight(0));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
+  return height > 0 && Platform.OS === 'android' ? height + navBar : height;
+}
+
+/** Fills the space above the keyboard, so the focused field and the content scroll into view instead of hiding behind it. */
+export function AboveKeyboard({ children, off }: { children: ReactNode; off?: boolean }) {
+  const keyboard = useKeyboardHeight();
+  return <View style={{ flex: 1, paddingBottom: off ? 0 : keyboard }}>{children}</View>;
 }
 
 /** Square icon tile in an accent colour, used in rows. */
