@@ -157,3 +157,7 @@ export type User = z.infer<typeof User>;
 
 export const SignedIn = z.object({ user: User, token: z.string().nullable() });
 export type SignedIn = z.infer<typeof SignedIn>;
+
+/** A browser or phone signed in to your account. */
+export const Device = z.object({ id: z.number(), client: z.enum(['web', 'app']), created_at: z.string(), current: z.boolean() });
+export type Device = z.infer<typeof Device>;
