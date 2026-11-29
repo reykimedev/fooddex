@@ -15,11 +15,12 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from fooddex import live, services, sync
+from fooddex import categories, live, services, sync
 from fooddex import schemas as sc
 from fooddex.api import api, body, db
 from fooddex.errors import ApiError
 from fooddex.models import (
+    Category,
     ItemType,
     ListEntry,
     Place,
@@ -400,6 +401,44 @@ def stock_move(s: Session, uid: str, data: dict) -> Result:
     return APPLIED
 
 
+# Categories
+
+
+def category_create(s: Session, uid: str, data: dict) -> Result:
+    """Two phones adding "Party" offline end up with one category."""
+    d = sc.SyncCategoryCreate.model_validate(data)
+    if _exists(s, Category, uid):
+        return APPLIED
+    if known := categories.find(s, d.name_de) or categories.find(s, d.name_en or d.name_de):
+        sync.merged(s, uid, known)
+        return {"status": "merged", "into": known.uid}
+    categories.create(s, uid=uid, **d.model_dump())
+    return APPLIED
+
+
+def category_update(s: Session, uid: str, data: dict) -> Result:
+    d = sc.SyncCategoryUpdate.model_validate(data)
+    c = _need(s, Category, uid)
+    fields = d.model_dump(exclude_unset=True)
+    for n in (fields.get("name_de"), fields.get("name_en")):
+        if n and categories.find(s, n, exclude=c.id) is not None:
+            raise ApiError(409, "exists", "A category with this name already exists")
+    categories.edit(c, fields)
+    return APPLIED
+
+
+def category_delete(s: Session, uid: str, data: dict) -> Result:
+    """As on the normal endpoint: a starter category is hidden, the household's own is deleted."""
+    d = sc.SyncCategoryDelete.model_validate(data)
+    try:
+        c = sync.find(s, Category, uid)
+    except sync.Gone:
+        return APPLIED
+    if c is not None:
+        categories.remove(s, c, _need(s, Category, d.into_uid) if d.into_uid else None)
+    return APPLIED
+
+
 def stock_update(s: Session, uid: str, data: dict) -> Result:
     """Package size and fill level: last write wins, like the other updates."""
     d = sc.StockPatch.model_validate(data)
@@ -437,6 +476,9 @@ HANDLERS: dict[str, Callable[[Session, str, dict], Result]] = {
     "stock.add": stock_add,
     "stock.use": stock_use,
     "stock.move": stock_move,
+    "category.create": category_create,
+    "category.update": category_update,
+    "category.delete": category_delete,
     "stock.update": stock_update,
     "stock.merge": stock_merge,
 }
