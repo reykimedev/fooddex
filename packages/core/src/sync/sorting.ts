@@ -25,8 +25,8 @@ export function storePlacements(t: Tables, store: StoreRow): Map<string, string>
 /**
  * Groups entries by aisle in the store's walking order, the same way as services.sorted_entries on the server:
  * a placed item goes to its aisle, frozen and tinned ones to those aisles, otherwise it follows its category;
- * categories no aisle has come next, A to Z;
- * items only sold at another chain come last, one group per chain. Without a store: by category.
+ * categories no aisle has come next, in the household's category order;
+ * items only sold at another chain come last, one group per chain. Without a store: by category, in that order.
  */
 export function sortEntries(t: Tables, entries: EntryRow[], store: StoreRow | null): EntryGroup[] {
   const aisles = store ? storeAisles(t, store) : [];
@@ -40,6 +40,7 @@ export function sortEntries(t: Tables, entries: EntryRow[], store: StoreRow | nu
     if (!groups.has(k)) groups.set(k, { key, group: make() });
     groups.get(k)!.group.entries.push(e);
   };
+  const order = new Map(Object.values(t.categories ?? {}).map((c) => [c.key, c.position]));
   const here = store?.chain_uid ?? null;
   const sorted = [...entries].sort((a, b) => (a.id ?? 1e12) - (b.id ?? 1e12));
   for (const e of sorted) {
@@ -53,7 +54,7 @@ export function sortEntries(t: Tables, entries: EntryRow[], store: StoreRow | nu
     const category = formCategory[(e.form ?? '') as Form] ?? e.category;
     const aisle = (placed ? byName.get(placed.toLowerCase()) : undefined) ?? byCategory.get(category);
     if (aisle) add([aisle.position, aisle.name], () => ({ title: aisle.name, aisle_uid: aisle.uid, only_at: null, entries: [] }), e);
-    else add([1e6, category.toLowerCase()], () => ({ title: category, aisle_uid: null, only_at: null, entries: [] }), e);
+    else add([1e6 + (order.get(category) ?? 1e5), category.toLowerCase()], () => ({ title: category, aisle_uid: null, only_at: null, entries: [] }), e);
   }
   return [...groups.values()]
     .sort((a, b) => a.key[0] - b.key[0] || (a.key[1] < b.key[1] ? -1 : a.key[1] > b.key[1] ? 1 : 0))

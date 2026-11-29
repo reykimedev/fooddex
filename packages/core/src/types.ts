@@ -347,3 +347,38 @@ export const TypePrices = z.object({
   products: z.array(z.object({ product_id: z.number(), name: z.string(), amount_cents: z.number(), source: z.enum(['own', 'open_prices']) })),
 });
 export type TypePrices = z.infer<typeof TypePrices>;
+
+/**
+ * A category items group and sort under: Dairy, Drinks, or one the household made. Products, items, list
+ * entries and aisles store its `key` (the English name it was made with), so a rename changes only the names.
+ */
+export const Category = z.object({
+  id: z.number(),
+  uid: z.string().optional(),
+  key: z.string(),
+  name_de: z.string(),
+  name_en: z.string(),
+  icon: z.string().nullable(),
+  colour: Colour.nullable(),
+  position: z.number(),
+  /** From the starter set: hidden instead of deleted. */
+  starter: z.boolean(),
+  hidden: z.boolean(),
+  item_count: z.number().default(0),
+  product_count: z.number().default(0),
+});
+export type Category = z.infer<typeof Category>;
+
+/** The name a category key shows in the app's language; the key itself when no row has it. */
+export function categoryName(categories: readonly { key: string; name_de: string; name_en: string }[], key: string, locale: string): string {
+  const c = categories.find((x) => x.key === key);
+  return c ? typeName(c, locale) : key;
+}
+
+/** The key a typed category name stands for ("milchprodukte" is Dairy), as fooddex.categories.find. */
+export function categoryKey(categories: readonly { key: string; name_de: string; name_en: string }[], name: string): string {
+  const n = name.trim().toLowerCase();
+  if (!n) return 'Other';
+  const c = categories.find((x) => [x.key, x.name_en, x.name_de].some((v) => v.toLowerCase() === n));
+  return c ? c.key : name.trim().slice(0, 60);
+}

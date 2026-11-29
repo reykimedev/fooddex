@@ -8,6 +8,7 @@ import { Device, ItemType, ItemTypeDetail } from './types.ts';
 import { Price, ProductPrices, type PriceInput } from './types.ts';
 import { TypePrices } from './types.ts';
 import { CustomTypeExport } from './types.ts';
+import { Category } from './types.ts';
 
 /** What the item screen can change on a product (everything Open Food Facts filled in is editable). */
 type ProductPatch = Partial<
@@ -205,7 +206,20 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     exportCustomTypes: () => call(z.object({ items: z.array(CustomTypeExport) }), 'GET', '/types/custom/export'),
     /** Places and boxes to print labels for; the ones without a code get one. */
     makeLabels: (placeIds: number[]) => call(z.array(Place), 'POST', '/places/labels', { place_ids: placeIds }),
+    // Categories: editable rows behind the category keys products, items and entries store.
+    /** Every category in the household's order, with how many items and products are in it. */
+    categoryRows: (withHidden = false) => call(z.array(Category), 'GET', `/categories/all${withHidden ? '?hidden=1' : ''}`),
+    createCategory: (c: CategoryFields & { name_de: string }) => call(Category, 'POST', '/categories', c),
+    updateCategory: (id: number, c: CategoryFields & { position?: number; hidden?: boolean }) =>
+      call(Category, 'PATCH', `/categories/${id}`, c),
+    /** Category ids in the new order; the ones left out follow in their order. */
+    orderCategories: (ids: number[]) => call(z.array(Category), 'POST', '/categories/order', { ids }),
+    /** A starter category is hidden; the household's own is deleted and its items move to `intoId`, else "Other". */
+    deleteCategory: (id: number, intoId?: number) => call(none, 'DELETE', `/categories/${id}${intoId ? `?into=${intoId}` : ''}`),
   };
 }
 
 export type Client = ReturnType<typeof createClient>;
+
+/** What a category's editor can change. */
+export type CategoryFields = { name_de?: string; name_en?: string; icon?: string | null; colour?: Category['colour'] };

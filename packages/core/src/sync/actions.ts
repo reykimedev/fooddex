@@ -1,4 +1,4 @@
-import { removeRow, type EntryRow, type ProductRow, type StockRow, type Tables, type TypeRow } from './rows.ts';
+import { removeRow, type CategoryRow, type EntryRow, type ProductRow, type StockRow, type Tables, type TypeRow } from './rows.ts';
 import { itemKey } from './sorting.ts';
 import { shownLabels } from '../types.ts';
 
@@ -67,6 +67,10 @@ export type ActionData = {
   'stock.add': { product_uid: string; place_uid: string; quantity?: number; unit?: string; expires_on?: string | null };
   'stock.use': { amount?: number; entry_uid?: string | null };
   'stock.move': { place_uid: string };
+  'category.create': CategoryFields & { name_de: string };
+  'category.update': CategoryFields & { position?: number; hidden?: boolean };
+  /** Where the household's own category's items go; "Other" when left out. */
+  'category.delete': { into_uid?: string | null };
 };
 export type ActionType = keyof ActionData;
 
@@ -84,6 +88,7 @@ export type ProductDetails = {
   storage?: string | null;
   form?: string | null;
 };
+type CategoryFields = { name_de?: string; name_en?: string; icon?: string | null; colour?: string | null };
 type TypeFields = {
   name_de?: string;
   name_en?: string;
@@ -218,7 +223,40 @@ function tickBought(t: Tables, p: ProductRow): void {
  * Applies a queued action to the phone's copy the way the server will, so the screen updates at once.
  * The server's answer wins at the next pull. Mutates `t`; `aliases` collects local merges.
  */
+/** The category with this key or name, any case (as fooddex.categories.find). */
+export function categoryByName(t: Tables, name: string, exceptUid?: string): CategoryRow | undefined {
+  const n = name.trim().toLowerCase();
+  if (!n) return undefined;
+  return Object.values(t.categories).find(
+    (c) => c.uid !== exceptUid && [c.key, c.name_en, c.name_de].some((v) => v.toLowerCase() === n),
+  );
+}
+
+// Rows whose `category` the server turns into a category key before it stores them.
+const categorised: Partial<Record<string, 'products' | 'types' | 'entries'>> = { product: 'products', type: 'types', entry: 'entries' };
+
 export function applyLocal(t: Tables, a: Action, aliases: Record<string, string>): void {
+  applyOne(t, a, aliases);
+  const table = categorised[a.type.split('.')[0]];
+  const row = table ? (t[table] as Record<string, { category: string }>)[resolve(aliases, a.uid)!] : undefined;
+  if (row && table) {
+    // "milchprodukte" or a renamed category's new name is the category's key, as on the server.
+    const key = categoryByName(t, row.category)?.key ?? (row.category.trim() || 'Other');
+    if (key !== row.category) (t[table] as Record<string, unknown>)[resolve(aliases, a.uid)!] = { ...row, category: key };
+  }
+}
+
+function moveCategory(t: Tables, from: string, to: string): void {
+  for (const table of ['products', 'types', 'entries'] as const) {
+    const rows = t[table] as Record<string, { uid: string; category: string }>;
+    for (const r of Object.values(rows)) if (r.category === from) rows[r.uid] = { ...r, category: to };
+  }
+  for (const a of Object.values(t.aisles)) {
+    if (a.categories.includes(from)) t.aisles[a.uid] = { ...a, categories: [...new Set(a.categories.map((c) => (c === from ? to : c)))] };
+  }
+}
+
+function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
   const uid = resolve(aliases, a.uid)!;
   const ref = (u: string | null | undefined) => resolve(aliases, u) ?? null;
   switch (a.type) {
@@ -375,6 +413,45 @@ export function applyLocal(t: Tables, a: Action, aliases: Record<string, string>
       // A starter item is hidden (an update would bring it back otherwise); its products lose the type.
       t.types[uid] = { ...x, hidden: true };
       for (const p of Object.values(t.products)) if (p.type_uid === uid) t.products[p.uid] = { ...p, type_uid: null };
+      return;
+    }
+    case 'category.create': {
+      const d = a.data as ActionData['category.create'];
+      if (t.categories[uid]) return;
+      const known = categoryByName(t, d.name_de) ?? categoryByName(t, d.name_en ?? d.name_de);
+      if (known) {
+        aliases[uid] = known.uid;
+        return;
+      }
+      const key = (d.name_en ?? d.name_de).trim();
+      const last = Math.max(-1, ...Object.values(t.categories).map((c) => c.position));
+      t.categories[uid] = {
+        uid,
+        key,
+        name_en: key,
+        name_de: d.name_de,
+        icon: d.icon ?? null,
+        colour: d.colour ?? null,
+        position: last + 1,
+        starter: false,
+        hidden: false,
+      };
+      return;
+    }
+    case 'category.update':
+      if (t.categories[uid]) t.categories[uid] = setFields(t.categories[uid], a.data);
+      return;
+    case 'category.delete': {
+      const c = t.categories[uid];
+      if (!c || c.key === 'Other') return;
+      if (c.starter) {
+        t.categories[uid] = { ...c, hidden: true };
+        return;
+      }
+      const d = a.data as ActionData['category.delete'];
+      const into = d.into_uid ? t.categories[ref(d.into_uid) ?? ''] : undefined;
+      moveCategory(t, c.key, into && into.uid !== uid ? into.key : 'Other');
+      removeRow(t, 'categories', uid);
       return;
     }
     case 'place.create': {
