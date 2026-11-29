@@ -20,7 +20,7 @@ import { ScanScreen } from './src/ScanScreen';
 import { SyncBar } from './src/SyncBar';
 import { CatalogScreen, TypeScreen } from './src/TypeScreen';
 import { LabelLinkScreen, LabelsScreen } from './src/LabelsScreen';
-import { ChainScreen, StoreScreen, StoresScreen } from './src/StoresScreens';
+import { BrandsScreen, ChainScreen, StoreScreen, StoresScreen } from './src/StoresScreens';
 import { AboveKeyboard, Glyph, SheetHost, Text, useKeyboardHeight, useWide, type Glyph as G } from './src/ui';
 
 const lng = Intl.DateTimeFormat().resolvedOptions().locale.startsWith('de') ? 'de' : 'en';
@@ -153,6 +153,7 @@ function Screen({ route: r, onSignedOut }: { route: Route; onSignedOut: () => vo
     case 'item': return <ItemScreen key={r.id} id={r.id} />;
     case 'search': return <SearchScreen />;
     case 'stores': return <StoresScreen />;
+    case 'brands': return <BrandsScreen />;
     case 'chain': return <ChainScreen key={r.id} id={r.id} />;
     case 'store': return <StoreScreen key={r.id} id={r.id} />;
     case 'check': return <CheckScreen key={r.placeId} placeId={r.placeId} />;
