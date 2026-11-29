@@ -28,7 +28,7 @@ interface Tile {
 }
 
 /** What tapping a match or suggestion adds. */
-interface Pick { name: string; category?: string; product_id?: number; amount?: number; unit?: string }
+interface Pick { name: string; category?: string; product_id?: number; type_id?: number; amount?: number; unit?: string }
 
 /** List units and how far + and − move in each. */
 const units = ['pcs', 'pack', 'g', 'kg', 'ml', 'l'] as const;
@@ -91,6 +91,24 @@ export function ListScreen() {
   const refresh = () => { setRefreshing(true); void qc.invalidateQueries().finally(() => setRefreshing(false)); };
   const toggle = useMutation({ mutationFn: (e: ListEntry) => api.updateEntry(e.id, { done: !e.done }), onSuccess: refresh });
   const clear = useMutation({ mutationFn: () => api.clearDone(listId!), onSuccess: refresh });
+  // X on a tile: off the list without buying it, so it doesn't count as bought. The toast can undo it.
+  const [removed, setRemoved] = useState<ListEntry | null>(null);
+  const remove = useMutation({
+    mutationFn: (e: ListEntry) => api.deleteEntry(e.id).then(() => e),
+    onSuccess: (e) => { setRemoved(e); refresh(); },
+  });
+  const undo = useMutation({
+    mutationFn: (e: ListEntry) => api.addEntry(e.list_id, {
+      name: e.name, note: e.note, category: e.category, product_id: e.product_id ?? undefined, type_id: e.type_id ?? undefined,
+      chain_id: e.chain_id, amount: e.amount, unit: e.unit, form: e.form, labels: e.labels,
+    }),
+    onSuccess: () => { setRemoved(null); refresh(); },
+  });
+  useEffect(() => {
+    if (!removed) return;
+    const timer = setTimeout(() => setRemoved(null), 4000);
+    return () => clearTimeout(timer);
+  }, [removed]);
   const l = list.data;
   const { open, done, aisleOf } = useMemo(() => split(l), [l]);
   // Brands of the exact products on the list (picked from scanned items).
@@ -108,7 +126,7 @@ export function ListScreen() {
       {open.map(({ entry: e, colour, onlyAt }) => (
         <EntryTile key={e.id} entry={e} colour={colour} sub={[amountLabel(e.amount, e.unit), packSize(e), e.note || brandOf(e) || (onlyAt ? t('list.onlyAtShort', { chain: onlyAt }) : '')].filter(Boolean).join(' · ') || undefined}
           badge={e.reason === 'used_up' ? '0' : e.reason === 'restock' ? 'min' : undefined}
-          hint={t('list.longPress')} onPress={() => toggle.mutate(e)} onLongPress={() => setEditing(e)} />
+          hint={t('list.longPress')} onPress={() => toggle.mutate(e)} onLongPress={() => setEditing(e)} onRemove={() => remove.mutate(e)} />
       ))}
     </Grid>
   );
@@ -173,6 +191,17 @@ export function ListScreen() {
         <AddBar text={text} setText={setText} adding={adding} setAdding={setAdding} list={l} listId={listId} onScan={() => setChecking(true)} />
       )}
 
+      {removed && (
+        <View accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 16, right: 16, bottom: 96, flexDirection: 'row', alignItems: 'center', gap: 10,
+          paddingVertical: 10, paddingHorizontal: 14, borderRadius: radii.card, backgroundColor: dark.text }}>
+          <Glyph name="trash" size={18} color={dark.ink} />
+          <Text style={{ flex: 1, color: dark.ink, fontWeight: '600' }} numberOfLines={1}>{t('list.removed', { name: removed.name })}</Text>
+          <Pressable onPress={() => undo.mutate(removed)} disabled={undo.isPending} hitSlop={8} accessibilityRole="button">
+            <Text style={{ color: brand.green, fontWeight: '700' }}>{t('list.undo')}</Text>
+          </Pressable>
+        </View>
+      )}
+
       <DetailsSheet key={editing?.id ?? 0} entry={editing} aisle={editing ? aisleOf.get(editing.id) ?? null : null} store={l?.store ?? null}
         onToggle={(e) => toggle.mutate(e)} onClose={() => setEditing(null)} onMove={(e) => { setEditing(null); setMoving(e); }} />
       {l && <CheckSheet open={checking} list={l} onClose={() => setChecking(false)} />}
@@ -231,18 +260,19 @@ function Grid({ children }: { children: ReactNode }) {
   );
 }
 
-function EntryTile({ entry: e, colour, sub, badge, hint, onPress, onLongPress }: {
-  entry: ListEntry; colour: string; sub?: string; badge?: string; hint?: string; onPress: () => void; onLongPress: () => void;
+function EntryTile({ entry: e, colour, sub, badge, hint, onPress, onLongPress, onRemove }: {
+  entry: ListEntry; colour: string; sub?: string; badge?: string; hint?: string; onPress: () => void; onLongPress: () => void; onRemove?: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <TileView tile={{ key: String(e.id), name: e.name, icon: suggestIcon(e.name), colour, sub, badge }} done={e.done}
-      onPress={onPress} onLongPress={onLongPress} role="checkbox" checked={e.done} hint={hint} />
+      onPress={onPress} onLongPress={onLongPress} onRemove={onRemove} removeLabel={t('list.removeItem', { name: e.name })} role="checkbox" checked={e.done} hint={hint} />
   );
 }
 
-function TileView({ tile, done, dashed, plus, onPress, onLongPress, role = 'button', checked, hint }: {
+function TileView({ tile, done, dashed, plus, onPress, onLongPress, onRemove, removeLabel, role = 'button', checked, hint }: {
   tile: Tile; done?: boolean; dashed?: boolean; plus?: boolean; onPress: () => void; onLongPress?: () => void;
-  role?: 'button' | 'checkbox'; checked?: boolean; hint?: string;
+  onRemove?: () => void; removeLabel?: string; role?: 'button' | 'checkbox'; checked?: boolean; hint?: string;
 }) {
   const fg = done ? dark.faint : dark.text;
   return (
@@ -257,6 +287,12 @@ function TileView({ tile, done, dashed, plus, onPress, onLongPress, role = 'butt
         <View style={{ position: 'absolute', top: 5, left: 5, width: 18, height: 18, borderRadius: radii.badge, backgroundColor: tile.colour, alignItems: 'center', justifyContent: 'center' }}>
           <Glyph name="plus" size={13} color={dark.ink} stroke={2.6} />
         </View>
+      )}
+      {onRemove && !done && (
+        <Pressable onPress={onRemove} hitSlop={8} accessibilityRole="button" accessibilityLabel={removeLabel}
+          style={{ position: 'absolute', top: 3, left: 3, width: 22, height: 22, borderRadius: radii.badge, alignItems: 'center', justifyContent: 'center' }}>
+          <Glyph name="close" size={14} color={dark.muted} />
+        </Pressable>
       )}
       {!!tile.badge && !done && (
         <View style={{ position: 'absolute', top: 5, right: 5, backgroundColor: accents.butter, borderRadius: radii.badge, paddingHorizontal: 4 }}>
@@ -282,7 +318,7 @@ function useAdd(list: ListDetail | undefined, listId: number) {
       const amount = p.amount != null ? { amount: p.amount, ...(p.unit ? { unit: p.unit } : {}) } : {};
       if (same?.done) return api.updateEntry(same.id, { done: false, ...amount });
       if (same) return p.amount != null ? api.updateEntry(same.id, amount) : same;
-      return api.addEntry(listId, { name: p.name.trim(), category: p.category, product_id: p.product_id, ...amount });
+      return api.addEntry(listId, { name: p.name.trim(), category: p.category, product_id: p.product_id, type_id: p.type_id, ...amount });
     },
     onSuccess: () => qc.invalidateQueries(),
   });
@@ -290,15 +326,18 @@ function useAdd(list: ListDetail | undefined, listId: number) {
 
 /** While typing: catalog matches and things bought before, then what you might need. */
 function AddPanel({ list, text, onAdded, children }: { list: ListDetail | undefined; text: string; onAdded: () => void; children?: ReactNode }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const q = text.trim();
   const listId = list?.id ?? 0;
   const add = useAdd(list, listId);
   const products = useQuery({ queryKey: ['products', q], queryFn: () => api.products(q), enabled: !!q });
+  // The item catalog (starter items and the household's own), so "beans" finds Beans without a scan first.
+  const types = useQuery({ queryKey: ['types', q], queryFn: () => api.types(q), enabled: !!q });
   const overview = useQuery({ queryKey: ['overview'], queryFn: api.overview });
   const entries = list?.groups.flatMap((g) => g.entries) ?? [];
   const openNames = new Set(entries.filter((e) => !e.done).map((e) => e.name.toLowerCase()));
   const openProducts = new Set(entries.filter((e) => !e.done && e.product_id != null).map((e) => e.product_id));
+  const openTypes = new Set(entries.filter((e) => !e.done && e.type_id != null).map((e) => e.type_id));
   const colourOf = (category: string) => accents[categoryColour(category)];
 
   const matches: (Tile & Pick)[] = [];
@@ -311,13 +350,24 @@ function AddPanel({ list, text, onAdded, children }: { list: ListDetail | undefi
       seen.add(p.name.toLowerCase());
       matches.push({ key: `p${p.id}`, name: p.name, icon: p.icon ?? suggestIcon(p.name), colour: colourOf(p.category), sub: p.brand || t('list.inCatalog'), category: p.category, product_id: p.id });
     }
+    const de = i18n.language.startsWith('de');
+    // "beans" puts Beans first, then names that start with it, then the rest.
+    const rank = (n: string) => (n.toLowerCase() === lower ? 0 : n.toLowerCase().startsWith(lower) ? 1 : 2);
+    const typed = (types.data ?? []).map((ty) => ({ ty, name: (de ? ty.name_de : ty.name_en) || ty.name_de }))
+      .sort((x, y) => rank(x.name) - rank(y.name));
+    for (const { ty, name } of typed) {
+      const k = name.toLowerCase();
+      if (openTypes.has(ty.id) || openNames.has(k) || seen.has(k)) continue;
+      seen.add(k);
+      matches.push({ key: `t${ty.id}`, name, icon: ty.icon ?? suggestIcon(name), colour: colourOf(ty.category), sub: ty.in_stock ? t('list.leftAtHome', { count: ty.in_stock }) : t('list.inCatalog'), category: ty.category, type_id: ty.id });
+    }
     for (const e of entries) {
       const k = e.name.toLowerCase();
       if (!e.done || seen.has(k) || !k.includes(lower)) continue;
       seen.add(k);
       matches.push({ key: `e${e.id}`, name: e.name, icon: suggestIcon(e.name), colour: colourOf(e.category), sub: t('list.boughtBefore'), category: e.category });
     }
-    matches.splice(7);
+    matches.splice(8);
   }
 
   const might: (Tile & Pick)[] = [];
