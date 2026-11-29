@@ -11,6 +11,7 @@ import { ListTotal } from './types.ts';
 import { CustomTypeExport } from './types.ts';
 import { AddressResult, Brand, OnlyHere, StoreRule, WhereToGet, type RuleInput } from './types.ts';
 import { Category } from './types.ts';
+import { HistoryEntry } from './history.ts';
 
 /** What the item screen can change on a product (everything Open Food Facts filled in is editable). */
 type ProductPatch = Partial<
@@ -144,6 +145,17 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     createProduct: (p: Partial<Product> & { name: string }) => call(Product, 'POST', '/products', p),
     byBarcode: (code: string) =>
       call(Product.extend({ found: z.enum(['local', 'open_food_facts']) }), 'GET', `/products/barcode/${code}`),
+    // Product history: what the household has had, ratings, taste notes, never-buy. Online only.
+    history: (q = '', o: { never_buy?: boolean } = {}) =>
+      call(z.array(HistoryEntry), 'GET', `/history?q=${encodeURIComponent(q)}${o.never_buy ? '&never_buy=1' : ''}`),
+    checkProduct: (productId: number) => call(HistoryEntry, 'GET', `/history/product/${productId}`),
+    /** A scanned barcode in the household's products only; checking never adds a product (404 when unknown). */
+    checkBarcode: (code: string) => call(HistoryEntry, 'GET', `/history/barcode/${code}`),
+    /** The signed-in member's own rating; both empty removes it. */
+    rateProduct: (productId: number, r: { stars: number | null; note: string | null }) =>
+      call(HistoryEntry, 'PUT', `/history/product/${productId}/rating`, r),
+    setNeverBuy: (productId: number, never_buy: boolean) =>
+      call(HistoryEntry, 'PUT', `/history/product/${productId}/never-buy`, { never_buy }),
 
     stock: (filter: { place_id?: number; product_id?: number } = {}) => {
       const q = new URLSearchParams(Object.entries(filter).map(([k, v]) => [k, String(v)]));

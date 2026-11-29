@@ -1,9 +1,10 @@
-import { accents, dark, expiryColour, expiryKey, radii } from '@fooddex/core';
+import { accents, dark, expiryColour, expiryKey, radii, starsLabel, type HistoryEntry } from '@fooddex/core';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, View } from 'react-native';
 import { api } from './api';
+import { Star } from './CheckPanel';
 import { checkDue } from './HomeScreen';
 import { useNav } from './nav';
 import { Button, Card, Empty, Field, Glyph, Header, Icon, IconBox, Pill, s, SectionTitle, Text, type Glyph as G } from './ui';
@@ -86,11 +87,27 @@ export function HomieScreen() {
 }
 
 /** Search the catalog: everything known, with how many are at home. */
+/** Under a search match: the household's average rating and never buy, from the history. */
+function HistoryLine({ entry }: { entry?: HistoryEntry }) {
+  const { t } = useTranslation();
+  if (!entry || (!entry.never_buy && entry.average_stars == null)) return null;
+  return (
+    <View style={[s.row, { gap: 6 }]}>
+      {entry.average_stars != null && <Star on size={13} />}
+      {entry.average_stars != null && <Text style={{ fontSize: 13, color: accents.butter }}>{starsLabel(entry.average_stars)}</Text>}
+      {entry.never_buy && <Text style={{ fontSize: 13, color: accents.rose, fontWeight: '600' }}>{t('history.neverBuy')}</Text>}
+    </View>
+  );
+}
+
 export function SearchScreen() {
   const { t } = useTranslation();
   const nav = useNav();
   const [q, setQ] = useState('');
   const products = useQuery({ queryKey: ['products', q], queryFn: () => api.products(q) });
+  // What the history says about each match: the household's average rating and never buy.
+  const hist = useQuery({ queryKey: ['history', 'search', q], queryFn: () => api.history(q) });
+  const histOf = new Map((hist.data ?? []).map((h) => [h.product.id, h]));
   // Where each product is: every batch at home, by place (Freezer › Drawer 2).
   const stock = useQuery({ queryKey: ['stock', 'all'], queryFn: () => api.stock() });
   const places = useQuery({ queryKey: ['places'], queryFn: api.places });
@@ -127,6 +144,7 @@ export function SearchScreen() {
             <View style={{ flex: 1 }}>
               <Text style={s.text}>{p.name}</Text>
               <Text style={s.muted}>{[p.brand, p.category].filter(Boolean).join(' · ')}</Text>
+              <HistoryLine entry={histOf.get(p.id)} />
               {!!where.get(p.id)?.length && (
                 <View style={[s.row, { gap: 4 }]}>
                   <Glyph name="pin" size={13} color={accents.mint} />

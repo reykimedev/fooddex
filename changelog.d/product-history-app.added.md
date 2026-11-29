@@ -1,0 +1,1 @@
+The scanner has a Check tab: scan or search a product to see whether it is at home and where, what each member thought of it, and whether it is on never buy. Rate it (1 to 5 stars), add a short taste note or mark it never buy right there. Item search shows the household's rating and never buy too.
