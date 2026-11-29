@@ -55,6 +55,8 @@ class Product(Synced, Base):
     image_url: Mapped[str | None] = mapped_column(String(500))
     # Restock: when stock falls to this, the product goes on its list.
     min_stock: Mapped[float] = mapped_column(Float, default=0)
+    # Put it on the shopping list when the last one is used (or the minimum is reached).
+    auto_list: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     list_id: Mapped[int | None] = mapped_column(ForeignKey("shopping_lists.id", ondelete="SET NULL"))
     source: Mapped[str] = mapped_column(String(20), default="manual")  # manual | off
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

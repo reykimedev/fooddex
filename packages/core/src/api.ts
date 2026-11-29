@@ -85,9 +85,15 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     place: (id: number) => call(Place.extend({ stock: z.array(StockItem) }), 'GET', `/places/${id}`),
     placeByLabel: (code: string) => call(Place.extend({ stock: z.array(StockItem) }), 'GET', `/places/by-label/${encodeURIComponent(code)}`),
     createPlace: (p: Partial<Place> & { name: string }) => call(Place, 'POST', '/places', p),
+    updatePlace: (id: number, p: Partial<Pick<Place, 'name' | 'icon' | 'colour' | 'label_code' | 'check_every_days'>>) =>
+      call(Place, 'PATCH', `/places/${id}`, p),
+    deletePlace: (id: number) => call(none, 'DELETE', `/places/${id}`),
     markChecked: (id: number) => call(Place, 'POST', `/places/${id}/checked`),
 
     products: (q = '') => call(z.array(Product), 'GET', `/products?q=${encodeURIComponent(q)}`),
+    product: (id: number) => call(Product, 'GET', `/products/${id}`),
+    updateProduct: (id: number, p: Partial<Pick<Product, 'name' | 'category' | 'icon' | 'colour' | 'min_stock' | 'auto_list'>>) =>
+      call(Product, 'PATCH', `/products/${id}`, p),
     createProduct: (p: Partial<Product> & { name: string }) => call(Product, 'POST', '/products', p),
     byBarcode: (code: string) =>
       call(Product.extend({ found: z.enum(['local', 'open_food_facts']) }), 'GET', `/products/barcode/${code}`),
@@ -99,6 +105,8 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     addStock: (s: { product_id: number; place_id: number; quantity?: number; unit?: string; expires_on?: string | null }) =>
       call(StockItem, 'POST', '/stock', s),
     useStock: (id: number, amount = 1) => call(UseResult, 'POST', `/stock/${id}/use`, { amount }),
+
+    moveStock: (id: number, placeId: number) => call(StockItem, 'POST', `/stock/${id}/move`, { place_id: placeId }),
 
     lists: () => call(z.array(ShoppingList), 'GET', '/lists'),
     list: (id: number, storeId?: number) => call(ListDetail, 'GET', `/lists/${id}${storeId ? `?store_id=${storeId}` : ''}`),

@@ -1,68 +1,124 @@
-import { accents, brand, dark, expiryColour, expiryKey, radii } from '@fooddex/core';
+import { accents, brand, dark, expiryColour, expiryKey, radii, type Place } from '@fooddex/core';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { api } from './api';
-import { Header, Icon, s, Title } from './ui';
+import { useNav } from './nav';
+import { Empty, Glyph, Header, Icon, IconButton, Pill, s, SectionTitle, Text } from './ui';
+
+/** Days since a stock check, or null when the place has no check rhythm. */
+export function checkDue(p: Place): boolean {
+  if (!p.check_every_days) return false;
+  if (!p.last_checked_at) return true;
+  const days = (Date.now() - new Date(p.last_checked_at).getTime()) / 86_400_000;
+  return days >= p.check_every_days;
+}
 
 export function HomeScreen() {
   const { t } = useTranslation();
+  const nav = useNav();
   const overview = useQuery({ queryKey: ['overview'], queryFn: api.overview });
   const places = useQuery({ queryKey: ['places'], queryFn: api.places });
   const o = overview.data;
+  const top = places.data?.filter((p) => p.kind === 'place') ?? [];
+  const boxes = (id: number) => places.data?.filter((p) => p.parent_id === id).length ?? 0;
+  const due = top.find(checkDue);
+  const refresh = () => { overview.refetch(); places.refetch(); };
+
   return (
     <View style={s.screen}>
-      <Header><Title>fooddex<Text style={{ color: accents.mint }}>.</Text></Title></Header>
-      <ScrollView contentContainerStyle={s.content}>
-        {overview.isLoading && <Text style={s.empty}>{t('common.loading')}</Text>}
-        {overview.isError && <Text style={s.empty}>{t('common.error')}</Text>}
+      <Header>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Text style={{ fontSize: 22, fontWeight: '700', letterSpacing: -0.6 }}>fooddex<Text style={{ color: accents.mint, fontWeight: '700' }}>.</Text></Text>
+          <IconButton glyph="search" label={t('search.title')} onPress={() => nav.go({ name: 'search' })} />
+        </View>
+      </Header>
+      <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={false} onRefresh={refresh} tintColor={accents.mint} />}>
+        {overview.isError && <Empty>{t('common.error')}</Empty>}
         {o && (
           <>
-            <View style={{ backgroundColor: brand.green, borderRadius: radii.hero, padding: 16, gap: 4 }}>
+            <View style={{ backgroundColor: brand.green, borderRadius: radii.hero, padding: 16, gap: 2, overflow: 'hidden' }}>
+              <View style={{ position: 'absolute', right: -40, bottom: -60, width: 150, height: 150, borderRadius: 75, borderWidth: 18, borderColor: brand.greenPressed }} />
+              <View style={{ position: 'absolute', right: 16, top: 16, width: 40, height: 40, borderRadius: radii.button, backgroundColor: accents.mint, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name="leaf" size={22} color={brand.greenDeep} stroke={2} />
+              </View>
               <Text style={{ color: accents.mint, fontWeight: '600', fontSize: 13 }}>{t('home.thisWeek')}</Text>
-              <Text style={{ color: dark.text, fontSize: 48, fontWeight: '700' }}>
-                {o.use_soon.length} <Text style={{ fontSize: 20 }}>{t('home.toUseUp')}</Text>
+              <Text style={{ fontSize: 48, fontWeight: '700', letterSpacing: -2, lineHeight: 54 }}>
+                {o.use_soon.length}<Text style={{ fontSize: 20, fontWeight: '700', letterSpacing: -0.4 }}>  {t('home.toUseUp')}</Text>
               </Text>
               <Text style={{ color: brand.greenLight, fontSize: 13 }}>{t('home.summary', { low: o.low_stock.length, list: o.open_list_entries })}</Text>
             </View>
+
             <View style={{ flexDirection: 'row', gap: 8 }}>
-              {[[o.item_count, t('home.items'), accents.lilac], [o.open_list_entries, t('home.onList'), accents.butter],
-                [places.data?.length ?? 0, t('home.places'), accents.aqua]].map(([n, label, bg]) => (
-                <View key={String(label)} style={{ flex: 1, backgroundColor: String(bg), borderRadius: radii.card, padding: 12 }}>
-                  <Text style={{ color: dark.ink, fontSize: 24, fontWeight: '700' }}>{n}</Text>
-                  <Text style={{ color: dark.ink, fontSize: 12, fontWeight: '600' }}>{label}</Text>
-                </View>
-              ))}
+              <Stat n={o.item_count} label={t('home.items')} bg={accents.lilac} onPress={() => nav.go({ name: 'search' })} />
+              <Stat n={o.open_list_entries} label={t('home.onList')} bg={accents.butter} onPress={() => nav.tab('list')} />
+              <Stat n={o.low_stock.length} label={t('home.low')} bg={accents.aqua} onPress={() => nav.tab('homie')} />
             </View>
-            {o.use_soon.length > 0 && <Text style={s.h2}>{t('home.useSoon')}</Text>}
-            {o.use_soon.map((i) => {
-              const c = accents[expiryColour(i.days_left)];
-              const k = expiryKey(i.days_left);
-              return (
-                <View key={i.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, borderTopWidth: 1, borderColor: dark.line, paddingTop: 9 }}>
-                  <View style={{ width: 40, height: 40, borderRadius: radii.button, borderWidth: 1.5, borderColor: c, alignItems: 'center', justifyContent: 'center' }}>
-                    <Icon name={i.icon} color={c} />
-                  </View>
-                  <View style={{ flex: 1 }}><Text style={s.text}>{i.product_name}</Text><Text style={s.muted}>{i.place_name}</Text></View>
-                  {k && <Text style={{ backgroundColor: c, color: dark.ink, fontWeight: '700', fontSize: 12, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>{t(k.key, { count: k.count })}</Text>}
-                </View>
-              );
-            })}
+
+            {o.use_soon.length > 0 && <SectionTitle action={t('home.seeAll')} onAction={() => nav.tab('homie')}>{t('home.useSoon')}</SectionTitle>}
+            <View>
+              {o.use_soon.slice(0, 5).map((i) => {
+                const c = accents[expiryColour(i.days_left)];
+                const k = expiryKey(i.days_left);
+                return (
+                  <Pressable key={i.id} onPress={() => nav.go({ name: 'item', id: i.product_id })}
+                    style={({ pressed }) => [s.row, { borderTopWidth: 1, borderColor: dark.line, paddingVertical: 10, opacity: pressed ? 0.7 : 1 }]}>
+                    <View style={{ width: 42, height: 42, borderRadius: radii.button, borderWidth: 1.5, borderColor: c, alignItems: 'center', justifyContent: 'center' }}>
+                      <Icon name={i.icon} color={c} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={s.text}>{i.product_name}</Text>
+                      <Text style={s.muted}>{i.place_name}</Text>
+                    </View>
+                    {k && <Pill colour={c}>{t(k.key, { count: k.count })}</Pill>}
+                  </Pressable>
+                );
+              })}
+            </View>
+            {o.item_count === 0 && <Empty>{t('home.empty')}</Empty>}
           </>
         )}
-        {places.data && <Text style={s.h2}>{t('home.placesTitle')}</Text>}
+
+        {places.data && (
+          <SectionTitle action={due ? t('home.stockCheck', { place: due.name }) : undefined} onAction={() => due && nav.go({ name: 'check', placeId: due.id })}>
+            {t('home.placesTitle')}
+          </SectionTitle>
+        )}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {places.data?.filter((p) => p.kind === 'place').map((p) => (
-            <View key={p.id} style={{ width: '31.5%', backgroundColor: dark.surface, borderRadius: radii.card, borderWidth: 1, borderColor: dark.line, borderTopWidth: 3, borderTopColor: accents[p.colour], padding: 10, gap: 6 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                <Icon name={p.icon} size={20} color={accents[p.colour]} />
-                <Text style={{ color: dark.text, fontSize: 18, fontWeight: '700' }}>{p.item_count}</Text>
-              </View>
-              <Text style={{ color: dark.text, fontSize: 13, fontWeight: '600' }}>{p.name}</Text>
-            </View>
-          ))}
+          {top.map((p) => {
+            const c = accents[p.colour];
+            const n = boxes(p.id);
+            const sub = p.use_soon_count > 0 ? t('home.expiring', { count: p.use_soon_count })
+              : checkDue(p) ? t('home.checkDue') : n > 0 ? t('home.boxes', { count: n }) : t('home.allFine');
+            const subColour = p.use_soon_count > 0 ? accents.rose : checkDue(p) ? accents.butter : dark.muted;
+            return (
+              <Pressable key={p.id} onPress={() => nav.go({ name: 'place', id: p.id })} accessibilityRole="button"
+                style={({ pressed }) => ({ width: '31.6%', backgroundColor: dark.surface, borderRadius: radii.card, borderWidth: 1, borderColor: dark.line, borderTopWidth: 3, borderTopColor: c, padding: 10, gap: 4, opacity: pressed ? 0.75 : 1 })}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                  <Icon name={p.icon} size={20} color={c} />
+                  <Text style={{ fontSize: 18, fontWeight: '700' }}>{p.item_count}</Text>
+                </View>
+                <Text style={{ fontSize: 14, fontWeight: '600' }} numberOfLines={1}>{p.name}</Text>
+                <Text style={{ fontSize: 11, color: subColour }} numberOfLines={1}>{sub}</Text>
+              </Pressable>
+            );
+          })}
+          <Pressable onPress={() => nav.go({ name: 'place', id: 0 })} accessibilityRole="button" accessibilityLabel={t('place.new')}
+            style={{ width: '31.6%', minHeight: 86, borderRadius: radii.card, borderWidth: 1.5, borderStyle: 'dashed', borderColor: dark.lineStrong, alignItems: 'center', justifyContent: 'center', gap: 4 }}>
+            <Glyph name="plus" size={20} color={dark.muted} />
+            <Text style={{ fontSize: 12, color: dark.muted }}>{t('place.new')}</Text>
+          </Pressable>
         </View>
       </ScrollView>
     </View>
+  );
+}
+
+function Stat({ n, label, bg, onPress }: { n: number; label: string; bg: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => ({ flex: 1, backgroundColor: bg, borderRadius: radii.card, padding: 12, opacity: pressed ? 0.8 : 1 })}>
+      <Text style={{ color: dark.ink, fontSize: 24, fontWeight: '700' }}>{n}</Text>
+      <Text style={{ color: dark.ink, fontSize: 12, fontWeight: '600' }}>{label}</Text>
+    </Pressable>
   );
 }

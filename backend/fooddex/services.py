@@ -78,6 +78,8 @@ def use(s: Session, item: StockItem, amount: float, entry_uid: str | None = None
     s.flush()
     left = in_stock(s, product.id)
     added = None
+    if not product.auto_list:
+        return left, None
     if left <= 0:
         added = put_on_list(s, product, "used_up", entry_uid)
     elif product.min_stock and left <= product.min_stock:
