@@ -9,7 +9,7 @@ import { Pressable, ScrollView, Share, View } from 'react-native';
 import { api, onWeb } from './api';
 import { useNav } from './nav';
 import {
-  BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Sheet, Stepper, Text, useWide,
+  BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Segmented, Sheet, Stepper, Text, useWide,
 } from './ui';
 
 /** A type's colour, or its category's. */
@@ -199,6 +199,7 @@ export function TypeScreen({ id }: { id: number }) {
   const qc = useQueryClient();
   const type = useQuery({ queryKey: ['type', id], queryFn: () => api.itemType(id) });
   const [editing, setEditing] = useState(false);
+  const [tab, setTab] = useState<'overview' | 'products'>('overview');
   const update = useMutation({ mutationFn: (p: Parameters<typeof api.updateType>[1]) => api.updateType(id, p), onSuccess: () => qc.invalidateQueries() });
   const remove = useMutation({ mutationFn: () => api.deleteType(id), onSuccess: () => { qc.invalidateQueries(); nav.back(); } });
   const x = type.data;
@@ -221,8 +222,11 @@ export function TypeScreen({ id }: { id: number }) {
             </View>
           </View>
         </View>
+        <Segmented value={tab} onChange={setTab} style={{ marginTop: 12 }}
+          options={[['overview', t('type.tabOverview')], ['products', t('type.tabProducts'), x.products.length]]} />
       </BackHeader>
       <ScrollView contentContainerStyle={s.content}>
+        {tab === 'overview' && <>
         <Card style={{ paddingVertical: 4, gap: 0 }}>
           <Check label={t('type.autoList')} value={x.auto_list} onChange={(v) => update.mutate({ auto_list: v })} />
           <View style={s.divider} />
@@ -234,9 +238,19 @@ export function TypeScreen({ id }: { id: number }) {
             <Stepper value={x.min_stock} onMinus={() => update.mutate({ min_stock: Math.max(0, x.min_stock - 1) })} onPlus={() => update.mutate({ min_stock: x.min_stock + 1 })} />
           </View>
         </Card>
+        {x.products.length > 1 && (
+          <Choice label={t('type.usual')} value={x.preferred_product_id} onChange={(v) => update.mutate({ preferred_product_id: v })}
+            options={[[null, t('type.usualNone')], ...x.products.map((p) => [p.id, p.brand ? `${p.brand} · ${p.name}` : p.name] as [number, string])]} />
+        )}
+        {x.key ? (
+          <Button kind="quiet" label={t(x.hidden ? 'type.show' : 'type.hide')} onPress={() => update.mutate({ hidden: !x.hidden })} />
+        ) : (
+          <Button kind="danger" label={t('type.delete')} onPress={() => remove.mutate()} />
+        )}
+        <Text style={s.muted}>{t(x.key ? 'type.hideHint' : 'type.deleteHint')}</Text>
+        </>}
 
-        <SectionTitle>{t('catalog.products')}</SectionTitle>
-        {x.products.length === 0 ? <Empty>{t('catalog.noProducts', { name })}</Empty> : (
+        {tab === 'products' && (x.products.length === 0 ? <Empty>{t('catalog.noProducts', { name })}</Empty> : (
           <Card style={{ paddingVertical: 4, gap: 0 }}>
             {x.products.map((p, n) => (
               <Pressable key={p.id} onPress={() => nav.go({ name: 'item', id: p.id })} accessibilityRole="button"
@@ -251,18 +265,7 @@ export function TypeScreen({ id }: { id: number }) {
               </Pressable>
             ))}
           </Card>
-        )}
-        {x.products.length > 1 && (
-          <Choice label={t('type.usual')} value={x.preferred_product_id} onChange={(v) => update.mutate({ preferred_product_id: v })}
-            options={[[null, t('type.usualNone')], ...x.products.map((p) => [p.id, p.brand ? `${p.brand} · ${p.name}` : p.name] as [number, string])]} />
-        )}
-
-        {x.key ? (
-          <Button kind="quiet" label={t(x.hidden ? 'type.show' : 'type.hide')} onPress={() => update.mutate({ hidden: !x.hidden })} />
-        ) : (
-          <Button kind="danger" label={t('type.delete')} onPress={() => remove.mutate()} />
-        )}
-        <Text style={s.muted}>{t(x.key ? 'type.hideHint' : 'type.deleteHint')}</Text>
+        ))}
       </ScrollView>
       <TypeSheet type={x} open={editing} onClose={() => setEditing(false)} />
     </View>
