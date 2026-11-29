@@ -15,12 +15,40 @@ import {
 
 const placeIcons = ['milk', 'snow', 'jar', 'wine', 'leaf', 'bottle', 'box', 'shelf', 'can', 'bread', 'pill', 'spray'];
 const GROUP_KEY = 'fooddex.placeGroups';
+const SORT_KEY = 'fooddex.placeSort';
+type Sort = 'expiry' | 'name' | 'amount' | 'newest';
+const sorts: Sort[] = ['expiry', 'name', 'amount', 'newest'];
 
-/** Whether places list their items by category; remembered on this device. */
-function useGrouped(): [boolean, (v: boolean) => void] {
-  const [grouped, setGrouped] = useState(true);
-  useEffect(() => { storage.get(GROUP_KEY).then((v) => { if (v !== null) setGrouped(v === '1'); }).catch(() => {}); }, []);
-  return [grouped, (v) => { setGrouped(v); storage.set(GROUP_KEY, v ? '1' : '0').catch(() => {}); }];
+/** A setting for how places list their items, remembered on this device. */
+function useRemembered<T extends string>(key: string, initial: T, valid: (v: string) => boolean): [T, (v: T) => void] {
+  const [value, setValue] = useState<T>(initial);
+  useEffect(() => { storage.get(key).then((v) => { if (v !== null && valid(v)) setValue(v as T); }).catch(() => {}); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return [value, (v) => { setValue(v); storage.set(key, v).catch(() => {}); }];
+}
+
+/** Soonest expiry first (no date last), A to Z, most first, or last added first. */
+function sortStock(items: StockItem[], by: Sort): StockItem[] {
+  const out = [...items];
+  if (by === 'expiry') out.sort((a, b) => (a.days_left ?? 1e6) - (b.days_left ?? 1e6) || a.product_name.localeCompare(b.product_name));
+  if (by === 'name') out.sort((a, b) => a.product_name.localeCompare(b.product_name));
+  if (by === 'amount') out.sort((a, b) => b.quantity - a.quantity || a.product_name.localeCompare(b.product_name));
+  if (by === 'newest') out.sort((a, b) => b.id - a.id);
+  return out;
+}
+
+/** One row of small toggle chips. */
+function Chips<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  return (
+    <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', flexWrap: 'wrap' }} accessibilityRole="radiogroup" accessibilityLabel={label}>
+      <Text style={{ fontSize: 12, color: dark.muted, width: 64 }}>{label}</Text>
+      {options.map(([v, text]) => (
+        <Pressable key={v} onPress={() => onChange(v)} accessibilityRole="radio" accessibilityState={{ selected: value === v }}
+          style={{ height: 32, paddingHorizontal: 12, borderRadius: radii.chip, justifyContent: 'center', backgroundColor: value === v ? dark.text : dark.surface }}>
+          <Text style={{ fontSize: 13, fontWeight: '600', color: value === v ? dark.ink : dark.muted }}>{text}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
 }
 
 const boxIcons = ['box', 'snow', 'shelf', 'jar', 'basket', 'can', 'milk', 'bread', 'meat', 'fish', 'apple', 'pill'];
@@ -41,7 +69,8 @@ export function PlaceScreen({ id }: { id: number }) {
   const [editing, setEditing] = useState(false);
   const [look, setLook] = useState<number | null>(null);
   const [newBox, setNewBox] = useState(false);
-  const [grouped, setGrouped] = useGrouped();
+  const [group, setGroup] = useRemembered<'category' | 'none'>(GROUP_KEY, 'category', (v) => v === 'category' || v === 'none');
+  const [sort, setSort] = useRemembered<Sort>(SORT_KEY, 'expiry', (v) => (sorts as string[]).includes(v));
 
   if (id === 0) return <PlaceForm onDone={(newId) => nav.replace({ name: 'place', id: newId })} />;
   const p = place.data;
@@ -53,8 +82,10 @@ export function PlaceScreen({ id }: { id: number }) {
   const soon = p.stock.filter((i) => i.days_left !== null && i.days_left <= 3).length;
   const checked = p.last_checked_at ? ago(p.last_checked_at, t) : null;
   const kicker = [p.label_code ? t('place.opened') : null, parent?.name].filter(Boolean).join(' · ');
+  const grouped = group === 'category';
+  const sorted = sortStock(p.stock, sort);
   const groups = new Map<string, StockItem[]>();
-  for (const i of p.stock) groups.set(i.category, [...(groups.get(i.category) ?? []), i]);
+  for (const i of sorted) groups.set(i.category, [...(groups.get(i.category) ?? []), i]);
   const cats = [...groups].sort(([a], [b]) => a.localeCompare(b));
   const row = (i: StockItem, n: number) => {
     const c = accents[expiryColour(i.days_left)];
@@ -98,14 +129,11 @@ export function PlaceScreen({ id }: { id: number }) {
         </View>
 
         <SectionTitle action={t('catalog.title')} onAction={() => nav.go({ name: 'catalog' })}>{t('place.inHere')}</SectionTitle>
-        {cats.length > 1 && (
-          <View style={{ flexDirection: 'row', gap: 6 }} accessibilityRole="radiogroup">
-            {([[true, t('place.byCategory')], [false, t('place.allItems')]] as [boolean, string][]).map(([v, label]) => (
-              <Pressable key={label} onPress={() => setGrouped(v)} accessibilityRole="radio" accessibilityState={{ selected: grouped === v }}
-                style={{ height: 32, paddingHorizontal: 12, borderRadius: radii.chip, justifyContent: 'center', backgroundColor: grouped === v ? dark.text : dark.surface }}>
-                <Text style={{ fontSize: 13, fontWeight: '600', color: grouped === v ? dark.ink : dark.muted }}>{label}</Text>
-              </Pressable>
-            ))}
+        {p.stock.length > 1 && (
+          <View style={{ gap: 6 }}>
+            {cats.length > 1 && <Chips label={t('place.group')} value={group} onChange={setGroup}
+              options={[['category', t('place.byCategory')], ['none', t('place.allItems')]]} />}
+            <Chips label={t('place.sort')} value={sort} onChange={setSort} options={sorts.map((x) => [x, t(`place.sort_${x}`)] as [Sort, string])} />
           </View>
         )}
         {p.stock.length > 0 ? (grouped && cats.length > 1 ? cats.map(([cat, items]) => {
@@ -120,7 +148,7 @@ export function PlaceScreen({ id }: { id: number }) {
               <Card style={{ paddingVertical: 4, gap: 0, borderLeftWidth: 3, borderLeftColor: cc }}>{items.map(row)}</Card>
             </View>
           );
-        }) : <Card style={{ paddingVertical: 4, gap: 0 }}>{p.stock.map(row)}</Card>
+        }) : <Card style={{ paddingVertical: 4, gap: 0 }}>{sorted.map(row)}</Card>
         ) : <Empty>{t(p.kind === 'box' ? 'place.emptyBox' : 'place.empty')}</Empty>}
 
         {p.kind === 'place' && (
