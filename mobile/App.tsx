@@ -19,6 +19,7 @@ import { CheckScreen, PlaceScreen } from './src/PlaceScreen';
 import { ScanScreen } from './src/ScanScreen';
 import { SyncBar } from './src/SyncBar';
 import { CatalogScreen, TypeScreen } from './src/TypeScreen';
+import { LabelLinkScreen, LabelsScreen } from './src/LabelsScreen';
 import { ChainScreen, StoreScreen, StoresScreen } from './src/StoresScreens';
 import { AboveKeyboard, Glyph, SheetHost, Text, useKeyboardHeight, useWide, type Glyph as G } from './src/ui';
 
@@ -130,6 +131,8 @@ function Screen({ route: r, onSignedOut }: { route: Route; onSignedOut: () => vo
     case 'check': return <CheckScreen key={r.placeId} placeId={r.placeId} />;
     case 'catalog': return <CatalogScreen />;
     case 'type': return <TypeScreen key={r.id} id={r.id} />;
+    case 'labels': return <LabelsScreen />;
+    case 'label': return <LabelLinkScreen key={r.code} code={r.code} />;
   }
 }
 

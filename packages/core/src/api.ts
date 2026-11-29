@@ -199,6 +199,8 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     deletePrice: (id: number) => call(none, 'DELETE', `/prices/${id}`),
     /** The household's own items in the starter catalog's format, to learn from (owner only). */
     exportCustomTypes: () => call(z.object({ items: z.array(CustomTypeExport) }), 'GET', '/types/custom/export'),
+    /** Places and boxes to print labels for; the ones without a code get one. */
+    makeLabels: (placeIds: number[]) => call(z.array(Place), 'POST', '/places/labels', { place_ids: placeIds }),
   };
 }
 
