@@ -414,3 +414,24 @@ def test_wait_needs_sign_in(anon):
 def _cookie(client) -> dict:
     c = next(iter(client._cookies.values()))
     return {"key": c.key, "value": c.value, "domain": c.domain}
+
+
+def test_fill_level_and_size_sync_offline(client, stocked):
+    results = push(client, act("stock.update", stocked["stock"], fill_percent=10, package_amount=1, package_unit="l"))
+    assert results[0]["status"] == "applied"
+    row = next(x for x in pull(client)["changes"]["stock"] if x["uid"] == stocked["stock"])
+    assert (row["fill_percent"], row["package_amount"], row["package_unit"]) == (10, 1, "l")
+    # A new batch added offline can come with its fill level.
+    new = uid()
+    add = act(
+        "stock.add",
+        new,
+        product_uid=stocked["product"],
+        place_uid=stocked["place"],
+        package_amount=5,
+        package_unit="dl",
+        fill_percent=50,
+    )
+    assert push(client, add)[0]["status"] == "applied"
+    row = next(x for x in pull(client)["changes"]["stock"] if x["uid"] == new)
+    assert (row["fill_percent"], row["package_amount"], row["package_unit"]) == (50, 5, "dl")

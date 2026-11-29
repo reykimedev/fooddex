@@ -106,6 +106,9 @@ def stock(s: StockItem, today: date | None = None) -> dict:
         "days_left": days,
         "opened_on": s.opened_on.isoformat() if s.opened_on else None,
         "colour": s.product.colour or (s.product.type.colour if s.product.type else None),
+        "package_amount": s.package_amount,
+        "package_unit": s.package_unit,
+        "fill_percent": s.fill_percent,
     }
 
 
@@ -166,6 +169,9 @@ def entry(e: ListEntry) -> dict:
         "chain_name": e.chain.name if e.chain else None,
         "amount": e.amount,
         "unit": e.unit,
+        # The linked product's size ("500 g"), so the list says which pack to get.
+        "package_amount": e.product.package_amount if e.product else None,
+        "package_unit": e.product.package_unit if e.product else None,
     }
 
 

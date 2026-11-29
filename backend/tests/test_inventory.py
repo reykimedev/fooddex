@@ -1,7 +1,6 @@
 from datetime import date, timedelta
 
 import httpx
-
 from fooddex import off
 
 
@@ -160,3 +159,38 @@ def test_a_printed_label_link_opens_its_box(client, fridge):
 def test_labels_need_places(client):
     assert client.post("/api/places/labels", json={"place_ids": []}).status_code == 422
     assert client.post("/api/places/labels", json={"place_ids": [999]}).status_code == 404
+
+
+def test_stock_takes_the_product_package_size(client, fridge):
+    p = client.post("/api/products", json={"name": "Pasta", "package_amount": 500, "package_unit": "g"}).get_json()
+    a = client.post("/api/stock", json={"product_id": p["id"], "place_id": fridge["id"]}).get_json()
+    assert (a["package_amount"], a["package_unit"], a["fill_percent"]) == (500, "g", None)
+    b = client.post("/api/stock", json={"product_id": p["id"], "place_id": fridge["id"]}).get_json()
+    assert b["id"] == a["id"] and b["quantity"] == 2
+    # Another package size is another batch.
+    big = {"product_id": p["id"], "place_id": fridge["id"], "package_amount": 1, "package_unit": "kg"}
+    c = client.post("/api/stock", json=big).get_json()
+    assert c["id"] != a["id"] and (c["package_amount"], c["package_unit"]) == (1, "kg")
+
+
+def test_fill_level_is_set_kept_on_top_up_and_cleared_when_one_is_used(client, fridge):
+    p = client.post("/api/products", json={"name": "Paprika", "package_amount": 40, "package_unit": "g"}).get_json()
+    item = client.post("/api/stock", json={"product_id": p["id"], "place_id": fridge["id"]}).get_json()
+    r = client.patch(f"/api/stock/{item['id']}", json={"fill_percent": 25})
+    assert r.status_code == 200 and r.get_json()["fill_percent"] == 25
+    topped = client.post("/api/stock", json={"product_id": p["id"], "place_id": fridge["id"]}).get_json()
+    assert topped["quantity"] == 2 and topped["fill_percent"] == 25
+    client.post(f"/api/stock/{item['id']}/use", json={"amount": 1})
+    left = client.get(f"/api/stock?product_id={p['id']}").get_json()[0]
+    assert left["quantity"] == 1 and left["fill_percent"] is None
+
+
+def test_stock_patch_checks_values(client, fridge, milk):
+    item = client.post("/api/stock", json={"product_id": milk["id"], "place_id": fridge["id"]}).get_json()
+    assert client.patch(f"/api/stock/{item['id']}", json={"fill_percent": 120}).status_code == 422
+    assert client.patch(f"/api/stock/{item['id']}", json={"quantity": 3}).status_code == 422
+    r = client.patch(f"/api/stock/{item['id']}", json={"package_amount": 1, "package_unit": "l"}).get_json()
+    assert (r["package_amount"], r["package_unit"]) == (1, "l")
+    r = client.patch(f"/api/stock/{item['id']}", json={"package_amount": None}).get_json()
+    assert (r["package_amount"], r["package_unit"]) == (None, None)
+    assert client.patch("/api/stock/999", json={"fill_percent": 50}).status_code == 404

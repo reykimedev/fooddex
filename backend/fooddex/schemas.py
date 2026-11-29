@@ -130,6 +130,18 @@ class StockIn(In):
     quantity: float = Field(default=1, gt=0, le=10000)
     unit: str = Field(default="pcs", max_length=16)
     expires_on: date | None = None
+    # Empty takes the product's package size.
+    package_amount: float | None = Field(default=None, gt=0, le=100000)
+    package_unit: str | None = Field(default=None, max_length=16)
+    fill_percent: int | None = Field(default=None, ge=0, le=100)
+
+
+class StockPatch(In):
+    """Package size and how full the open one is. Amounts change only through add and use."""
+
+    package_amount: float | None = Field(default=None, gt=0, le=100000)
+    package_unit: str | None = Field(default=None, max_length=16)
+    fill_percent: int | None = Field(default=None, ge=0, le=100)
 
 
 class StockUse(In):
@@ -253,6 +265,7 @@ ACTION_TYPES = (
     "stock.add",
     "stock.use",
     "stock.move",
+    "stock.update",
 )
 
 
@@ -370,6 +383,9 @@ class SyncStockAdd(In):
     quantity: float = Field(default=1, gt=0, le=10000)
     unit: str = Field(default="pcs", max_length=16)
     expires_on: date | None = None
+    package_amount: float | None = Field(default=None, gt=0, le=100000)
+    package_unit: str | None = Field(default=None, max_length=16)
+    fill_percent: int | None = Field(default=None, ge=0, le=100)
 
 
 class SyncStockUse(StockUse):

@@ -267,6 +267,18 @@ def move_stock(sid: int):
         return jsonify(serialize.stock(item))
 
 
+@api.patch("/stock/<int:sid>")
+def update_stock(sid: int):
+    """Package size and how full the open one is ("spices almost empty")."""
+    data = body(schemas.StockPatch)
+    with db().session() as s:
+        item = s.get(StockItem, sid) or _raise(not_found("Stock item"))
+        services.update_stock(item, data.model_dump(exclude_unset=True))
+        s.flush()
+        s.refresh(item)
+        return jsonify(serialize.stock(item))
+
+
 @api.get("/overview")
 def overview():
     """Everything the home screen shows in one call."""
