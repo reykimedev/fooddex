@@ -71,16 +71,61 @@ class ListIn(In):
     name: str = Field(min_length=1, max_length=60)
 
 
+class ListPatch(In):
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    auto_store: bool | None = None
+
+
+class ChainIn(In):
+    name: str = Field(min_length=1, max_length=80)
+    colour: Colour = "mint"
+
+
+class ChainPatch(In):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    colour: Colour | None = None
+
+
 class StoreIn(In):
     name: str = Field(min_length=1, max_length=80)
-    branch: str | None = Field(default=None, max_length=80)
-    category_order: list[str] = Field(default_factory=list, max_length=100)
+    chain_id: int | None = None
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
 
 
-class StoreOrder(In):
-    category_order: list[str] = Field(max_length=100)
+class StorePatch(In):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+
+
+class AisleIn(In):
+    """Exactly one owner: a chain, or a branch with its own aisles."""
+
+    chain_id: int | None = None
+    store_id: int | None = None
+    name: str = Field(min_length=1, max_length=60)
+    categories: list[str] = Field(default_factory=list, max_length=50)
+
+
+class AislePatch(In):
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    categories: list[str] | None = Field(default=None, max_length=50)
+
+
+class AisleOrder(In):
+    aisle_ids: list[int] = Field(min_length=1, max_length=100)
+
+
+class PlacementIn(In):
+    chain_id: int | None = None
+    store_id: int | None = None
+    item: str = Field(min_length=1, max_length=160)
+    aisle_name: str = Field(min_length=1, max_length=60)
+
+
+class ListStoresIn(In):
+    store_ids: list[int] = Field(max_length=50)
 
 
 class EntryIn(In):
@@ -88,6 +133,7 @@ class EntryIn(In):
     note: str = Field(default="", max_length=500)
     category: str = Field(default="Other", max_length=60)
     product_id: int | None = None
+    chain_id: int | None = None
 
 
 class EntryPatch(In):
@@ -95,3 +141,4 @@ class EntryPatch(In):
     note: str | None = Field(default=None, max_length=500)
     category: str | None = Field(default=None, max_length=60)
     done: bool | None = None
+    chain_id: int | None = None

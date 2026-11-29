@@ -29,3 +29,13 @@ test('tokens', () => {
 test('german and english have the same keys', () => {
   assert.deepEqual(Object.keys(resources.de.translation).sort(), Object.keys(resources.en.translation).sort());
 });
+
+test('nearby stores: only the list stores, nearest first', async () => {
+  const { nearbyStores, distance } = await import('./location.ts');
+  const st = (id: number, latitude: number | null, longitude: number | null) =>
+    ({ id, chain_id: null, chain_name: null, name: `S${id}`, label: `S${id}`, own_aisles: false, latitude, longitude });
+  const here = { latitude: 47.3769, longitude: 8.5417 };
+  assert.ok(Math.abs(distance(here, { latitude: 47.3778, longitude: 8.5417 }) - 100) < 2);
+  const found = nearbyStores([st(1, 47.3778, 8.5417), st(2, 47.3772, 8.5417), st(3, 47.39, 8.54), st(4, null, null)], here);
+  assert.deepEqual(found.map((s) => s.id), [2, 1]);
+});

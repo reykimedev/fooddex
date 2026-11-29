@@ -61,24 +61,58 @@ export const ListEntry = z.object({
   category: z.string(),
   done: z.boolean(),
   reason: z.enum(['manual', 'used_up', 'restock']),
+  chain_id: z.number().nullable(),
+  chain_name: z.string().nullable(),
 });
 export type ListEntry = z.infer<typeof ListEntry>;
 
 export const Store = z.object({
   id: z.number(),
-  list_id: z.number(),
+  chain_id: z.number().nullable(),
+  chain_name: z.string().nullable(),
   name: z.string(),
-  branch: z.string().nullable(),
-  category_order: z.array(z.string()),
+  label: z.string(),
+  own_aisles: z.boolean(),
   latitude: z.number().nullable(),
   longitude: z.number().nullable(),
 });
 export type Store = z.infer<typeof Store>;
 
+export const Aisle = z.object({
+  id: z.number(),
+  chain_id: z.number().nullable(),
+  store_id: z.number().nullable(),
+  name: z.string(),
+  position: z.number(),
+  categories: z.array(z.string()),
+});
+export type Aisle = z.infer<typeof Aisle>;
+
+export const Placement = z.object({
+  id: z.number(),
+  chain_id: z.number().nullable(),
+  store_id: z.number().nullable(),
+  item: z.string(),
+  aisle_name: z.string(),
+});
+export type Placement = z.infer<typeof Placement>;
+
+export const Chain = z.object({ id: z.number(), name: z.string(), colour: Colour, stores: z.array(Store) });
+export type Chain = z.infer<typeof Chain>;
+
+export const StoreDetail = Store.extend({
+  aisles: z.array(Aisle),
+  aisles_from: z.enum(['chain', 'store']),
+  placements: z.array(Placement),
+  chain_placements: z.array(Placement),
+});
+export type StoreDetail = z.infer<typeof StoreDetail>;
+
 export const ShoppingList = z.object({
   id: z.number(),
   name: z.string(),
   position: z.number(),
+  auto_store: z.boolean(),
   open_count: z.number(),
 });
 export type ShoppingList = z.infer<typeof ShoppingList>;
@@ -86,7 +120,9 @@ export type ShoppingList = z.infer<typeof ShoppingList>;
 export const ListDetail = ShoppingList.extend({
   store: Store.nullable(),
   stores: z.array(Store),
-  groups: z.array(z.object({ category: z.string(), entries: z.array(ListEntry) })),
+  groups: z.array(
+    z.object({ title: z.string(), aisle_id: z.number().nullable(), only_at: z.string().nullable(), entries: z.array(ListEntry) }),
+  ),
 });
 export type ListDetail = z.infer<typeof ListDetail>;
 

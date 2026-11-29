@@ -12,7 +12,7 @@ from sqlalchemy import select
 
 from fooddex.config import Settings
 from fooddex.db import Database
-from fooddex.models import ListEntry, Place, Product, ShoppingList, StockItem, Store
+from fooddex.models import Aisle, ListEntry, Place, Product, ShoppingList, StockItem, Store, StoreChain
 
 
 def migrate() -> None:
@@ -52,17 +52,31 @@ def seed() -> None:
         )
         s.add_all([groceries, hardware, ikea])
         s.flush()
-        s.add(
-            Store(
-                list_id=groceries.id,
-                name="Migros",
-                branch="Altstadt",
-                category_order=["Fruit and veg", "Bakery", "Dairy", "Meat and fish", "Frozen", "Drinks"],
-            )
-        )
-        s.add(
-            Store(list_id=hardware.id, name="Hardware store", category_order=["Screws and fixings", "Paint", "Garden"])
-        )
+        migros = StoreChain(name="Migros", colour="butter")
+        hw = StoreChain(name="Hardware store", colour="sky")
+        s.add_all([migros, hw])
+        s.flush()
+        aisles = [
+            ("Fruit and veg", ["Fruit and veg"]),
+            ("Bakery", ["Bakery"]),
+            ("Dairy and eggs", ["Dairy"]),
+            ("Meat and fish", ["Meat and fish"]),
+            ("Frozen", ["Frozen"]),
+            ("Drinks", ["Drinks"]),
+        ]
+        for k, (name, cats) in enumerate(aisles):
+            s.add(Aisle(chain_id=migros.id, name=name, position=k, categories=cats))
+        for k, (name, cats) in enumerate(
+            [("Fixings", ["Screws and fixings"]), ("Paint", ["Paint"]), ("Garden", ["Garden"])]
+        ):
+            s.add(Aisle(chain_id=hw.id, name=name, position=k, categories=cats))
+        altstadt = Store(chain_id=migros.id, name="Altstadt")
+        bahnhof = Store(chain_id=migros.id, name="Bahnhof")
+        hw_branch = Store(chain_id=hw.id, name="Centre")
+        s.add_all([altstadt, bahnhof, hw_branch])
+        s.flush()
+        groceries.stores = [altstadt, bahnhof]
+        hardware.stores = [hw_branch]
         stock = [
             ("Greek yogurt 500 g", "Dairy", "cup", "Fridge", 1, 1),
             ("Spinach 200 g", "Fruit and veg", "leaf", "Fridge", 1, 2),
