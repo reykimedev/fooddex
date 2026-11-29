@@ -7,8 +7,9 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { api } from './api';
 import { checkDue } from './HomeScreen';
 import { itemColour, ItemSheetById } from './ItemScreen';
+import { LooseForm } from './LooseForm';
 import { useNav } from './nav';
-import { batchSize, FillBehind, StockSheet } from './StockSheet';
+import { batchSize, FillBehind } from './StockSheet';
 import { storage } from './storage';
 import { putOnList } from './toList';
 import {
@@ -83,12 +84,12 @@ export function PlaceScreen({ id }: { id: number }) {
   const [moving, setMoving] = useState(false);
   const togglePick = (sid: number) => setPicked((o) => { const n = new Set(o ?? []); if (n.has(sid)) n.delete(sid); else n.add(sid); return n; });
   const [newBox, setNewBox] = useState(false);
+  const [loose, setLoose] = useState(false); // adding fresh produce, without a code
   const [group, setGroup] = useRemembered<'category' | 'none'>(GROUP_KEY, 'category', (v) => v === 'category' || v === 'none');
   const [closedRaw, setClosedRaw] = useRemembered<string>(CLOSED_KEY, '[]', (v) => v.startsWith('['));
   const closed = new Set<string>(JSON.parse(closedRaw) as string[]);
   const toggleCat = (c: string) => { const n = new Set(closed); if (n.has(c)) n.delete(c); else n.add(c); setClosedRaw(JSON.stringify([...n])); };
   const [sort, setSort] = useRemembered<Sort>(SORT_KEY, 'expiry', (v) => (sorts as string[]).includes(v));
-  const [batch, setBatch] = useState<StockItem | null>(null);
 
   if (id === 0) return <PlaceForm onDone={(newId) => nav.replace({ name: 'place', id: newId })} />;
   const p = place.data;
@@ -137,12 +138,10 @@ export function PlaceScreen({ id }: { id: number }) {
           <View style={{ flex: 1 }}>
             <Text style={s.text} numberOfLines={1}>{i.product_name}</Text>
             {i.quantity <= 0 ? <Text style={s.muted}>{t('place.noneLeft')}</Text> : (
-              /* The line under the name opens size and fill level (long-press is for moving). */
-              <Pressable onPress={() => setBatch(i)} hitSlop={6} accessibilityRole="button" accessibilityLabel={t('stock.edit')}>
-                <Text style={[s.muted, k && i.days_left !== null && i.days_left <= 3 ? { color: c } : null]} numberOfLines={1}>
-                  {[k ? t(k.key, { count: k.count }) : t('place.noDate'), batchSize(i), i.fill_percent !== null ? t('stock.fillLeft', { percent: i.fill_percent }) : null, i.opened_on ? t('place.opened') : null].filter(Boolean).join(' · ')}
-                </Text>
-              </Pressable>
+              /* Shown only: size and fill level are set on the item page (one tap target per row). */
+              <Text style={[s.muted, k && i.days_left !== null && i.days_left <= 3 ? { color: c } : null]} numberOfLines={1}>
+                {[k ? t(k.key, { count: k.count }) : t('place.noDate'), batchSize(i), i.fill_percent !== null ? t('stock.fillLeft', { percent: i.fill_percent }) : null, i.opened_on ? t('place.opened') : null].filter(Boolean).join(' · ')}
+              </Text>
             )}
           </View>
         </Pressable>
@@ -167,6 +166,7 @@ export function PlaceScreen({ id }: { id: number }) {
           <Button kind="light" icon="scan" label={t('place.scanIn')} style={{ flex: 1 }} onPress={() => nav.go({ name: 'scan', mode: 'add', placeId: p.id })} />
           {p.kind === 'place' && <Button kind="quiet" icon="plus" label={t('place.addBox')} style={{ flex: 1 }} onPress={() => setNewBox(true)} />}
         </View>
+        <Button kind="quiet" icon="plus" label={t('place.addLoose')} onPress={() => setLoose(true)} />
 
         <SectionTitle action={t('catalog.title')} onAction={() => nav.go({ name: 'catalog' })}>{t('place.inHere')}</SectionTitle>
         {p.stock.length > 8 && <Field value={q} onChange={setQ} placeholder={t('place.search', { count: p.stock.length })} />}
@@ -240,7 +240,6 @@ export function PlaceScreen({ id }: { id: number }) {
       <Sheet open={moving} onClose={() => setMoving(false)}>
         {moving && picked && <MoveForm from={p} stockIds={[...picked]} onDone={(to) => { setMoving(false); setPicked(null); refresh(); if (to) nav.go({ name: 'place', id: to }); }} />}
       </Sheet>
-      <StockSheet item={batch} onClose={() => setBatch(null)} />
       <Sheet open={removing} onClose={() => setRemoving(false)}>
         {removing && picked && (
           <RemoveForm place={p.name} items={p.stock.filter((i) => picked.has(i.id))} onDone={(gone) => { setRemoving(false); if (gone) { setPicked(null); refresh(); } }} />
@@ -248,6 +247,9 @@ export function PlaceScreen({ id }: { id: number }) {
       </Sheet>
       <Sheet open={usedUp !== null} onClose={() => setUsedUp(null)}>
         {usedUp && <UsedUpForm item={usedUp.item} listed={usedUp.listed} onDone={() => { setUsedUp(null); refresh(); }} />}
+      </Sheet>
+      <Sheet open={loose} onClose={() => setLoose(false)}>
+        {loose && <LooseForm placeId={p.id} onDone={(added) => { setLoose(false); if (added) refresh(); }} />}
       </Sheet>
       <Sheet open={newBox} onClose={() => setNewBox(false)}>
         {newBox && <NewBoxForm parent={p} onDone={(boxId) => { setNewBox(false); if (boxId) nav.go({ name: 'place', id: boxId }); }} />}

@@ -445,9 +445,11 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       ),
     addStock: async (s) => {
       const t = engine.view;
+      const productUid = uidFor(t, 'products', s.product_id);
+      const placeUid = uidFor(t, 'places', s.place_id);
       const uid = await queue('stock.add', {
-        product_uid: uidFor(t, 'products', s.product_id),
-        place_uid: uidFor(t, 'places', s.place_id),
+        product_uid: productUid,
+        place_uid: placeUid,
         quantity: s.quantity,
         unit: s.unit,
         expires_on: s.expires_on,
@@ -455,7 +457,13 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
         package_unit: s.package_unit,
         fill_percent: s.fill_percent,
       });
-      return after((v) => stockOut(v, v.stock[uid]));
+      // A second one of the same thing joins the batch already there, so no row has the new uid.
+      return after((v) => {
+        const rows = Object.values(v.stock).filter((r) => r.product_uid === productUid && r.place_uid === placeUid);
+        const row = v.stock[engine.resolve(uid)] ?? rows.find((r) => r.expires_on === (s.expires_on ?? null)) ?? rows[0];
+        if (!row) throw new Error('stock.add left no row');
+        return stockOut(v, row);
+      });
     },
     useStock: async (id, amount = 1): Promise<UseResult> => {
       const t = engine.view;

@@ -271,6 +271,25 @@ test('the offline client answers the screens from the copy and queues their chan
   assert.equal((await api.list(1)).groups.find((g) => g.title === 'Bakery')?.entries[0].done, true);
 });
 
+test('adding a second one of the same thing answers with the batch it joined', async () => {
+  const { createOfflineClient } = await import('./sync/local.ts');
+  const server = fakeServer((t) => {
+    t.places.p = { uid: 'p', id: 7, name: 'Fridge', kind: 'place', parent_uid: null, icon: 'milk', colour: 'sky', label_code: null, check_every_days: null, last_checked_at: null, position: 0 };
+    t.products.m = { uid: 'm', id: 3, name: 'Milk 1 l', barcode: '7610000000000', brand: null, category: 'Dairy', icon: null, colour: null, min_stock: 0, list_uid: null, source: 'manual' };
+  });
+  const engine = new SyncEngine({ storage: memoryStorage(), transport: server, newUid: uid });
+  const unreachable = new Proxy({}, { get: () => () => Promise.reject(new TypeError('Network request failed')) });
+  const api = createOfflineClient(unreachable as never, engine, { today: () => new Date('2026-11-29T10:00:00Z') });
+  await engine.sync();
+  server.setOffline(true);
+
+  const first = await api.addStock({ product_id: 3, place_id: 7 });
+  assert.equal(first.quantity, 1);
+  const second = await api.addStock({ product_id: 3, place_id: 7 });
+  assert.equal(second.id, first.id);
+  assert.equal(second.quantity, 2);
+});
+
 // Item types
 
 const typeRow = (uid: string, name_de: string, name_en: string, extra: Partial<Tables['types'][string]> = {}): Tables['types'][string] => ({

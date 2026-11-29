@@ -1,7 +1,20 @@
 from datetime import UTC, date, datetime
 from uuid import uuid4
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, false, true
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    false,
+    true,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from fooddex.db import Base
@@ -149,6 +162,47 @@ class StockItem(Synced, Base):
 
     product: Mapped[Product] = relationship(back_populates="stock")
     place: Mapped[Place] = relationship()
+
+
+class ProductHistory(Base):
+    """A product the household has had, kept apart from stock: having a history entry says nothing about stock.
+
+    Made the first time a product is put in stock, ticked off a list, rated or flagged (and, for products
+    from before, by migration 0014). `never_buy` is one flag for the whole household that anyone can set, rated or not.
+    """
+
+    __tablename__ = "product_history"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), unique=True)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # The last time it was put in stock, and how often (a top-up counts too).
+    last_added_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    times_added: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # The last time it was ticked off a shopping list (an entry for this exact product).
+    last_bought_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    never_buy: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    never_buy_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    never_buy_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    product: Mapped[Product] = relationship()
+    ratings: Mapped[list["ProductRating"]] = relationship(
+        cascade="all, delete-orphan", order_by="ProductRating.updated_at.desc()"
+    )
+
+
+class ProductRating(Base):
+    """One household member's own rating (1-5) and short taste note on a product. Both are optional."""
+
+    __tablename__ = "product_ratings"
+    __table_args__ = (UniqueConstraint("history_id", "user_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    history_id: Mapped[int] = mapped_column(ForeignKey("product_history.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    stars: Mapped[int | None] = mapped_column(Integer)
+    note: Mapped[str | None] = mapped_column(String(200))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+    user: Mapped["User"] = relationship()
 
 
 class ShoppingList(Synced, Base):
