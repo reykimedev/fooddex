@@ -50,6 +50,30 @@ def test_rename_keeps_the_key(client, milk):
     assert client.get(f"/api/products/{milk['id']}").get_json()["category"] == "Dairy"
 
 
+def test_one_category_per_item(client):
+    milk = next(t for t in client.get("/api/types?q=milk").get_json() if t["key"] == "milk")
+    a = client.post("/api/products", json={"name": "Whole milk", "type_id": milk["id"]}).get_json()
+    b = client.post("/api/products", json={"name": "UHT milk", "type_id": milk["id"]}).get_json()
+    assert a["category"] == b["category"] == "Dairy"
+    lid = client.get("/api/lists").get_json()[0]["id"]
+    e = client.post(f"/api/lists/{lid}/entries", json={"name": "Milk"}).get_json()
+    # Moving one product moves the item, its other products and its open entries.
+    client.patch(f"/api/products/{a['id']}", json={"category": "Drinks"})
+    assert client.get(f"/api/types/{milk['id']}").get_json()["category"] == "Drinks"
+    assert client.get(f"/api/products/{b['id']}").get_json()["category"] == "Drinks"
+    groups = client.get(f"/api/lists/{lid}").get_json()["groups"]
+    assert next(g["title"] for g in groups if any(x["id"] == e["id"] for x in g["entries"])) == "Drinks"
+    # Moving the item moves its products.
+    client.patch(f"/api/types/{milk['id']}", json={"category": "Dairy"})
+    assert client.get(f"/api/products/{a['id']}").get_json()["category"] == "Dairy"
+    # A product put into another item takes that item's category; one without an item keeps its own.
+    mayo = next(t for t in client.get("/api/types?q=mayonnaise").get_json() if t["key"] == "mayonnaise")
+    moved = client.patch(f"/api/products/{b['id']}", json={"type_id": mayo["id"]}).get_json()
+    assert moved["category"] == mayo["category"]
+    loose = client.post("/api/products", json={"name": "Thing", "category": "Snacks", "type_id": None}).get_json()
+    assert loose["category"] == "Snacks"
+
+
 def test_rename_clash_is_refused(client):
     dairy = cat(client, "Dairy")
     res = client.patch(f"/api/categories/{dairy['id']}", json={"name_en": "Drinks"})

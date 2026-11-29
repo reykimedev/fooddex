@@ -295,6 +295,7 @@ def product_create(s: Session, uid: str, data: dict) -> Result:
     p = Product(uid=uid, list_id=_opt_id(s, ShoppingList, d.list_uid), **fields)
     s.add(p)
     services.set_type(p, _opt_id(s, ItemType, d.type_uid), d.model_fields_set)
+    services.follow_type_category(s, p, "category" in d.model_fields_set)
     return APPLIED
 
 
@@ -309,6 +310,7 @@ def product_update(s: Session, uid: str, data: dict) -> Result:
     for k, v in fields.items():
         if v is not None:
             setattr(p, k, v)
+    services.follow_type_category(s, p, fields.get("category") is not None)
     return APPLIED
 
 

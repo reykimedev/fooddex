@@ -170,6 +170,7 @@ def create_product():
             services.set_type(p, data.type_id, keep)
         elif t := services.suggest_type(s, [], p.name):
             services.set_type(p, t.id, keep)
+        services.follow_type_category(s, p, "category" in keep)
         s.flush()
         return jsonify(serialize.product(p)), 201
 
@@ -192,6 +193,7 @@ def update_product(pid: int):
             services.set_type(p, fields.pop("type_id"), set(fields))
         for k, v in fields.items():
             setattr(p, k, v)
+        services.follow_type_category(s, p, "category" in fields)
         s.flush()
         s.refresh(p)
         return jsonify(serialize.product(p))

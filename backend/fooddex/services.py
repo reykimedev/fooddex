@@ -4,7 +4,7 @@ import re
 from datetime import date, timedelta
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from fooddex import availability as av
 from fooddex import history
@@ -366,7 +366,34 @@ def edit_type(t: ItemType, fields: dict, nullable: tuple[str, ...] = ("icon", "c
             continue
         if k in CATALOG_FIELDS and getattr(t, k) != v and t.key:
             t.customised = True
+        if k == "category" and v != t.category:
+            _move_type(t, v)
         setattr(t, k, v)
+
+
+def _move_type(t: ItemType, category: str) -> None:
+    """An item's products and its open list entries are in the item's category: they move with it."""
+    for p in t.products:
+        p.category = category
+    if (s := object_session(t)) is not None and t.id is not None:
+        with s.no_autoflush:
+            for e in s.scalars(select(ListEntry).where(ListEntry.type_id == t.id, ListEntry.done.is_(False))):
+                e.category = category
+
+
+def follow_type_category(s: Session, p: Product, category_sent: bool) -> None:
+    """One category per item: a product in an item takes the item's, and a category set on such a
+    product moves the whole item (its other products too). Products without an item keep their own.
+    """
+    if p.type_id is None:
+        return
+    t = s.get(ItemType, p.type_id)
+    if t is None:
+        return
+    if category_sent and p.category != t.category:
+        edit_type(t, {"category": p.category})
+    else:
+        p.category = t.category
 
 
 def listed(t: ItemType | None) -> None:
