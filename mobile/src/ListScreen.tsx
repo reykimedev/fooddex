@@ -90,6 +90,19 @@ export function ListScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const refresh = () => { setRefreshing(true); void qc.invalidateQueries().finally(() => setRefreshing(false)); };
   const toggle = useMutation({ mutationFn: (e: ListEntry) => api.updateEntry(e.id, { done: !e.done }), onSuccess: refresh });
+  // The x on a tile: off the list without ticking it (not bought), with a toast that can put it back.
+  const [removed, setRemoved] = useState<ListEntry | null>(null);
+  const remove = useMutation({
+    mutationFn: (e: ListEntry) => api.deleteEntry(e.id),
+    onSuccess: (_r, e) => { setRemoved(e); refresh(); },
+  });
+  const undoRemove = useMutation({
+    mutationFn: (e: ListEntry) => api.addEntry(e.list_id, {
+      name: e.name, note: e.note || undefined, category: e.category, product_id: e.product_id ?? undefined, type_id: e.type_id ?? undefined,
+      chain_id: e.chain_id, form: e.form, labels: e.labels, amount: e.amount, unit: e.unit,
+    }),
+    onSuccess: () => { setRemoved(null); refresh(); },
+  });
   const clear = useMutation({ mutationFn: () => api.clearDone(listId!), onSuccess: refresh });
   const l = list.data;
   const { open, done, aisleOf } = useMemo(() => split(l), [l]);
@@ -108,7 +121,8 @@ export function ListScreen() {
       {open.map(({ entry: e, colour, onlyAt }) => (
         <EntryTile key={e.id} entry={e} colour={colour} sub={[amountLabel(e.amount, e.unit), packSize(e), e.note || brandOf(e) || (onlyAt ? t('list.onlyAtShort', { chain: onlyAt }) : '')].filter(Boolean).join(' · ') || undefined}
           badge={e.reason === 'used_up' ? '0' : e.reason === 'restock' ? 'min' : undefined}
-          hint={t('list.longPress')} onPress={() => toggle.mutate(e)} onLongPress={() => setEditing(e)} />
+          hint={t('list.longPress')} onPress={() => toggle.mutate(e)} onLongPress={() => setEditing(e)}
+          onRemove={() => remove.mutate(e)} removeLabel={t('list.remove', { name: e.name })} />
       ))}
     </Grid>
   );
@@ -168,6 +182,12 @@ export function ListScreen() {
           )}
         </ScrollView>
       )}
+
+      {removed && (
+        <Toast key={removed.id} text={t('list.removed', { name: removed.name })} action={t('list.undo')}
+          onAction={() => undoRemove.mutate(removed)} onHide={() => setRemoved(null)} />
+      )}
+      {remove.error && <Toast text={remove.error instanceof ApiError ? remove.error.message : t('common.error')} onHide={() => remove.reset()} />}
 
       {listId && !sorting && (
         <AddBar text={text} setText={setText} adding={adding} setAdding={setAdding} list={l} listId={listId} onScan={() => setChecking(true)} />
@@ -231,12 +251,46 @@ function Grid({ children }: { children: ReactNode }) {
   );
 }
 
-function EntryTile({ entry: e, colour, sub, badge, hint, onPress, onLongPress }: {
+function EntryTile({ entry: e, colour, sub, badge, hint, onPress, onLongPress, onRemove, removeLabel }: {
   entry: ListEntry; colour: string; sub?: string; badge?: string; hint?: string; onPress: () => void; onLongPress: () => void;
+  onRemove?: () => void; removeLabel?: string;
 }) {
   return (
-    <TileView tile={{ key: String(e.id), name: e.name, icon: suggestIcon(e.name), colour, sub, badge }} done={e.done}
-      onPress={onPress} onLongPress={onLongPress} role="checkbox" checked={e.done} hint={hint} />
+    <View style={{ flex: 1 }}>
+      <TileView tile={{ key: String(e.id), name: e.name, icon: suggestIcon(e.name), colour, sub, badge }} done={e.done}
+        onPress={onPress} onLongPress={onLongPress} role="checkbox" checked={e.done} hint={hint} />
+      {onRemove && (
+        <Pressable onPress={onRemove} hitSlop={8} accessibilityRole="button" accessibilityLabel={removeLabel}
+          style={({ pressed }) => ({ position: 'absolute', top: 4, left: 4, width: 20, height: 20, borderRadius: radii.badge,
+            backgroundColor: dark.ground, borderWidth: 1, borderColor: dark.lineStrong, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}>
+          <Glyph name="close" size={11} color={dark.muted} stroke={2.6} />
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+/** A short note at the bottom ("Milk removed · Undo") that goes away by itself. */
+function Toast({ text, action, onAction, onHide }: { text: string; action?: string; onAction?: () => void; onHide: () => void }) {
+  const hide = useRef(onHide);
+  useEffect(() => { hide.current = onHide; });
+  useEffect(() => {
+    const timer = setTimeout(() => hide.current(), 4000);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <View pointerEvents="box-none" style={{ position: 'absolute', left: 16, right: 16, bottom: 86, alignItems: 'center' }}>
+      <View accessibilityLiveRegion="polite" accessibilityRole="alert"
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 14, maxWidth: 480, paddingVertical: 10, paddingHorizontal: 16,
+          borderRadius: radii.button, backgroundColor: dark.text }}>
+        <Text style={{ color: dark.ink, fontWeight: '600', flexShrink: 1 }}>{text}</Text>
+        {action && onAction && (
+          <Pressable onPress={onAction} hitSlop={10} accessibilityRole="button">
+            <Text style={{ color: brand.green, fontWeight: '700' }}>{action}</Text>
+          </Pressable>
+        )}
+      </View>
+    </View>
   );
 }
 
