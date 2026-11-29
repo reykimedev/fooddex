@@ -1,4 +1,4 @@
-import { accents, ApiError, brand, dark, radii, suggestIcon, type HistoryEntry, type Place, type Product } from '@fooddex/core';
+import { accents, ApiError, brand, dark, radii, type HistoryEntry, type Place, type Product } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DatePicker } from './DatePicker';
 import { api } from './api';
 import { CheckPanel, CheckResults } from './CheckPanel';
+import { AddPhoto, NewProductForm } from './NewProduct';
 import { useNav } from './nav';
 import { FillPicker } from './StockSheet';
 import { Button, Choice, Field, Glyph, Icon, IconButton, Note, s, Stepper, Text, useKeyboardHeight } from './ui';
@@ -381,6 +382,7 @@ function FoundPanel({ product, source, action, onAction, placeId, onLabel, onDon
         </View>
         <IconButton glyph="close" label={t('common.close')} onPress={onCancel} size={36} />
       </View>
+      <AddPhoto product={product} />
       <Segmented value={action} onChange={(a) => (a === 'label' ? onLabel() : onAction(a))}
         options={[['add', t('scan.mode.add')], ['use', t('scan.mode.use')], ['label', t('scan.mode.label')]] as ['add' | 'use' | 'label', string][]} />
       {action === 'add' && (
@@ -440,15 +442,6 @@ function LabelPanel({ code, onLinked, onCancel }: { code: string; onLinked: (p: 
  */
 function CheckUnknownPanel({ code, onAdded, onClose }: { code: string; onAdded: (h: HistoryEntry) => void; onClose: () => void }) {
   const { t } = useTranslation();
-  const qc = useQueryClient();
-  const [name, setName] = useState('');
-  const add = useMutation({
-    mutationFn: async () => {
-      const product = await api.createProduct({ name: name.trim(), barcode: code, icon: suggestIcon(name) });
-      return api.addToHistory(product.id);
-    },
-    onSuccess: (h) => { qc.invalidateQueries(); onAdded(h); },
-  });
   return (
     <Sheet>
       <View style={[s.row, { justifyContent: 'space-between' }]}>
@@ -458,9 +451,8 @@ function CheckUnknownPanel({ code, onAdded, onClose }: { code: string; onAdded: 
         </View>
         <IconButton glyph="close" label={t('common.close')} onPress={onClose} size={36} />
       </View>
-      <Field label={t('scan.productName')} value={name} onChange={setName} placeholder="Vollmilch 1 l" autoFocus />
-      <Button icon="plus" label={t('history.add')} disabled={add.isPending || !name.trim()} onPress={() => add.mutate()} />
-      {add.error && <Note tone="rose">{add.error instanceof ApiError ? add.error.message : t('common.error')}</Note>}
+      <NewProductForm barcode={code} submitLabel={t('history.add')}
+        onCreated={async (p) => onAdded(await api.addToHistory(p.id))} />
       <Button kind="outline" icon="scan" label={t('scan.scanAgain')} onPress={onClose} />
     </Sheet>
   );
@@ -470,13 +462,6 @@ function UnknownPanel({ barcode, onCreated, onLabel, onRescan, onCancel }: {
   barcode: string; onCreated: (p: Product) => void; onLabel: () => void; onRescan: () => void; onCancel: () => void;
 }) {
   const { t } = useTranslation();
-  const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories });
-  const [name, setName] = useState('');
-  const [category, setCategory] = useState('Other');
-  const create = useMutation({
-    mutationFn: () => api.createProduct({ name: name.trim(), barcode, category, icon: suggestIcon(name) }),
-    onSuccess: onCreated,
-  });
   return (
     <Sheet>
       <View style={[s.row, { justifyContent: 'space-between' }]}>
@@ -488,11 +473,7 @@ function UnknownPanel({ barcode, onCreated, onLabel, onRescan, onCancel }: {
       </View>
       <Text style={{ fontSize: 22, fontWeight: '700', letterSpacing: 2, textAlign: 'center' }}>{barcode}</Text>
       <Button kind="outline" icon="scan" label={t('scan.scanAgain')} onPress={onRescan} />
-      <Field label={t('scan.productName')} value={name} onChange={setName} placeholder="Vollmilch 1 l" />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-        <Choice value={category} onChange={setCategory} options={(cats.data ?? ['Other']).map((c) => [c, c] as [string, string])} />
-      </ScrollView>
-      <Button label={t('scan.createProduct')} disabled={!name.trim() || create.isPending} onPress={() => create.mutate()} />
+      <NewProductForm barcode={barcode} submitLabel={t('scan.createProduct')} onCreated={onCreated} />
       <Button kind="quiet" icon="qr" label={t('scan.useAsLabel')} onPress={onLabel} />
     </Sheet>
   );

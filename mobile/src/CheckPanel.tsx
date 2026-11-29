@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Image, Pressable, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { api } from './api';
+import { AddPhoto } from './NewProduct';
 import { useNav } from './nav';
 import { Button, Chip, Field, Icon, IconButton, Note, s, Text } from './ui';
 
@@ -78,6 +79,8 @@ export function CheckPanel({ productId, initial, onClose }: { productId: number;
         </View>
         <IconButton glyph="close" label={t('common.close')} onPress={onClose} size={36} />
       </View>
+
+      <AddPhoto product={p} onUploaded={() => qc.invalidateQueries({ queryKey: key })} />
 
       {h.never_buy && (
         <Note tone="rose">{h.never_buy_by ? t('history.neverBuyBy', { name: h.never_buy_by }) : t('history.neverBuy')}</Note>

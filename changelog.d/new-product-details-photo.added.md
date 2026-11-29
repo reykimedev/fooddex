@@ -1,0 +1,1 @@
+A product nobody knows yet (not the household, not Open Food Facts) can get its brand, package size, category and a photo right in the scanner, in both the Items and the Check tab. Products without a picture can get a photo there too.

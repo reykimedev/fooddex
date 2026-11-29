@@ -85,13 +85,15 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
   async function call<T>(schema: z.ZodType<T>, method: string, path: string, body?: unknown): Promise<T> {
     // X-Fooddex on every request: the server refuses cookie writes without it (CSRF protection).
     const headers: Record<string, string> = { 'X-Fooddex': '1' };
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    // A form (a photo) goes as it is: fetch sets its multipart Content-Type itself.
+    const form = typeof FormData !== 'undefined' && body instanceof FormData;
+    if (body !== undefined && !form) headers['Content-Type'] = 'application/json';
     const token = options.token?.();
     if (token) headers.Authorization = `Bearer ${token}`;
     const res = await fetchImpl(`${baseUrl}/api${path}`, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : form ? (body as FormData) : JSON.stringify(body),
       credentials: 'include',
     });
     if (res.status === 204) return undefined as T;
@@ -141,6 +143,8 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
 
     products: (q = '') => call(z.array(Product), 'GET', `/products?q=${encodeURIComponent(q)}`),
     product: (id: number) => call(Product, 'GET', `/products/${id}`),
+    /** A photo taken in the app becomes the product's picture (form field `photo`: JPEG, PNG or WebP, up to 6 MB). */
+    uploadPhoto: (id: number, form: FormData) => call(Product, 'POST', `/products/${id}/photo`, form),
     updateProduct: (id: number, p: ProductPatch) => call(Product, 'PATCH', `/products/${id}`, p),
     createProduct: (p: Partial<Product> & { name: string }) => call(Product, 'POST', '/products', p),
     byBarcode: (code: string) =>
