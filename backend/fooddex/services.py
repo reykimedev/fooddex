@@ -347,3 +347,15 @@ def sorted_entries(s: Session, entries: list[ListEntry], store: Store | None) ->
             g = groups.setdefault(key, {"title": category, "aisle_id": None, "only_at": None, "entries": []})
         g["entries"].append(e)
     return [groups[k] for k in sorted(groups)]
+
+
+def apply_amount(e: ListEntry, amount: float | None, unit: str | None) -> None:
+    """Set how many of an entry. Without a unit it takes the one its item was last asked in (else pieces);
+    with an amount, that unit is remembered on the item for next time."""
+    e.amount = amount
+    if amount is None:
+        e.unit = unit
+        return
+    e.unit = unit or (e.type.unit if e.type else None) or "pcs"
+    if e.type:
+        e.type.unit = e.unit

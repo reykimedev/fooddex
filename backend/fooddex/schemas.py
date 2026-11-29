@@ -7,6 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 Colour = Literal["mint", "lilac", "butter", "sky", "rose", "aqua", "green", "grey"]
 Form = Literal["fresh", "chilled", "frozen", "tinned", "dried"]
+# Units on the shopping list (stock uses the same names).
+Unit = Literal["pcs", "pack", "g", "kg", "ml", "l"]
 
 
 class In(BaseModel):
@@ -208,6 +210,8 @@ class EntryIn(In):
     product_id: int | None = None
     type_id: int | None = None
     chain_id: int | None = None
+    amount: float | None = Field(default=None, gt=0, le=100000)
+    unit: Unit | None = None
 
 
 class EntryPatch(In):
@@ -220,6 +224,9 @@ class EntryPatch(In):
     chain_id: int | None = None
     # Pick another product of the type, or None for "any".
     product_id: int | None = None
+    # None clears the amount ("some").
+    amount: float | None = Field(default=None, gt=0, le=100000)
+    unit: Unit | None = None
 
 
 # Sync: actions a phone queued while offline. References use uids, so rows made offline can be named.
@@ -278,6 +285,8 @@ class SyncEntryCreate(In):
     product_uid: Uid | None = None
     type_uid: Uid | None = None
     chain_uid: Uid | None = None
+    amount: float | None = Field(default=None, gt=0, le=100000)
+    unit: Unit | None = None
 
 
 class SyncEntryUpdate(In):
@@ -289,6 +298,8 @@ class SyncEntryUpdate(In):
     done: bool | None = None
     chain_uid: Uid | None = None
     product_uid: Uid | None = None
+    amount: float | None = Field(default=None, gt=0, le=100000)
+    unit: Unit | None = None
 
 
 class SyncProductCreate(ProductDetails):

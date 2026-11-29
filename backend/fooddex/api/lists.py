@@ -79,7 +79,7 @@ def add_entry(lid: int):
     data = body(schemas.EntryIn)
     with db().session() as s:
         s.get(ShoppingList, lid) or _raise(not_found("List"))
-        fields = data.model_dump()
+        fields = data.model_dump(exclude={"amount", "unit"})
         # A typed "Milch" is the Milk item: it takes the type's category, and its aisle placement.
         if data.product_id is not None:
             s.get(Product, data.product_id) or _raise(not_found("Product"))
@@ -94,6 +94,8 @@ def add_entry(lid: int):
         e = ListEntry(list_id=lid, **fields)
         s.add(e)
         s.flush()
+        if data.amount is not None or data.unit is not None:
+            services.apply_amount(e, data.amount, data.unit)
         return jsonify(serialize.entry(e)), 201
 
 
@@ -107,6 +109,8 @@ def update_entry(eid: int):
             fields.pop("labels")
         if fields.get("product_id") is not None:
             s.get(Product, fields["product_id"]) or _raise(not_found("Product"))
+        if "amount" in fields or "unit" in fields:
+            services.apply_amount(e, fields.pop("amount", e.amount), fields.pop("unit", None))
         for k, v in fields.items():
             setattr(e, k, v)
         s.flush()

@@ -80,6 +80,7 @@ def item_type(t: ItemType, in_stock: float | None = None, products: bool = False
         "list_id": t.list_id,
         "preferred_product_id": t.preferred_product_id,
         "hidden": t.hidden,
+        "unit": t.unit,
         "product_count": len(t.products),
         "in_stock": in_stock if in_stock is not None else sum(st.quantity for p in t.products for st in p.stock),
     }
@@ -155,6 +156,8 @@ def entry(e: ListEntry) -> dict:
         "reason": e.reason,
         "chain_id": e.chain_id,
         "chain_name": e.chain.name if e.chain else None,
+        "amount": e.amount,
+        "unit": e.unit,
     }
 
 
