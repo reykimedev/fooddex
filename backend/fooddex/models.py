@@ -358,3 +358,27 @@ class OpenPriceFetch(Base):
     __tablename__ = "open_price_fetches"
     barcode: Mapped[str] = mapped_column(String(32), primary_key=True)
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Category(Synced, Base):
+    """A category items group and sort under: Dairy, Drinks, or one the household made.
+
+    Products, item types, list entries and aisles name a category by its `key` (the English name it was
+    made with), so renaming only changes `name_de`/`name_en`. Starter categories (`starter`) come from
+    fooddex.categories and are hidden instead of deleted. Every category name stored anywhere has a row:
+    a new one typed in the app becomes the household's own (see fooddex.categories.ensure).
+    """
+
+    __tablename__ = "categories"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(60), unique=True)
+    name_en: Mapped[str] = mapped_column(String(60))
+    name_de: Mapped[str] = mapped_column(String(60))
+    icon: Mapped[str | None] = mapped_column(String(40))
+    colour: Mapped[str | None] = mapped_column(String(20))
+    # Order in the app and in a list without a store (a store's aisles decide there).
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    starter: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # The household changed this starter category's names, icon or colour: updates leave them alone.
+    customised: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
