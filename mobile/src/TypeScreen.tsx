@@ -5,8 +5,8 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, View } from 'react-native';
-import { api } from './api';
+import { Pressable, ScrollView, Share, View } from 'react-native';
+import { api, onWeb } from './api';
 import { useNav } from './nav';
 import {
   BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Sheet, Stepper, Text, useWide,
@@ -74,6 +74,8 @@ export function CatalogScreen() {
   const [editing, setEditing] = useState<ItemType | null>(null);
   const [creating, setCreating] = useState(false);
   const types = useQuery({ queryKey: ['types', q], queryFn: () => api.types(q) });
+  const me = useQuery({ queryKey: ['me'], queryFn: api.me });
+  const share = useMutation({ mutationFn: () => api.exportCustomTypes().then(shareExport) });
   const own = (types.data ?? []).filter((x) => x.key === null);
   const groups = new Map<string, ItemType[]>();
   for (const x of types.data ?? []) if (x.key !== null) groups.set(x.category, [...(groups.get(x.category) ?? []), x]);
@@ -111,6 +113,12 @@ export function CatalogScreen() {
         <Text style={s.muted}>{t('catalog.hint')}</Text>
         {types.data?.length === 0 && <Empty>{q ? t('catalog.none') : t('catalog.empty')}</Empty>}
         {own.length > 0 && <View style={{ gap: 8 }}>{heading(t('catalog.own'), accents.mint)}{tiles(own)}</View>}
+        {own.length > 0 && !q && me.data?.user.role === 'owner' && (
+          <View style={{ gap: 6 }}>
+            <Button kind="quiet" icon="link" label={t('catalog.export')} disabled={share.isPending} onPress={() => share.mutate()} />
+            <Text style={s.muted}>{share.isError ? t('common.error') : t('catalog.exportHint')}</Text>
+          </View>
+        )}
         {[...groups].map(([cat, list]) => (
           <View key={cat} style={{ gap: 8 }}>{heading(cat, accents[categoryColour(cat)])}{tiles(list)}</View>
         ))}
@@ -119,6 +127,21 @@ export function CatalogScreen() {
       <TypeSheet open={creating} onClose={() => setCreating(false)} initialName={q} onCreated={(id) => nav.go({ name: 'type', id })} />
     </View>
   );
+}
+
+/** Hands the export over: a JSON file download in the browser, the share sheet on the phone. */
+async function shareExport(data: { items: unknown[] }) {
+  const json = JSON.stringify(data, null, 2);
+  if (onWeb) {
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `fooddex-own-items-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  } else {
+    await Share.share({ title: 'Fooddex', message: json });
+  }
 }
 
 /** Edit an item (names, category, icon, colour, form), or create one when no type is given. */

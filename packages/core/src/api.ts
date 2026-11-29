@@ -6,6 +6,7 @@ import {
 } from './types.ts';
 import { Device, ItemType, ItemTypeDetail } from './types.ts';
 import { Price, ProductPrices, type PriceInput } from './types.ts';
+import { CustomTypeExport } from './types.ts';
 
 /** What the item screen can change on a product (everything Open Food Facts filled in is editable). */
 type ProductPatch = Partial<
@@ -117,6 +118,8 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     syncPull: (since: number) => call(SyncPull, 'GET', `/sync/pull?since=${since}`) as Promise<PullResponse>,
     syncPush: (actions: Action[]) =>
       call(SyncPush, 'POST', '/sync/push', { actions: actions.map(({ id, type, uid, data }) => ({ id, type, uid, data })) }),
+    /** Live updates: answers once the household changed after `since`, or after about 25 seconds. */
+    syncWait: (since: number) => call(z.object({ cursor: z.number(), changed: z.boolean() }), 'GET', `/sync/wait?since=${since}`),
 
     overview: () => call(Overview, 'GET', '/overview'),
     places: () => call(z.array(Place), 'GET', '/places'),
@@ -196,6 +199,8 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     productPrices: (productId: number) => call(ProductPrices, 'GET', `/products/${productId}/prices`),
     addPrice: (productId: number, p: PriceInput) => call(Price, 'POST', `/products/${productId}/prices`, p),
     deletePrice: (id: number) => call(none, 'DELETE', `/prices/${id}`),
+    /** The household's own items in the starter catalog's format, to learn from (owner only). */
+    exportCustomTypes: () => call(z.object({ items: z.array(CustomTypeExport) }), 'GET', '/types/custom/export'),
   };
 }
 
