@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Image, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { DatePicker } from './DatePicker';
 import { api } from './api';
 import { useNav } from './nav';
 import { FillPicker } from './StockSheet';
@@ -290,13 +291,12 @@ function FoundPanel({ product, source, action, onAction, placeId, onLabel, onDon
   const [qty, setQty] = useState(1);
   const [where, setWhere] = useState<number | null>(placeId ?? null);
   const [draft, setDraft] = useNewPlace(places.data, placeId);
-  const [date, setDate] = useState('');
-  const [fill, setFill] = useState<number | null>(null);
+  const [expires, setExpires] = useState<string | null>(null);
+  const [fill, setFill] = useState<number | null>(null); // null: a full package, the default for a scanned one
   const batches = stock.data ?? [];
   const have = batches.reduce((n, b) => n + b.quantity, 0);
   const haveWhere = [...new Set(batches.map((b) => b.place_name))].join(', ');
   const target = where ?? batches[0]?.place_id ?? places.data?.find((p) => p.kind === 'place')?.id ?? (places.data?.length ? null : NEW);
-  const expires = parseDate(date);
 
   const act = useMutation({
     mutationFn: async () => {
@@ -325,7 +325,7 @@ function FoundPanel({ product, source, action, onAction, placeId, onLabel, onDon
 
   const all = places.data ?? [];
   const placeOptions: [number, string][] = [...all.map((p) => [p.id, placeLabel(p, all)] as [number, string]), [NEW, t('scan.newPlace')]];
-  const addReady = target != null && (target !== NEW || newPlaceReady(draft)) && (!date || !!expires);
+  const addReady = target != null && (target !== NEW || newPlaceReady(draft));
 
   return (
     <Sheet>
@@ -348,8 +348,7 @@ function FoundPanel({ product, source, action, onAction, placeId, onLabel, onDon
         <>
           <Choice label={t('scan.location')} value={target} onChange={setWhere} options={placeOptions} />
           {target === NEW && <NewPlaceFields value={draft} onChange={setDraft} places={all} />}
-          <Field label={t('scan.bestBefore')} value={date} onChange={setDate} placeholder="14.02.2027" keyboard="numeric"
-            hint={date && !expires ? t('scan.dateHint') : undefined} />
+          <DatePicker label={t('scan.bestBefore')} value={expires} onChange={setExpires} />
           <FillPicker value={fill} onChange={setFill} />
         </>
       )}
@@ -471,15 +470,3 @@ async function byBarcode(code: string) {
   }
 }
 
-/** 14.02.2027, 14.2.27 or 2027-02-14 → 2027-02-14. */
-function parseDate(v: string): string | null {
-  const x = v.trim();
-  if (!x) return null;
-  let m = x.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (m) return x;
-  m = x.match(/^(\d{1,2})[./](\d{1,2})[./](\d{2}|\d{4})$/);
-  if (!m) return null;
-  const y = m[3].length === 2 ? `20${m[3]}` : m[3];
-  const d = new Date(`${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}T00:00:00`);
-  return Number.isNaN(d.getTime()) ? null : `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-}
