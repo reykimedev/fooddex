@@ -407,6 +407,16 @@ def stock_update(s: Session, uid: str, data: dict) -> Result:
     return APPLIED
 
 
+def stock_merge(s: Session, uid: str, data: dict) -> Result:
+    """Pour the source's open package into this one; an emptied package is used up as with stock.use."""
+    d = sc.SyncStockMerge.model_validate(data)
+    into = _need(s, StockItem, uid)
+    source = _need(s, StockItem, d.from_uid)
+    services.check_merge(into, source)
+    added = services.merge_open(s, into, source, d.entry_uid)
+    return APPLIED | {"entry_uid": added.uid if added else None}
+
+
 HANDLERS: dict[str, Callable[[Session, str, dict], Result]] = {
     "list.create": list_create,
     "list.update": list_update,
@@ -428,5 +438,6 @@ HANDLERS: dict[str, Callable[[Session, str, dict], Result]] = {
     "stock.use": stock_use,
     "stock.move": stock_move,
     "stock.update": stock_update,
+    "stock.merge": stock_merge,
 }
 assert set(HANDLERS) == set(sc.ACTION_TYPES)

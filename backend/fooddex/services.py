@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from fooddex.errors import ApiError
 from fooddex.models import Aisle, ItemPlacement, ItemType, ListEntry, Product, ShoppingList, StockItem, Store
 from fooddex.off import FORM_CATEGORY, SHOWN_LABELS
 
@@ -97,6 +98,50 @@ def update_stock(item: StockItem, fields: dict) -> None:
         setattr(item, k, v)
     if item.package_amount is None:
         item.package_unit = None
+
+
+def same_thing(a: StockItem, b: StockItem) -> bool:
+    """Two batches of the same thing: one product, or two products of one item type (two paprika brands)."""
+    if a.product_id == b.product_id:
+        return True
+    return a.product.type_id is not None and a.product.type_id == b.product.type_id
+
+
+def open_twice(s: Session) -> list[list[StockItem]]:
+    """The same thing open more than once (two open paprika jars), in one place or in different ones."""
+    groups: dict[tuple[str, int], list[StockItem]] = {}
+    for item in s.scalars(
+        select(StockItem).where(StockItem.fill_percent.is_not(None)).order_by(StockItem.fill_percent)
+    ):
+        tid = item.product.type_id
+        key = ("type", tid) if tid is not None else ("product", item.product_id)
+        groups.setdefault(key, []).append(item)
+    return [g for g in groups.values() if len(g) > 1]
+
+
+def check_merge(into: StockItem, source: StockItem) -> None:
+    if into.id == source.id or not same_thing(into, source):
+        raise ApiError(422, "not_same", "Only two batches of the same thing can be merged.")
+    if into.fill_percent is None or source.fill_percent is None:
+        raise ApiError(422, "not_open", "Both need a fill level to be merged.")
+
+
+def merge_open(s: Session, into: StockItem, source: StockItem, entry_uid: str | None = None) -> ListEntry | None:
+    """Pour the open package of `source` into the open one of `into`.
+
+    What fits goes in (at most full); what doesn't stays in the source. An emptied source package is used up,
+    so the usual list rules run. Returns a list entry if that put something on the list.
+    """
+    total = (into.fill_percent or 0) + (source.fill_percent or 0)
+    if total < 100:
+        into.fill_percent = total
+    else:
+        into.fill_percent = None  # full
+        if total > 100:
+            source.fill_percent = total - 100
+            return None
+    _, added = use(s, source, min(1, source.quantity), entry_uid)
+    return added
 
 
 def tick_bought(s: Session, product: Product) -> list[ListEntry]:

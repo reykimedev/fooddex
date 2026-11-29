@@ -195,3 +195,60 @@ def test_stock_patch_checks_values(client, fridge, milk):
     r = client.patch(f"/api/stock/{item['id']}", json={"package_amount": None}).get_json()
     assert (r["package_amount"], r["package_unit"]) == (None, None)
     assert client.patch("/api/stock/999", json={"fill_percent": 50}).status_code == 404
+
+
+def _open(client, place, name, fill, **product):
+    p = client.post("/api/products", json={"name": name, **product}).get_json()
+    item = client.post(
+        "/api/stock", json={"product_id": p["id"], "place_id": place["id"], "fill_percent": fill}
+    ).get_json()
+    return p, item
+
+
+def test_overview_shows_the_same_thing_open_twice(client, fridge):
+    pantry = client.post("/api/places", json={"name": "Pantry"}).get_json()
+    p, a = _open(client, fridge, "Paprika", 30)
+    b = client.post("/api/stock", json={"product_id": p["id"], "place_id": pantry["id"], "fill_percent": 10}).get_json()
+    _open(client, fridge, "Curry", 50)  # open once: not shown
+    groups = client.get("/api/overview").get_json()["open_twice"]
+    assert [[i["id"] for i in g] for g in groups] == [[b["id"], a["id"]]]
+
+
+def test_merging_pours_the_open_one_in_and_uses_up_the_empty_package(client, fridge):
+    p, a = _open(client, fridge, "Paprika", 30)
+    b = client.post(
+        "/api/stock",
+        json={
+            "product_id": p["id"],
+            "place_id": fridge["id"],
+            "quantity": 2,
+            "expires_on": "2030-01-01",
+            "fill_percent": 40,
+        },
+    ).get_json()
+    r = client.post(f"/api/stock/{a['id']}/merge", json={"from_id": b["id"]}).get_json()
+    assert r["stock"]["fill_percent"] == 70
+    left = client.get(f"/api/stock?product_id={p['id']}").get_json()
+    rest = next(i for i in left if i["id"] == b["id"])
+    assert rest["quantity"] == 1 and rest["fill_percent"] is None
+    assert client.get("/api/overview").get_json()["open_twice"] == []
+
+
+def test_merging_more_than_fits_fills_one_and_keeps_the_rest(client, fridge):
+    p, a = _open(client, fridge, "Salt", 80)
+    b = client.post(
+        "/api/stock",
+        json={"product_id": p["id"], "place_id": fridge["id"], "expires_on": "2030-01-01", "fill_percent": 50},
+    ).get_json()
+    r = client.post(f"/api/stock/{a['id']}/merge", json={"from_id": b["id"]}).get_json()
+    assert r["stock"]["fill_percent"] is None
+    rest = next(i for i in client.get(f"/api/stock?product_id={p['id']}").get_json() if i["id"] == b["id"])
+    assert rest["fill_percent"] == 30
+
+
+def test_merging_needs_the_same_thing_and_two_open_ones(client, fridge, milk):
+    _, a = _open(client, fridge, "Paprika", 30)
+    _, c = _open(client, fridge, "Curry", 30)
+    assert client.post(f"/api/stock/{a['id']}/merge", json={"from_id": c["id"]}).status_code == 422
+    full = client.post("/api/stock", json={"product_id": milk["id"], "place_id": fridge["id"]}).get_json()
+    assert client.post(f"/api/stock/{full['id']}/merge", json={"from_id": a["id"]}).status_code == 422

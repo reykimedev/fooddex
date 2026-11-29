@@ -152,6 +152,12 @@ class StockMove(In):
     place_id: int
 
 
+class StockMerge(In):
+    """Pour the open package of another batch of the same thing into this one."""
+
+    from_id: int
+
+
 class ListIn(In):
     name: str = Field(min_length=1, max_length=60)
 
@@ -266,6 +272,7 @@ ACTION_TYPES = (
     "stock.use",
     "stock.move",
     "stock.update",
+    "stock.merge",
 )
 
 
@@ -395,6 +402,11 @@ class SyncStockUse(StockUse):
 
 class SyncStockMove(In):
     place_uid: Uid
+
+
+class SyncStockMerge(In):
+    from_uid: Uid
+    entry_uid: Uid | None = None
 
 
 class PriceIn(In):
