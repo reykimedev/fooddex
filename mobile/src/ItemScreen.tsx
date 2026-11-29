@@ -1,5 +1,5 @@
 import {
-  accents, categoryColour, colourNames, dark, expiryColour, expiryKey, icons, radii, suggestIcon, type Colour, type ListEntry, type Product,
+  accents, categoryColour, dark, expiryColour, expiryKey, radii, suggestIcon, type Colour, type ListEntry, type Product,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -8,8 +8,9 @@ import { Image, Pressable, ScrollView, View } from 'react-native';
 import { api } from './api';
 import { useNav } from './nav';
 import { PriceCard } from './PriceCard';
+import { LookPicker, ProductDetails, TypePicker } from './TypeScreen';
 import {
-  BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Sheet, Stepper, Text, useWide,
+  BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Sheet, Stepper, Text,
 } from './ui';
 
 /** An item's own colour, or its category's when it has none. */
@@ -19,7 +20,7 @@ export function itemColour(p: { colour?: Colour | null; category: string }): Col
 
 /** One product: how many at home, the batches and where they are, and the restock rules. */
 export function ItemScreen({ id }: { id: number }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const nav = useNav();
   const qc = useQueryClient();
   const product = useQuery({ queryKey: ['product', id], queryFn: () => api.product(id) });
@@ -27,6 +28,7 @@ export function ItemScreen({ id }: { id: number }) {
   const places = useQuery({ queryKey: ['places'], queryFn: api.places });
   const [added, setAdded] = useState<ListEntry | null>(null);
   const [editing, setEditing] = useState(false);
+  const [picking, setPicking] = useState(false);
   const refresh = () => qc.invalidateQueries();
 
   const batches = stock.data ?? [];
@@ -53,7 +55,7 @@ export function ItemScreen({ id }: { id: number }) {
     onSuccess: () => { setAdded(null); refresh(); },
   });
   const update = useMutation({
-    mutationFn: (patch: { min_stock?: number; auto_list?: boolean }) => api.updateProduct(id, patch),
+    mutationFn: (patch: { min_stock?: number; auto_list?: boolean; type_id?: number | null }) => api.updateProduct(id, patch),
     onSuccess: refresh,
   });
 
@@ -80,6 +82,16 @@ export function ItemScreen({ id }: { id: number }) {
             <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
               {k && soonest && <Chip tone="mint">{`${soonest.quantity} · ${t(k.key, { count: k.count })}`}</Chip>}
               {p.min_stock > 0 && <Chip>{t('item.min', { n: p.min_stock })}</Chip>}
+            </View>
+            <View style={[s.row, { gap: 10, marginTop: 4, flexWrap: 'wrap' }]}>
+              {p.type_id !== null && (
+                <Pressable onPress={() => nav.go({ name: 'type', id: p.type_id! })} hitSlop={6} accessibilityRole="link">
+                  <Text style={s.link}>{(i18n.language.startsWith('de') ? p.type_name_de : p.type_name_en) ?? p.type_name_de ?? t('type.item')}</Text>
+                </Pressable>
+              )}
+              <Pressable onPress={() => setPicking(true)} hitSlop={6} accessibilityRole="button">
+                <Text style={[s.link, { color: dark.muted }]}>{t(p.type_id !== null ? 'type.change' : 'type.pick')}</Text>
+              </Pressable>
             </View>
           </View>
         </View>
@@ -144,11 +156,12 @@ export function ItemScreen({ id }: { id: number }) {
             </>
           )}
         </Card>
+        <ProductDetails product={p} />
         <PriceCard productId={id} />
         <Button kind="quiet" icon="book" label={t('catalog.open')} onPress={() => nav.go({ name: 'catalog' })} />
-        {p.source === 'off' && <Text style={s.muted}>{t('item.fromOff')}</Text>}
       </ScrollView>
       <ItemSheet product={p} open={editing} onClose={() => setEditing(false)} />
+      <TypePicker open={picking} onClose={() => setPicking(false)} initial={(i18n.language.startsWith('de') ? p.type_name_de : p.type_name_en) ?? p.name.replace(/\s*\d.*$/, '')} onPick={(x) => update.mutate({ type_id: x.id })} />
     </View>
   );
 }
@@ -182,9 +195,6 @@ function ItemForm({ product, onDone }: { product: Product; onDone: () => void })
     onSuccess: () => { qc.invalidateQueries(); onDone(); },
   });
   const shown = accents[colour ?? categoryColour(category)];
-  // The icon that fits the name comes first, then the rest.
-  const hint = suggestIcon(name);
-  const all = [hint, ...Object.keys(icons).filter((k) => k !== hint)];
   const categories = [...new Set([...(cats.data ?? []), category])];
   return (
     <ScrollView style={{ maxHeight: 560 }} contentContainerStyle={{ gap: 14 }} keyboardShouldPersistTaps="handled">
@@ -194,30 +204,7 @@ function ItemForm({ product, onDone }: { product: Product; onDone: () => void })
         </View>
         <Field value={name} onChange={setName} placeholder={t('item.name')} />
       </View>
-      <View style={{ gap: 6 }}>
-        <Text style={{ fontSize: 12, color: dark.muted }}>{t('place.colour')}</Text>
-        <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-          <Pressable onPress={() => setColour(null)} accessibilityRole="radio" accessibilityState={{ selected: colour === null }}
-            style={{ height: 36, paddingHorizontal: 12, borderRadius: 18, justifyContent: 'center', borderWidth: 2, borderColor: colour === null ? dark.text : dark.lineStrong }}>
-            <Text style={{ fontSize: 13, fontWeight: '600' }}>{t('item.colourAuto')}</Text>
-          </Pressable>
-          {colourNames.filter((c) => c !== 'green').map((c) => (
-            <Pressable key={c} onPress={() => setColour(c)} accessibilityRole="radio" accessibilityState={{ selected: c === colour }} accessibilityLabel={c}
-              style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: accents[c], borderWidth: 3, borderColor: c === colour ? dark.text : 'transparent' }} />
-          ))}
-        </View>
-      </View>
-      <View style={{ gap: 6 }}>
-        <Text style={{ fontSize: 12, color: dark.muted }}>{t('place.icon')}</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-          {all.map((ic) => (
-            <Pressable key={ic} onPress={() => setIcon(ic)} accessibilityRole="radio" accessibilityState={{ selected: ic === icon }} accessibilityLabel={ic}
-              style={{ width: 44, height: 44, borderRadius: radii.button, borderWidth: 1.5, borderColor: ic === icon ? shown : dark.line, alignItems: 'center', justifyContent: 'center' }}>
-              <Icon name={ic} size={22} color={ic === icon ? shown : dark.muted} />
-            </Pressable>
-          ))}
-        </View>
-      </View>
+      <LookPicker name={name} icon={icon} colour={colour} auto={categoryColour(category)} onIcon={setIcon} onColour={setColour} />
       <Choice label={t('item.category')} value={category} onChange={setCategory} options={categories.map((c) => [c, c])} />
       <Button label={t('common.save')} disabled={!name.trim() || save.isPending} onPress={() => save.mutate()} />
       <Pressable onPress={() => { onDone(); nav.go({ name: 'catalog' }); }} hitSlop={8} style={[s.row, { justifyContent: 'center', gap: 6 }]}>
@@ -225,56 +212,5 @@ function ItemForm({ product, onDone }: { product: Product; onDone: () => void })
         <Text style={s.link}>{t('catalog.open')}</Text>
       </Pressable>
     </ScrollView>
-  );
-}
-
-/** All items the household knows, as tiles by category (like the list mockup): find one, open it, change its look. */
-export function CatalogScreen() {
-  const { t } = useTranslation();
-  const nav = useNav();
-  const wide = useWide();
-  const [q, setQ] = useState('');
-  const [editing, setEditing] = useState<Product | null>(null);
-  const products = useQuery({ queryKey: ['products', q], queryFn: () => api.products(q) });
-  const groups = new Map<string, Product[]>();
-  for (const p of products.data ?? []) groups.set(p.category, [...(groups.get(p.category) ?? []), p]);
-  const tile = wide ? '18.6%' : '31.5%';
-  return (
-    <View style={s.screen}>
-      <BackHeader title={t('catalog.title')} kicker={t('place.items', { count: products.data?.length ?? 0 })}>
-        <Field value={q} onChange={setQ} placeholder={t('catalog.search')} />
-      </BackHeader>
-      <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
-        <Text style={s.muted}>{t('catalog.hint')}</Text>
-        {products.data?.length === 0 && <Empty>{q ? t('catalog.none') : t('catalog.empty')}</Empty>}
-        {[...groups].map(([cat, items]) => {
-          const cc = accents[categoryColour(cat)];
-          return (
-            <View key={cat} style={{ gap: 8 }}>
-              <View style={[s.row, { gap: 8 }]}>
-                <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: cc }} />
-                <Text style={{ fontSize: 12, fontWeight: '700', letterSpacing: 1, color: dark.muted }}>{cat.toUpperCase()}</Text>
-              </View>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                {items.map((p) => {
-                  const c = accents[itemColour(p)];
-                  return (
-                    <Pressable key={p.id} onPress={() => nav.go({ name: 'item', id: p.id })} onLongPress={() => setEditing(p)}
-                      accessibilityRole="button" accessibilityLabel={p.name}
-                      style={({ pressed }) => ({ width: tile, aspectRatio: 1, borderRadius: radii.card, borderWidth: 1.5, borderColor: c, backgroundColor: dark.surface,
-                        alignItems: 'center', justifyContent: 'center', gap: 6, padding: 6, opacity: pressed ? 0.8 : 1 })}>
-                      <Icon name={p.icon ?? suggestIcon(p.name)} size={30} color={c} />
-                      <Text numberOfLines={2} style={{ fontSize: 13, fontWeight: '600', textAlign: 'center' }}>{p.name}</Text>
-                      {p.in_stock > 0 && <Text style={{ fontSize: 11, color: dark.muted }}>{t('catalog.atHome', { n: p.in_stock })}</Text>}
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-          );
-        })}
-      </ScrollView>
-      <ItemSheet product={editing} open={!!editing} onClose={() => setEditing(null)} />
-    </View>
   );
 }

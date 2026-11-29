@@ -95,7 +95,8 @@ def stock(s: StockItem, today: date | None = None) -> dict:
         "id": s.id,
         "product_id": s.product_id,
         "product_name": s.product.name,
-        "icon": s.product.icon,
+        # Without its own look, a product shows its item's (Milk), so the inventory isn't all baskets.
+        "icon": s.product.icon or (s.product.type.icon if s.product.type else None),
         "category": s.product.category,
         "place_id": s.place_id,
         "place_name": s.place.name,
@@ -104,7 +105,7 @@ def stock(s: StockItem, today: date | None = None) -> dict:
         "expires_on": s.expires_on.isoformat() if s.expires_on else None,
         "days_left": days,
         "opened_on": s.opened_on.isoformat() if s.opened_on else None,
-        "colour": s.product.colour,
+        "colour": s.product.colour or (s.product.type.colour if s.product.type else None),
     }
 
 

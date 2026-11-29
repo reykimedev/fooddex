@@ -74,6 +74,10 @@ class ItemType(Synced, Base):
     hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # The unit this item was last put on a list in (6 pcs, 1 kg): the next entry starts with it.
     unit: Mapped[str | None] = mapped_column(String(12))
+    # The household changed this starter item: catalog updates leave its names, icon and the rest alone.
+    customised: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # How often it was put on a list, so the household's own items can be ranked for the starter catalog.
+    times_listed: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
     products: Mapped[list["Product"]] = relationship(
         back_populates="type", foreign_keys="Product.type_id", order_by="Product.name"

@@ -1,6 +1,8 @@
 """Item types: the generic items (Milk, Mustard) that products group under and list entries name."""
 
-from flask import jsonify, request
+import re
+
+from flask import g, jsonify, request
 from sqlalchemy import func, select
 
 from fooddex import schemas, serialize, services
@@ -71,9 +73,7 @@ def update_type(tid: int):
             p = s.get(Product, fields["preferred_product_id"]) or _raise(not_found("Product"))
             if p.type_id != t.id:
                 raise ApiError(422, "invalid", "The usual product must belong to this item")
-        for k, v in fields.items():
-            if v is not None or k in ("list_id", "preferred_product_id", "icon", "colour", "form"):
-                setattr(t, k, v)
+        services.edit_type(t, fields, ("list_id", "preferred_product_id", "icon", "colour", "form"))
         s.flush()
         return jsonify(serialize.item_type(t, products=True))
 
@@ -93,6 +93,45 @@ def delete_type(tid: int):
         else:
             s.delete(t)
         return "", 204
+
+
+@api.get("/types/custom/export")
+def export_custom_types():
+    """The household's own items in the starter catalog's format, most listed first (owner only).
+
+    For folding good ones back into fooddex/catalog.json. `seen_off_categories` are the most specific
+    Open Food Facts categories of the products grouped under each, as a hint for its off_tags.
+    """
+    if g.user["role"] != "owner":
+        raise ApiError(403, "forbidden", "Only the owner can export")
+    with db().session() as s:
+        out = []
+        q = select(ItemType).where(ItemType.key.is_(None)).order_by(ItemType.times_listed.desc(), ItemType.name_de)
+        for t in s.scalars(q):
+            seen = sorted({p.off_categories[-1] for p in t.products if p.off_categories})
+            out.append(
+                {
+                    "key": _slug(t.name_en) or _slug(t.name_de),
+                    "en": t.name_en,
+                    "de": t.name_de,
+                    "category": t.category,
+                    "icon": t.icon,
+                    "colour": t.colour,
+                    "form": t.form,
+                    "off_tags": list(t.off_tags or []),
+                    "seen_off_categories": seen,
+                    "product_count": len(t.products),
+                    "times_listed": t.times_listed,
+                    "hidden": t.hidden,
+                }
+            )
+        return jsonify({"items": out})
+
+
+def _slug(name: str) -> str:
+    """ "Rivella rot" -> "rivella_rot", like the starter keys. Umlauts become ae, oe, ue."""
+    n = name.lower().translate(str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"}))
+    return re.sub(r"[^a-z0-9]+", "_", n).strip("_")[:60]
 
 
 @api.get("/types/suggestions")

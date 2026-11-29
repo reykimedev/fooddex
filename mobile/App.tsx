@@ -11,15 +11,16 @@ import { api, engine, loadSession, onWeb } from './src/api';
 import { HomeScreen } from './src/HomeScreen';
 import { AccountScreen } from './src/AccountScreen';
 import { HomieScreen, SearchScreen } from './src/HomieScreen';
-import { CatalogScreen, ItemScreen } from './src/ItemScreen';
+import { ItemScreen } from './src/ItemScreen';
 import { ListScreen } from './src/ListScreen';
 import { LoginScreen } from './src/LoginScreen';
 import { NavProvider, tabOf, useNav, type Route, type Tab } from './src/nav';
 import { CheckScreen, PlaceScreen } from './src/PlaceScreen';
 import { ScanScreen } from './src/ScanScreen';
 import { SyncBar } from './src/SyncBar';
+import { CatalogScreen, TypeScreen } from './src/TypeScreen';
 import { ChainScreen, StoreScreen, StoresScreen } from './src/StoresScreens';
-import { Glyph, Text, useWide, type Glyph as G } from './src/ui';
+import { AboveKeyboard, Glyph, SheetHost, Text, useKeyboardHeight, useWide, type Glyph as G } from './src/ui';
 
 const lng = Intl.DateTimeFormat().resolvedOptions().locale.startsWith('de') ? 'de' : 'en';
 i18n.use(initReactI18next).init({ resources, lng, fallbackLng: 'en', interpolation: { escapeValue: false } });
@@ -41,12 +42,12 @@ export default function App() {
         <View style={{ flex: 1, backgroundColor: dark.ground }}>
           {fonts && signedIn === false && (
             <View style={{ flex: 1, width: '100%', maxWidth: 520, alignSelf: 'center' }}>
-              <LoginScreen onSignedIn={() => { queries.clear(); setSignedIn(true); }} />
+              <AboveKeyboard><LoginScreen onSignedIn={() => { queries.clear(); setSignedIn(true); }} /></AboveKeyboard>
             </View>
           )}
           {fonts && signedIn && (
             <NavProvider>
-              <Screens onSignedOut={() => setSignedIn(false)} />
+              <SheetHost><Screens onSignedOut={() => setSignedIn(false)} /></SheetHost>
             </NavProvider>
           )}
           <StatusBar style="light" />
@@ -90,21 +91,25 @@ function useOfflineSync(on: boolean, onSignedOut: () => void) {
 function Screens({ onSignedOut }: { onSignedOut: () => void }) {
   const nav = useNav();
   const r = nav.route;
+  const typing = useKeyboardHeight() > 0;
+  // The scanner places its own sheets above the keyboard.
+  const own = r.name === 'scan';
   if (useWide()) {
     return (
       <View style={{ flex: 1, flexDirection: 'row' }}>
         <Sidebar />
         <View style={{ flex: 1, alignItems: 'center' }}>
-          <View style={{ flex: 1, width: '100%', maxWidth: 760 }}><Screen route={r} onSignedOut={onSignedOut} /></View>
+          <View style={{ flex: 1, width: '100%', maxWidth: 760 }}><AboveKeyboard off={own}><Screen route={r} onSignedOut={onSignedOut} /></AboveKeyboard></View>
         </View>
       </View>
     );
   }
   return (
     <>
-      <View style={{ flex: 1 }}><Screen route={r} onSignedOut={onSignedOut} /></View>
-      {r.name !== 'scan' && <SyncBar />}
-      {r.name !== 'scan' && <Dock />}
+      {/* While typing, the screen fills the space above the keyboard and the dock steps aside. */}
+      <AboveKeyboard off={own}><Screen route={r} onSignedOut={onSignedOut} /></AboveKeyboard>
+      {!own && !typing && <SyncBar />}
+      {!own && !typing && <Dock />}
     </>
   );
 }
@@ -124,6 +129,7 @@ function Screen({ route: r, onSignedOut }: { route: Route; onSignedOut: () => vo
     case 'store': return <StoreScreen key={r.id} id={r.id} />;
     case 'check': return <CheckScreen key={r.placeId} placeId={r.placeId} />;
     case 'catalog': return <CatalogScreen />;
+    case 'type': return <TypeScreen key={r.id} id={r.id} />;
   }
 }
 

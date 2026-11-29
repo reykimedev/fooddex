@@ -141,6 +141,7 @@ def put_type_on_list(
     if uid:
         e.uid = uid
     s.add(e)
+    listed(t)
     s.flush()
     return e
 
@@ -253,6 +254,26 @@ def set_type(p: Product, type_id: int | None, keep: set[str] | frozenset[str] = 
         if "min_stock" not in keep:
             p.min_stock = 0
     p.type_id = type_id
+
+
+def edit_type(t: ItemType, fields: dict, nullable: tuple[str, ...] = ("icon", "colour", "form")) -> None:
+    """Writes the sent fields. A starter item whose names, icon or the like change is marked customised,
+    so catalog updates leave it alone (see fooddex.catalog.sync_catalog).
+    """
+    from fooddex.catalog import CATALOG_FIELDS
+
+    for k, v in fields.items():
+        if v is None and k not in nullable:
+            continue
+        if k in CATALOG_FIELDS and getattr(t, k) != v and t.key:
+            t.customised = True
+        setattr(t, k, v)
+
+
+def listed(t: ItemType | None) -> None:
+    """Counts a new list entry for the type (ranking the household's own items for the catalog)."""
+    if t is not None:
+        t.times_listed = (t.times_listed or 0) + 1
 
 
 def shown_labels(labels: list[str] | None) -> list[str]:
