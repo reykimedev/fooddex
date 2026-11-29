@@ -28,7 +28,7 @@ interface Tile {
 }
 
 /** What tapping a match or suggestion adds. */
-interface Pick { name: string; category?: string; product_id?: number; amount?: number; unit?: string }
+interface Pick { name: string; category?: string; product_id?: number; type_id?: number; amount?: number; unit?: string }
 
 /** List units and how far + and − move in each. */
 const units = ['pcs', 'pack', 'g', 'kg', 'ml', 'l'] as const;
@@ -282,7 +282,7 @@ function useAdd(list: ListDetail | undefined, listId: number) {
       const amount = p.amount != null ? { amount: p.amount, ...(p.unit ? { unit: p.unit } : {}) } : {};
       if (same?.done) return api.updateEntry(same.id, { done: false, ...amount });
       if (same) return p.amount != null ? api.updateEntry(same.id, amount) : same;
-      return api.addEntry(listId, { name: p.name.trim(), category: p.category, product_id: p.product_id, ...amount });
+      return api.addEntry(listId, { name: p.name.trim(), category: p.category, product_id: p.product_id, type_id: p.type_id, ...amount });
     },
     onSuccess: () => qc.invalidateQueries(),
   });
@@ -290,15 +290,18 @@ function useAdd(list: ListDetail | undefined, listId: number) {
 
 /** While typing: catalog matches and things bought before, then what you might need. */
 function AddPanel({ list, text, onAdded, children }: { list: ListDetail | undefined; text: string; onAdded: () => void; children?: ReactNode }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const q = text.trim();
   const listId = list?.id ?? 0;
   const add = useAdd(list, listId);
   const products = useQuery({ queryKey: ['products', q], queryFn: () => api.products(q), enabled: !!q });
+  // The item catalog (starter items and the household's own), so "beans" finds Beans without a scan first.
+  const types = useQuery({ queryKey: ['types', q], queryFn: () => api.types(q), enabled: !!q });
   const overview = useQuery({ queryKey: ['overview'], queryFn: api.overview });
   const entries = list?.groups.flatMap((g) => g.entries) ?? [];
   const openNames = new Set(entries.filter((e) => !e.done).map((e) => e.name.toLowerCase()));
   const openProducts = new Set(entries.filter((e) => !e.done && e.product_id != null).map((e) => e.product_id));
+  const openTypes = new Set(entries.filter((e) => !e.done && e.type_id != null).map((e) => e.type_id));
   const colourOf = (category: string) => accents[categoryColour(category)];
 
   const matches: (Tile & Pick)[] = [];
@@ -311,13 +314,24 @@ function AddPanel({ list, text, onAdded, children }: { list: ListDetail | undefi
       seen.add(p.name.toLowerCase());
       matches.push({ key: `p${p.id}`, name: p.name, icon: p.icon ?? suggestIcon(p.name), colour: colourOf(p.category), sub: p.brand || t('list.inCatalog'), category: p.category, product_id: p.id });
     }
+    const de = i18n.language.startsWith('de');
+    // "beans" puts Beans first, then names that start with it, then the rest.
+    const rank = (n: string) => (n.toLowerCase() === lower ? 0 : n.toLowerCase().startsWith(lower) ? 1 : 2);
+    const typed = (types.data ?? []).map((ty) => ({ ty, name: (de ? ty.name_de : ty.name_en) || ty.name_de }))
+      .sort((x, y) => rank(x.name) - rank(y.name));
+    for (const { ty, name } of typed) {
+      const k = name.toLowerCase();
+      if (openTypes.has(ty.id) || openNames.has(k) || seen.has(k)) continue;
+      seen.add(k);
+      matches.push({ key: `t${ty.id}`, name, icon: ty.icon ?? suggestIcon(name), colour: colourOf(ty.category), sub: ty.in_stock ? t('list.leftAtHome', { count: ty.in_stock }) : t('list.inCatalog'), category: ty.category, type_id: ty.id });
+    }
     for (const e of entries) {
       const k = e.name.toLowerCase();
       if (!e.done || seen.has(k) || !k.includes(lower)) continue;
       seen.add(k);
       matches.push({ key: `e${e.id}`, name: e.name, icon: suggestIcon(e.name), colour: colourOf(e.category), sub: t('list.boughtBefore'), category: e.category });
     }
-    matches.splice(7);
+    matches.splice(8);
   }
 
   const might: (Tile & Pick)[] = [];
