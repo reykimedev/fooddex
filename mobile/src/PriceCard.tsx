@@ -42,8 +42,9 @@ export function PriceCard({ productId }: { productId: number }) {
           ))
         )}
       </Card>
-      {!!data?.estimates.length && <Text style={s.muted}>{t('prices.estimateHint')}</Text>}
-      {!!data?.attribution && <Text style={s.muted}>{t('prices.attribution')}</Text>}
+      {!!data?.estimates.length && (
+        <Text style={s.muted}>{[t('prices.estimateHint'), data.attribution ? t('prices.attribution') : ''].filter(Boolean).join(' ')}</Text>
+      )}
       {!!data?.prices.length && <OwnPrices productId={productId} prices={data.prices} money={money} day={day} />}
       <AddPriceSheet productId={productId} open={adding} onClose={() => setAdding(false)} />
     </>
@@ -60,21 +61,24 @@ function OwnPrices({ productId, prices, money, day }: {
     mutationFn: (id: number) => api.deletePrice(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['prices', productId] }),
   });
+  const [open, setOpen] = useState(false);
   return (
-    <>
-      <SectionTitle>{t('prices.mine')}</SectionTitle>
-      <Card style={{ paddingVertical: 4, gap: 0 }}>
-        {prices.slice(0, 10).map((p, n) => (
-          <View key={p.id} style={[s.row, { paddingVertical: 9, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
-            <Text style={[s.text, { flex: 1 }]}>{`${day(p.seen_on)}${p.discounted ? ` · ${t('prices.discounted')}` : ''}`}</Text>
-            <Text style={s.text}>{money(p.amount_cents, p.currency)}</Text>
-            <Pressable onPress={() => remove.mutate(p.id)} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('prices.delete')}>
-              <Glyph name="close" size={16} color={dark.muted} />
-            </Pressable>
-          </View>
-        ))}
-      </Card>
-    </>
+    <Card style={{ paddingVertical: 4, gap: 0 }}>
+      <Pressable onPress={() => setOpen(!open)} accessibilityRole="button" accessibilityState={{ expanded: open }}
+        style={[s.row, { minHeight: 48 }]}>
+        <Text style={[s.text, { flex: 1 }]}>{`${t('prices.mine')} (${prices.length})`}</Text>
+        <Glyph name={open ? 'up' : 'down'} size={18} color={dark.muted} />
+      </Pressable>
+      {open && prices.slice(0, 10).map((p) => (
+        <View key={p.id} style={[s.row, { paddingVertical: 9, borderTopWidth: 1, borderColor: dark.line }]}>
+          <Text style={[s.text, { flex: 1 }]}>{`${day(p.seen_on)}${p.discounted ? ` · ${t('prices.discounted')}` : ''}`}</Text>
+          <Text style={s.text}>{money(p.amount_cents, p.currency)}</Text>
+          <Pressable onPress={() => remove.mutate(p.id)} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('prices.delete')}>
+            <Glyph name="close" size={16} color={dark.muted} />
+          </Pressable>
+        </View>
+      ))}
+    </Card>
   );
 }
 
