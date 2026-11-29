@@ -1,5 +1,5 @@
 import {
-  accents, categoryColour, colourNames, dark, formNames, icons, radii, shownLabels, suggestIcon, typeName,
+  accents, categoryColour, categoryIcon, colourNames, dark, formNames, icons, radii, shownLabels, suggestIcon, typeName,
   type Colour, type ItemType, type Product,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -11,6 +11,7 @@ import { useNav } from './nav';
 import {
   BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Segmented, Sheet, Stepper, Text, useWide,
 } from './ui';
+import { TypePriceRange } from './TypePriceRange';
 
 /** A type's colour, or its category's. */
 export const typeColour = (t: { colour: Colour | null; category: string }): Colour => t.colour ?? categoryColour(t.category);
@@ -23,8 +24,11 @@ export function LookPicker({ name, icon, colour, auto, onIcon, onColour }: {
 }) {
   const { t } = useTranslation();
   const shown = accents[colour ?? auto];
+  const [more, setMore] = useState(false);
   const hint = suggestIcon(name);
-  const all = [hint, ...Object.keys(icons).filter((k) => k !== hint)];
+  const all = [...new Set([icon, hint, ...Object.keys(icons)])];
+  // Two rows at first (the current and suggested icons lead), the rest on request.
+  const listed = more ? all : all.slice(0, 13);
   return (
     <>
       <View style={{ gap: 6 }}>
@@ -43,15 +47,59 @@ export function LookPicker({ name, icon, colour, auto, onIcon, onColour }: {
       <View style={{ gap: 6 }}>
         <Text style={{ fontSize: 12, color: dark.muted }}>{t('place.icon')}</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-          {all.map((ic) => (
+          {listed.map((ic) => (
             <Pressable key={ic} onPress={() => onIcon(ic)} accessibilityRole="radio" accessibilityState={{ selected: ic === icon }} accessibilityLabel={ic}
               style={{ width: 44, height: 44, borderRadius: radii.button, borderWidth: 1.5, borderColor: ic === icon ? shown : dark.line, alignItems: 'center', justifyContent: 'center' }}>
               <Icon name={ic} size={22} color={ic === icon ? shown : dark.muted} />
             </Pressable>
           ))}
+          {!more && (
+            <Pressable onPress={() => setMore(true)} accessibilityRole="button" accessibilityLabel={t('item.moreIcons', { count: all.length - listed.length })}
+              style={{ height: 44, paddingHorizontal: 12, borderRadius: radii.button, borderWidth: 1.5, borderColor: dark.line, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ fontSize: 13, fontWeight: '600', color: dark.text }}>{t('item.moreIcons', { count: all.length - listed.length })}</Text>
+            </Pressable>
+          )}
         </View>
       </View>
     </>
+  );
+}
+
+/** A compact category field: shows the chosen one, opens a short searchable list under it. */
+export function CategorySelect({ label, value, onChange }: { label: string; value: string; onChange: (c: string) => void }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories });
+  const all = [...new Set([...(cats.data ?? []), value])];
+  const shown = q ? all.filter((c) => c.toLowerCase().includes(q.toLowerCase())) : all;
+  const pick = (c: string) => { onChange(c); setOpen(false); setQ(''); };
+  const dot = (c: string) => <Icon name={categoryIcon(c)} size={18} color={accents[categoryColour(c)]} />;
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={{ fontSize: 12, color: dark.muted }}>{label}</Text>
+      <Pressable onPress={() => setOpen(!open)} accessibilityRole="combobox" accessibilityState={{ expanded: open }} accessibilityLabel={`${label}: ${value}`}
+        style={[s.row, { height: 48, paddingHorizontal: 14, gap: 10, borderRadius: radii.button, borderWidth: 1.5, borderColor: open ? dark.text : dark.lineStrong, backgroundColor: dark.ground }]}>
+        {dot(value)}
+        <Text style={[s.text, { flex: 1 }]} numberOfLines={1}>{value}</Text>
+        <Glyph name={open ? 'up' : 'down'} size={18} color={dark.muted} />
+      </Pressable>
+      {open && (
+        <View style={{ borderRadius: radii.button, borderWidth: 1, borderColor: dark.lineStrong, backgroundColor: dark.surface, overflow: 'hidden' }}>
+          {all.length > 8 && <View style={{ padding: 8 }}><Field value={q} onChange={setQ} placeholder={t('item.searchCategory')} /></View>}
+          <ScrollView style={{ maxHeight: 264 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+            {shown.map((c) => (
+              <Pressable key={c} onPress={() => pick(c)} accessibilityRole="radio" accessibilityState={{ selected: c === value }}
+                style={({ pressed }) => [s.row, { minHeight: 44, paddingHorizontal: 14, gap: 10, backgroundColor: c === value || pressed ? dark.ground : 'transparent' }]}>
+                {dot(c)}
+                <Text style={[s.text, { flex: 1 }]}>{c}</Text>
+                {c === value && <Glyph name="check" size={16} color={accents.mint} />}
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -165,14 +213,12 @@ function TypeForm({ type, initialName, onDone }: { type: ItemType | null; initia
   const [icon, setIcon] = useState(type ? typeIcon(type) : suggestIcon(initialName));
   const [colour, setColour] = useState<Colour | null>(type?.colour ?? null);
   const [form, setForm] = useState<string | null>(type?.form ?? null);
-  const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories });
   const fields = () => ({ name_de: (nameDe || nameEn).trim(), name_en: (nameEn || nameDe).trim(), category, icon, colour, form });
   const save = useMutation({
     mutationFn: async () => (type ? api.updateType(type.id, fields()) : api.createType(fields())),
     onSuccess: (x) => { qc.invalidateQueries(); onDone(x.id); },
   });
   const ok = !!(nameDe.trim() || nameEn.trim()) && !save.isPending;
-  const categories = [...new Set([...(cats.data ?? []), category])];
   return (
     <ScrollView style={{ maxHeight: 600 }} contentContainerStyle={{ gap: 14 }} keyboardShouldPersistTaps="handled">
       <View style={[s.row, { gap: 12 }]}>
@@ -184,9 +230,9 @@ function TypeForm({ type, initialName, onDone }: { type: ItemType | null; initia
       </View>
       <Field label={t('type.nameDe')} value={nameDe} onChange={setNameDe} autoFocus={!type && de} />
       <Field label={t('type.nameEn')} value={nameEn} onChange={setNameEn} autoFocus={!type && !de} />
+      <CategorySelect label={t('type.category')} value={category} onChange={setCategory} />
       <LookPicker name={`${nameEn} ${nameDe}`} icon={icon} colour={colour} auto={categoryColour(category)} onIcon={setIcon} onColour={setColour} />
       <Choice label={t('type.form')} value={form} onChange={setForm} options={[[null, t('form.none')], ...formNames.map((f) => [f, t(`form.${f}`)] as [string, string])]} />
-      <Choice label={t('type.category')} value={category} onChange={setCategory} options={categories.map((c) => [c, c])} />
       <Button label={type ? t('common.save') : t('type.new')} disabled={!ok} onPress={() => save.mutate()} />
     </ScrollView>
   );
@@ -227,6 +273,7 @@ export function TypeScreen({ id }: { id: number }) {
       </BackHeader>
       <ScrollView contentContainerStyle={s.content}>
         {tab === 'overview' && <>
+        <TypePriceRange typeId={x.id} />
         <Card style={{ paddingVertical: 4, gap: 0 }}>
           <Check label={t('type.autoList')} value={x.auto_list} onChange={(v) => update.mutate({ auto_list: v })} />
           <View style={s.divider} />

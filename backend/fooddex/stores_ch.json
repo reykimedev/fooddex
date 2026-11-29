@@ -1,5 +1,5 @@
 {
- "_comment": "Built-in chains every household starts with. Keys never change once shipped. 'check' marks entries still to be verified; aisle orders are a rough starting point.",
+ "_comment": "Built-in chains every household starts with. Keys never change once shipped. 'check' marks entries still to be verified; aisle orders are a rough starting point. website: the shop on the web; {q} is replaced by the item (search links for Migros and Coop still to check). not_sold: Open Food Facts categories the chain does not sell.",
  "chains": [
   {
    "key": "migros",
@@ -83,6 +83,14 @@
       "Pets and baby"
      ]
     ]
+   ],
+   "website": "https://www.migros.ch/de/search?query={q}",
+   "not_sold": [
+    "en:alcoholic-beverages",
+    "en:beers",
+    "en:wines",
+    "en:spirits",
+    "en:ciders"
    ]
   },
   {
@@ -167,7 +175,8 @@
       "Pets and baby"
      ]
     ]
-   ]
+   ],
+   "website": "https://www.coop.ch/de/search/?text={q}"
   },
   {
    "key": "denner",
@@ -251,7 +260,8 @@
       "Pets and baby"
      ]
     ]
-   ]
+   ],
+   "website": "https://www.denner.ch"
   },
   {
    "key": "aldi",
@@ -335,7 +345,8 @@
       "Pets and baby"
      ]
     ]
-   ]
+   ],
+   "website": "https://www.aldi-suisse.ch"
   },
   {
    "key": "lidl",
@@ -419,7 +430,8 @@
       "Pets and baby"
      ]
     ]
-   ]
+   ],
+   "website": "https://www.lidl.ch"
   },
   {
    "key": "spar",
@@ -503,7 +515,8 @@
       "Pets and baby"
      ]
     ]
-   ]
+   ],
+   "website": "https://www.spar.ch"
   },
   {
    "key": "volg",
@@ -587,7 +600,8 @@
       "Pets and baby"
      ]
     ]
-   ]
+   ],
+   "website": "https://www.volg.ch"
   },
   {
    "key": "migrolino",
@@ -891,7 +905,8 @@
       "Pets and baby"
      ]
     ]
-   ]
+   ],
+   "website": "https://www.ottos.ch"
   },
   {
    "key": "manor-food",
@@ -975,7 +990,8 @@
       "Pets and baby"
      ]
     ]
-   ]
+   ],
+   "website": "https://www.manor.ch"
   },
   {
    "key": "globus",
@@ -1059,7 +1075,8 @@
       "Pets and baby"
      ]
     ]
-   ]
+   ],
+   "website": "https://www.globus.ch"
   },
   {
    "key": "dm",
@@ -1196,7 +1213,8 @@
       "Drinks"
      ]
     ]
-   ]
+   ],
+   "website": "https://www.coopvitality.ch"
   },
   {
    "key": "do-it-garden",
@@ -1285,7 +1303,8 @@
       "Household"
      ]
     ]
-   ]
+   ],
+   "website": "https://www.hornbach.ch"
   },
   {
    "key": "jumbo",
@@ -1330,7 +1349,8 @@
      ]
     ]
    ],
-   "check": "Coop merged Bau+Hobby into Jumbo; check whether both names still exist."
+   "check": "Coop merged Bau+Hobby into Jumbo; check whether both names still exist.",
+   "website": "https://www.jumbo.ch"
   },
   {
    "key": "coop-bau-hobby",
@@ -1382,7 +1402,8 @@
    "name": "Migros Online",
    "kind": "online",
    "colour": "butter",
-   "aisles": []
+   "aisles": [],
+   "website": "https://www.migros.ch/de/search?query={q}"
   },
   {
    "key": "coop-online",
@@ -1390,7 +1411,8 @@
    "kind": "online",
    "colour": "rose",
    "aisles": [],
-   "check": "May now be called coop.ch; check the name."
+   "check": "May now be called coop.ch; check the name.",
+   "website": "https://www.coop.ch/de/search/?text={q}"
   },
   {
    "key": "denner-online",

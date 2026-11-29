@@ -120,9 +120,13 @@ class Product(Synced, Base):
     )  # fresh | chilled | frozen | tinned | dried  # "Keep refrigerated. Use within 3 days of opening."
     # Everything else Open Food Facts sent, kept for later use.
     off_data: Mapped[dict] = mapped_column(JSON, default=dict)
+    # Its brand (from `brand` or Open Food Facts). The brand's store rules apply unless `sold_anywhere`.
+    brand_id: Mapped[int | None] = mapped_column(ForeignKey("brands.id", ondelete="SET NULL"), index=True)
+    sold_anywhere: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     stock: Mapped[list["StockItem"]] = relationship(back_populates="product", cascade="all, delete-orphan")
     type: Mapped[ItemType | None] = relationship(back_populates="products", foreign_keys=[type_id])
+    brand_ref: Mapped["Brand | None"] = relationship()
 
 
 class StockItem(Synced, Base):
@@ -137,6 +141,11 @@ class StockItem(Synced, Base):
     expires_on: Mapped[date | None] = mapped_column(Date)
     opened_on: Mapped[date | None] = mapped_column(Date)
     added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # One package's size in this batch ("500 g"), from the product unless set; another size is another batch.
+    package_amount: Mapped[float | None] = mapped_column(Float)
+    package_unit: Mapped[str | None] = mapped_column(String(16))
+    # How full the package in use is, 0-100; empty = full or not tracked. Using one up clears it.
+    fill_percent: Mapped[int | None] = mapped_column(Integer)
 
     product: Mapped[Product] = relationship(back_populates="stock")
     place: Mapped[Place] = relationship()
@@ -167,6 +176,8 @@ class StoreChain(Synced, Base):
     builtin_key: Mapped[str | None] = mapped_column(String(40), unique=True)
     # supermarket | discounter | convenience | department | drugstore | diy | online | specialty
     kind: Mapped[str] = mapped_column(String(20), default="supermarket", server_default="supermarket")
+    # Its shop on the web, for "check on their site" (search URL; {q} is replaced by the item).
+    website: Mapped[str | None] = mapped_column(String(200))
 
     stores: Mapped[list["Store"]] = relationship(back_populates="chain", order_by="Store.name")
 
@@ -181,6 +192,8 @@ class Store(Synced, Base):
     own_aisles: Mapped[bool] = mapped_column(Boolean, default=False)
     latitude: Mapped[float | None] = mapped_column(Float)
     longitude: Mapped[float | None] = mapped_column(Float)
+    # As found by the address search (or typed); the position above is what location pick uses.
+    address: Mapped[str | None] = mapped_column(String(200))
 
     chain: Mapped[StoreChain | None] = relationship(back_populates="stores")
 
@@ -394,3 +407,49 @@ class BuiltinChainSeen(Base):
     __tablename__ = "builtin_chains_seen"
     key: Mapped[str] = mapped_column(String(40), primary_key=True)
     added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Brand(Synced, Base):
+    """A brand on the pack (Naturaplan, M-Classic). Its store rules say where its products are sold."""
+
+    __tablename__ = "brands"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), unique=True)
+    # Open Food Facts brands tag ("naturaplan"), how scanned products find their brand.
+    off_tag: Mapped[str | None] = mapped_column(String(120), index=True)
+    # Set on the brands Fooddex ships (fooddex/brands_ch.json).
+    builtin_key: Mapped[str | None] = mapped_column(String(40), unique=True)
+
+
+class StoreRule(Synced, Base):
+    """Where something is (not) sold: one chain or one branch, one subject, one kind.
+
+    Subject: a brand, a product, an item type, an item name (`item`, as item_key) or an Open Food Facts
+    category (`off_tag`, e.g. en:alcoholic-beverages). Kind: `only` (sold only at these chains or branches),
+    `never` (not sold there) or `out_today` (not there on this trip; expires after a day).
+    A branch follows its chain's rules and adds its own.
+    """
+
+    __tablename__ = "store_rules"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chain_id: Mapped[int | None] = mapped_column(ForeignKey("store_chains.id", ondelete="CASCADE"), index=True)
+    store_id: Mapped[int | None] = mapped_column(ForeignKey("stores.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(10))  # only | never | out_today
+    brand_id: Mapped[int | None] = mapped_column(ForeignKey("brands.id", ondelete="CASCADE"), index=True)
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
+    type_id: Mapped[int | None] = mapped_column(ForeignKey("item_types.id", ondelete="CASCADE"), index=True)
+    item: Mapped[str | None] = mapped_column(String(160))
+    off_tag: Mapped[str | None] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Purchase(Base):
+    """Something ticked off in a store: where it was bought, for "where to get it"."""
+
+    __tablename__ = "purchases"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    store_id: Mapped[int] = mapped_column(ForeignKey("stores.id", ondelete="CASCADE"), index=True)
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"), index=True)
+    type_id: Mapped[int | None] = mapped_column(ForeignKey("item_types.id", ondelete="SET NULL"), index=True)
+    item: Mapped[str] = mapped_column(String(160))
+    bought_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

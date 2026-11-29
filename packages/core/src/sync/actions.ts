@@ -25,6 +25,8 @@ export type ActionData = {
     chain_uid?: string | null;
     /** Another product of the type, or null for any. */
     product_uid?: string | null;
+    /** Ticked off in this branch: remembered on the server for "where to get it". */
+    store_uid?: string | null;
   } & EntryExtras;
   'entry.delete': Record<string, never>;
   'product.create': {
@@ -67,6 +69,18 @@ export type ActionData = {
   'stock.add': { product_uid: string; place_uid: string; quantity?: number; unit?: string; expires_on?: string | null };
   'stock.use': { amount?: number; entry_uid?: string | null };
   'stock.move': { place_uid: string };
+  /** "Not here" in the shop: one place (chain or branch), one subject, one kind. */
+  'rule.create': {
+    chain_uid?: string | null;
+    store_uid?: string | null;
+    kind: 'only' | 'never' | 'out_today';
+    brand_uid?: string | null;
+    product_uid?: string | null;
+    type_uid?: string | null;
+    item?: string | null;
+    off_tag?: string | null;
+  };
+  'rule.delete': Record<string, never>;
   'category.create': CategoryFields & { name_de: string };
   'category.update': CategoryFields & { position?: number; hidden?: boolean };
   /** Where the household's own category's items go; "Other" when left out. */
@@ -324,6 +338,7 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
       const d = { ...(a.data as ActionData['entry.update']) };
       if ('chain_uid' in d) d.chain_uid = ref(d.chain_uid);
       if ('product_uid' in d) d.product_uid = ref(d.product_uid);
+      delete d.store_uid;
       t.entries[uid] = setFields(e, d) as EntryRow;
       return;
     }
@@ -547,5 +562,24 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
       if (item && placeUid && t.places[placeUid]) t.stock[uid] = { ...item, place_uid: placeUid };
       return;
     }
+    case 'rule.create': {
+      const d = a.data as ActionData['rule.create'];
+      if (t.rules[uid]) return;
+      t.rules[uid] = {
+        uid,
+        chain_uid: ref(d.chain_uid),
+        store_uid: ref(d.store_uid),
+        kind: d.kind,
+        brand_uid: ref(d.brand_uid),
+        product_uid: ref(d.product_uid),
+        type_uid: ref(d.type_uid),
+        item: d.item ? itemKey(d.item) : null,
+        off_tag: d.off_tag ?? null,
+      };
+      return;
+    }
+    case 'rule.delete':
+      removeRow(t, 'rules', uid);
+      return;
   }
 }

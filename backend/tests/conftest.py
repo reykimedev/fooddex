@@ -14,7 +14,13 @@ def _reset_rate_limit():
 @pytest.fixture()
 def app():
     return create_app(
-        Settings(database_url="sqlite://", off_enabled=False, open_prices_enabled=False, builtin_stores=False),
+        Settings(
+            database_url="sqlite://",
+            off_enabled=False,
+            off_builtin=False,
+            open_prices_enabled=False,
+            builtin_stores=False,
+        ),
         create_tables=True,
     )
 

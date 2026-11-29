@@ -4,6 +4,7 @@ Read-only, cached in our own products table, and failing quietly: no network
 means the user types the name instead.
 """
 
+import html
 import logging
 import re
 
@@ -30,6 +31,7 @@ FIELDS = ",".join(
         "allergens_tags",
         "traces_tags",
         "nutriments",
+        "nutrition",
         "nutriscore_grade",
         "nova_group",
         "ecoscore_grade",
@@ -40,6 +42,7 @@ FIELDS = ",".join(
         "ingredients_text_de",
         "image_front_small_url",
         "image_front_url",
+        "serving_size",
         "image_ingredients_url",
         "image_nutrition_url",
         "origins",
@@ -64,7 +67,6 @@ _TAKEN = {
     "product_name",
     "product_name_de",
     "product_name_en",
-    "brands",
     "quantity",
     "product_quantity",
     "product_quantity_unit",
@@ -73,6 +75,7 @@ _TAKEN = {
     "allergens_tags",
     "traces_tags",
     "nutriments",
+    "nutrition",
     "nutriscore_grade",
     "nova_group",
     "conservation_conditions",
@@ -96,7 +99,11 @@ def lookup(base_url: str, barcode: str, client: httpx.Client | None = None) -> d
         return None
     if data.get("status") != 1:
         return None
-    p = data.get("product") or {}
+    return parse(data.get("product") or {})
+
+
+def parse(p: dict) -> dict | None:
+    """Our product fields from an Open Food Facts product (API answer or dump line). None without a name."""
     name = p.get("product_name_de") or p.get("product_name") or p.get("product_name_en")
     if not name:
         return None
@@ -125,13 +132,63 @@ def lookup(base_url: str, barcode: str, client: httpx.Client | None = None) -> d
             ours: round(float(v), 2)
             for theirs, ours in NUTRIMENTS.items()
             if isinstance(v := nutriments.get(theirs), int | float) and not isinstance(v, bool)
-        },
+        }
+        or nutrition_set(p.get("nutrition")),
         "nutriscore": grade if grade in ("a", "b", "c", "d", "e") else None,
         "nova": int(nova) if isinstance(nova, int | float) and 1 <= nova <= 4 else None,
         "storage": str(storage).strip()[:1000] if storage else None,
         "form": form_from_tags(tags),
-        "off_data": {k: v for k, v in p.items() if k not in _TAKEN and v not in (None, "", [], {})},
+        "off_data": {k: v for k, v in p.items() if k in _KEPT and v not in (None, "", [], {})},
     }
+
+
+_KEPT = set(FIELDS.split(",")) - _TAKEN
+
+
+def details(off_data: dict | None) -> dict:
+    """The Open Food Facts details kept in products.off_data that the apps show (read-only, may be empty)."""
+    d = off_data if isinstance(off_data, dict) else {}
+
+    def text(*keys: str, limit: int = 2000) -> str | None:
+        for k in keys:
+            if isinstance(v := d.get(k), str) and v.strip():
+                return html.unescape(v).strip()[:limit]  # some Open Food Facts texts carry &quot; and the like
+        return None
+
+    brands = [b.strip() for b in (text("brands") or "").split(",") if b.strip()]
+    grade = (text("ecoscore_grade") or "").lower()
+    return {
+        "generic_name": text("generic_name_de", "generic_name", limit=200),
+        "brands": brands,
+        "brand_owner": text("brand_owner", limit=200),
+        "ingredients": text("ingredients_text_de", "ingredients_text"),
+        "origins": text("origins", limit=300),
+        "serving_size": text("serving_size", limit=60),
+        "ecoscore": grade if grade in ("a", "b", "c", "d", "e") else None,
+        "stores": text("stores", limit=300),
+        "image_front": text("image_front_url", limit=500),
+        "image_ingredients": text("image_ingredients_url", limit=500),
+        "image_nutrition": text("image_nutrition_url", limit=500),
+    }
+
+
+_GRAMS = {"g": 1, "mg": 0.001, "µg": 0.000001, "kcal": 1}
+
+
+def nutrition_set(nutrition) -> dict[str, float]:
+    """Per 100 g or ml from the newer Open Food Facts nutrition data (nutrition.aggregated_set), as sold."""
+    agg = nutrition.get("aggregated_set") if isinstance(nutrition, dict) else None
+    if not isinstance(agg, dict) or agg.get("per") not in ("100g", "100ml") or agg.get("preparation") != "as_sold":
+        return {}
+    nutrients = agg.get("nutrients") if isinstance(agg.get("nutrients"), dict) else {}
+    out = {}
+    for theirs, ours in NUTRIMENTS.items():
+        n = nutrients.get(theirs.removesuffix("_100g"))
+        if not isinstance(n, dict) or (factor := _GRAMS.get(n.get("unit"))) is None:
+            continue
+        if isinstance(v := n.get("value"), int | float) and not isinstance(v, bool):
+            out[ours] = round(float(v) * factor, 2)
+    return out
 
 
 def _tags(value) -> list[str]:

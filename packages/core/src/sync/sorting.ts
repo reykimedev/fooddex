@@ -1,7 +1,19 @@
 import { formCategory, type Form } from '../types.ts';
+import { onlyNames, verdict, where, type Away } from './availability.ts';
 import type { AisleRow, EntryRow, StoreRow, Tables } from './rows.ts';
 
-export type EntryGroup = { title: string; aisle_uid: string | null; only_at: string | null; entries: EntryRow[] };
+export type EntryGroup = {
+  title: string;
+  aisle_uid: string | null;
+  only_at: string | null;
+  /** Why it is in the end section: sold only elsewhere, never at this branch, or out of stock today. */
+  away: Away | null;
+  /** Where it can be had instead (for away = elsewhere). */
+  where: string[];
+  entries: EntryRow[];
+};
+
+const AWAY_TITLES = { never_here: 'Not at this branch', out_today: 'Out of stock today' } as const;
 
 export const itemKey = (name: string) => name.toLowerCase().split(/\s+/).filter(Boolean).join(' ');
 
@@ -26,7 +38,8 @@ export function storePlacements(t: Tables, store: StoreRow): Map<string, string>
  * Groups entries by aisle in the store's walking order, the same way as services.sorted_entries on the server:
  * a placed item goes to its aisle, frozen and tinned ones to those aisles, otherwise it follows its category;
  * categories no aisle has come next, in the household's category order;
- * items only sold at another chain come last, one group per chain. Without a store: by category, in that order.
+ * what can't be had here comes last (sync/availability.ts): sold only elsewhere, one group per place
+ * ("Coop, Denner"), then never at this branch, then out of stock today. Without a store: by category, in that order.
  */
 export function sortEntries(t: Tables, entries: EntryRow[], store: StoreRow | null): EntryGroup[] {
   const aisles = store ? storeAisles(t, store) : [];
@@ -41,20 +54,26 @@ export function sortEntries(t: Tables, entries: EntryRow[], store: StoreRow | nu
     groups.get(k)!.group.entries.push(e);
   };
   const order = new Map(Object.values(t.categories ?? {}).map((c) => [c.key, c.position]));
-  const here = store?.chain_uid ?? null;
   const sorted = [...entries].sort((a, b) => (a.id ?? 1e12) - (b.id ?? 1e12));
   for (const e of sorted) {
-    const chain = e.chain_uid ? t.chains[e.chain_uid] : undefined;
-    if (store && chain && e.chain_uid !== here) {
-      add([1e7, chain.name.toLowerCase()], () => ({ title: chain.name, aisle_uid: null, only_at: chain.name, entries: [] }), e);
+    const w = store ? where(t, e) : null;
+    const why = w ? verdict(w, store) : null;
+    if (why === 'elsewhere') {
+      const names = onlyNames(t, w!);
+      const title = names.join(', ');
+      add([1e7, title.toLowerCase()], () => ({ title, aisle_uid: null, only_at: title, away: why, where: names, entries: [] }), e);
+      continue;
+    }
+    if (why) {
+      add([why === 'never_here' ? 1e7 + 1 : 1e7 + 2, why], () => ({ title: AWAY_TITLES[why], aisle_uid: null, only_at: null, away: why, where: [], entries: [] }), e);
       continue;
     }
     const placed = placements.get(itemKey(e.name));
     // Frozen spinach goes to Frozen, tinned to Tins and jars; fresh, chilled and dried follow the category.
     const category = formCategory[(e.form ?? '') as Form] ?? e.category;
     const aisle = (placed ? byName.get(placed.toLowerCase()) : undefined) ?? byCategory.get(category);
-    if (aisle) add([aisle.position, aisle.name], () => ({ title: aisle.name, aisle_uid: aisle.uid, only_at: null, entries: [] }), e);
-    else add([1e6 + (order.get(category) ?? 1e5), category.toLowerCase()], () => ({ title: category, aisle_uid: null, only_at: null, entries: [] }), e);
+    if (aisle) add([aisle.position, aisle.name], () => ({ title: aisle.name, aisle_uid: aisle.uid, only_at: null, away: null, where: [], entries: [] }), e);
+    else add([1e6 + (order.get(category) ?? 1e5), category.toLowerCase()], () => ({ title: category, aisle_uid: null, only_at: null, away: null, where: [], entries: [] }), e);
   }
   return [...groups.values()]
     .sort((a, b) => a.key[0] - b.key[0] || (a.key[1] < b.key[1] ? -1 : a.key[1] > b.key[1] ? 1 : 0))

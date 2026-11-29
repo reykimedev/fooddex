@@ -230,7 +230,7 @@ def test_lookup_keeps_the_details():
     assert info["nutrition"] == {"energy_kcal": 64.0, "fat": 3.5, "proteins": 3.3}
     assert info["nutriscore"] == "b" and info["nova"] == 1
     assert info["storage"].startswith("Nach dem Öffnen")
-    assert info["off_data"] == {"ingredients_text_de": "Vollmilch", "origins": "Schweiz"}
+    assert info["off_data"] == {"brands": "Emmi, Something", "ingredients_text_de": "Vollmilch", "origins": "Schweiz"}
 
 
 @pytest.mark.parametrize(
@@ -251,7 +251,7 @@ def test_package_size(product, size):
 def off_client(monkeypatch):
     from fooddex import create_app
 
-    app = create_app(Settings(database_url="sqlite://", off_enabled=True), create_tables=True)
+    app = create_app(Settings(database_url="sqlite://", off_enabled=True, off_builtin=False), create_tables=True)
     products = {"7610000000001": UHT}
     real = off.lookup
 
