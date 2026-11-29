@@ -8,6 +8,7 @@ import { api } from './api';
 import { checkDue } from './HomeScreen';
 import { itemColour, ItemSheetById } from './ItemScreen';
 import { useNav } from './nav';
+import { batchSize, FillBehind, StockSheet } from './StockSheet';
 import { storage } from './storage';
 import {
   BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Sheet, Stepper, Text,
@@ -79,6 +80,7 @@ export function PlaceScreen({ id }: { id: number }) {
   const closed = new Set<string>(JSON.parse(closedRaw) as string[]);
   const toggleCat = (c: string) => { const n = new Set(closed); if (n.has(c)) n.delete(c); else n.add(c); setClosedRaw(JSON.stringify([...n])); };
   const [sort, setSort] = useRemembered<Sort>(SORT_KEY, 'expiry', (v) => (sorts as string[]).includes(v));
+  const [batch, setBatch] = useState<StockItem | null>(null);
 
   if (id === 0) return <PlaceForm onDone={(newId) => nav.replace({ name: 'place', id: newId })} />;
   const p = place.data;
@@ -118,16 +120,20 @@ export function PlaceScreen({ id }: { id: number }) {
       <View key={i.id} style={[s.row, { paddingVertical: 10, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
         {/* The icon opens its look (icon, colour); the name opens the item; holding the name starts moving. */}
         <Pressable onPress={() => setLook(i.product_id)} accessibilityRole="button" accessibilityLabel={t('item.editLook')} hitSlop={4}
-          style={{ width: 40, height: 40, borderRadius: radii.button, borderWidth: 1.5, borderColor: own, alignItems: 'center', justifyContent: 'center' }}>
+          style={{ width: 40, height: 40, borderRadius: radii.button, borderWidth: 1.5, borderColor: own, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+          <FillBehind percent={i.fill_percent} colour={own} />
           <Icon name={itemIcon(i.icon, i.product_name, i.category)} size={22} color={own} />
         </Pressable>
         <Pressable onPress={() => nav.go({ name: 'item', id: i.product_id })} onLongPress={() => setPicked(new Set([i.id]))} delayLongPress={350}
           style={[s.row, { flex: 1 }]} accessibilityRole="button">
           <View style={{ flex: 1 }}>
             <Text style={s.text} numberOfLines={1}>{i.product_name}</Text>
-            <Text style={[s.muted, k && i.days_left !== null && i.days_left <= 3 ? { color: c } : null]}>
-              {k ? t(k.key, { count: k.count }) : t('place.noDate')}{i.opened_on ? ` · ${t('place.opened')}` : ''}
-            </Text>
+            {/* The line under the name opens size and fill level (long-press is for moving). */}
+            <Pressable onPress={() => setBatch(i)} hitSlop={6} accessibilityRole="button" accessibilityLabel={t('stock.edit')}>
+              <Text style={[s.muted, k && i.days_left !== null && i.days_left <= 3 ? { color: c } : null]} numberOfLines={1}>
+                {[k ? t(k.key, { count: k.count }) : t('place.noDate'), batchSize(i), i.fill_percent !== null ? t('stock.fillLeft', { percent: i.fill_percent }) : null, i.opened_on ? t('place.opened') : null].filter(Boolean).join(' · ')}
+              </Text>
+            </Pressable>
           </View>
         </Pressable>
         <Stepper value={i.quantity} unit={i.unit} onMinus={() => use.mutate(i)} onPlus={() => add.mutate(i)} />
@@ -219,6 +225,7 @@ export function PlaceScreen({ id }: { id: number }) {
       <Sheet open={moving} onClose={() => setMoving(false)}>
         {moving && picked && <MoveForm from={p} stockIds={[...picked]} onDone={(to) => { setMoving(false); setPicked(null); refresh(); if (to) nav.go({ name: 'place', id: to }); }} />}
       </Sheet>
+      <StockSheet item={batch} onClose={() => setBatch(null)} />
       <Sheet open={newBox} onClose={() => setNewBox(false)}>
         {newBox && <NewBoxForm parent={p} onDone={(boxId) => { setNewBox(false); if (boxId) nav.go({ name: 'place', id: boxId }); }} />}
       </Sheet>

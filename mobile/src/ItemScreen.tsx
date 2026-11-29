@@ -1,5 +1,5 @@
 import {
-  accents, categoryColour, dark, expiryColour, expiryKey, radii, suggestIcon, type Colour, type ListEntry, type Product,
+  accents, categoryColour, dark, expiryColour, expiryKey, radii, suggestIcon, type Colour, type ListEntry, type Product, type StockItem,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -8,6 +8,7 @@ import { Image, Pressable, ScrollView, View } from 'react-native';
 import { api } from './api';
 import { useNav } from './nav';
 import { PriceCard } from './PriceCard';
+import { BatchPackages, batchSize, FillBar, OpenTwice, StockSheet } from './StockSheet';
 import { CategorySelect, LookPicker, ProductDetails, TypePicker } from './TypeScreen';
 import {
   BackHeader, Button, Card, Check, Chip, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Segmented, Sheet, Stepper, Text,
@@ -26,10 +27,12 @@ export function ItemScreen({ id }: { id: number }) {
   const product = useQuery({ queryKey: ['product', id], queryFn: () => api.product(id) });
   const stock = useQuery({ queryKey: ['stock', { product: id }], queryFn: () => api.stock({ product_id: id }) });
   const places = useQuery({ queryKey: ['places'], queryFn: api.places });
+  const overview = useQuery({ queryKey: ['overview'], queryFn: api.overview });
   const [added, setAdded] = useState<ListEntry | null>(null);
   const [editing, setEditing] = useState(false);
   const [picking, setPicking] = useState(false);
   const [tab, setTab] = useState<'stock' | 'details' | 'prices'>('stock');
+  const [batch, setBatch] = useState<StockItem | null>(null);
   const refresh = () => qc.invalidateQueries();
 
   const batches = stock.data ?? [];
@@ -125,20 +128,26 @@ export function ItemScreen({ id }: { id: number }) {
             {batches.map((b, n) => {
               const bk = expiryKey(b.days_left);
               const bc = accents[expiryColour(b.days_left)];
-              return (
-                <Pressable key={b.id} onPress={() => nav.go({ name: 'place', id: b.place_id })}
+              return [
+                <Pressable key={b.id} onPress={() => setBatch(b)} accessibilityRole="button" accessibilityHint={t('stock.edit')}
                   style={[s.row, { paddingVertical: 11, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
                   <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: b.days_left !== null ? bc : dark.faint }} />
                   <View style={{ flex: 1 }}>
-                    <Text style={s.text}>{`${b.quantity}${b.unit !== 'pcs' ? ` ${b.unit}` : ''}`}</Text>
+                    <Text style={s.text}>{batchSize(b) ?? `${b.quantity}${b.unit !== 'pcs' ? ` ${b.unit}` : ''}`}</Text>
                     <Text style={s.muted}>{bk ? t(bk.key, { count: bk.count }) : t('place.noDate')}{b.opened_on ? ` · ${t('place.opened')}` : ''}</Text>
                   </View>
-                  <Text style={{ color: dark.muted, fontSize: 13 }}>{b.place_name}</Text>
-                </Pressable>
-              );
+                  <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                    <Text style={{ color: dark.muted, fontSize: 13 }}>{b.place_name}</Text>
+                    <FillBar percent={b.fill_percent} />
+                  </View>
+                </Pressable>,
+                <BatchPackages key={`p${b.id}`} item={b} onPress={() => setBatch(b)} />,
+              ];
             })}
           </Card>
         )}
+
+        <OpenTwice groups={(overview.data?.open_twice ?? []).filter((g) => g.some((i) => i.product_id === id))} />
 
         <Card style={{ paddingVertical: 4, gap: 0 }}>
           <Check label={t('item.autoList')} value={p.auto_list} onChange={(v) => update.mutate({ auto_list: v })} />
@@ -168,6 +177,7 @@ export function ItemScreen({ id }: { id: number }) {
         {tab === 'prices' && <PriceCard productId={id} />}
       </ScrollView>
       <ItemSheet product={p} open={editing} onClose={() => setEditing(false)} />
+      <StockSheet item={batch} onClose={() => setBatch(null)} onOpenPlace={batch ? ((placeId) => () => nav.go({ name: 'place', id: placeId }))(batch.place_id) : undefined} />
       <TypePicker open={picking} onClose={() => setPicking(false)} initial={(i18n.language.startsWith('de') ? p.type_name_de : p.type_name_en) ?? p.name.replace(/\s*\d.*$/, '')} onPick={(x) => update.mutate({ type_id: x.id })} />
     </View>
   );

@@ -7,6 +7,7 @@ import { Image, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from './api';
 import { useNav } from './nav';
+import { FillPicker } from './StockSheet';
 import { Button, Choice, Field, Glyph, Icon, IconButton, Note, s, Stepper, Text, useKeyboardHeight } from './ui';
 
 /** What the screen was opened for. The scan itself decides the rest. */
@@ -290,6 +291,7 @@ function FoundPanel({ product, source, action, onAction, placeId, onLabel, onDon
   const [where, setWhere] = useState<number | null>(placeId ?? null);
   const [draft, setDraft] = useNewPlace(places.data, placeId);
   const [date, setDate] = useState('');
+  const [fill, setFill] = useState<number | null>(null);
   const batches = stock.data ?? [];
   const have = batches.reduce((n, b) => n + b.quantity, 0);
   const haveWhere = [...new Set(batches.map((b) => b.place_name))].join(', ');
@@ -315,7 +317,7 @@ function FoundPanel({ product, source, action, onAction, placeId, onLabel, onDon
         place = await createPlace(draft);
         qc.invalidateQueries({ queryKey: ['places'] });
       }
-      await api.addStock({ product_id: product.id, place_id: place!.id, quantity: qty, expires_on: expires });
+      await api.addStock({ product_id: product.id, place_id: place!.id, quantity: qty, expires_on: expires, fill_percent: fill });
       return t('scan.added', { count: qty, name: product.name, place: place!.name });
     },
     onSuccess: onDone,
@@ -348,6 +350,7 @@ function FoundPanel({ product, source, action, onAction, placeId, onLabel, onDon
           {target === NEW && <NewPlaceFields value={draft} onChange={setDraft} places={all} />}
           <Field label={t('scan.bestBefore')} value={date} onChange={setDate} placeholder="14.02.2027" keyboard="numeric"
             hint={date && !expires ? t('scan.dateHint') : undefined} />
+          <FillPicker value={fill} onChange={setFill} />
         </>
       )}
       {action === 'use' && have <= 0 && <Note tone="butter">{t('scan.nothingToUse')}</Note>}

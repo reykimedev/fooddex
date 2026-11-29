@@ -71,6 +71,10 @@ export const StockItem = z.object({
   days_left: z.number().nullable(),
   opened_on: z.string().nullable(),
   colour: Colour.nullable().optional(),
+  // One package's size ("500 g") and how full the open one is (0-100, null = full).
+  package_amount: z.number().nullable().default(null),
+  package_unit: z.string().nullable().default(null),
+  fill_percent: z.number().nullable().default(null),
 });
 export type StockItem = z.infer<typeof StockItem>;
 
@@ -92,6 +96,9 @@ export const ListEntry = z.object({
   labels: z.array(z.string()).default([]),
   amount: z.number().nullable().default(null),
   unit: z.string().nullable().default(null),
+  // The linked product's package size, so the list says which pack.
+  package_amount: z.number().nullable().default(null),
+  package_unit: z.string().nullable().default(null),
 });
 export type ListEntry = z.infer<typeof ListEntry>;
 
@@ -181,11 +188,16 @@ export const Overview = z.object({
   use_soon: z.array(StockItem),
   low_stock: z.array(Product),
   open_list_entries: z.number(),
+  // The same thing open more than once (two open paprika jars), emptiest first, to merge.
+  open_twice: z.array(z.array(StockItem)).default([]),
 });
 export type Overview = z.infer<typeof Overview>;
 
 export const UseResult = z.object({ left: z.number(), added_to_list: ListEntry.nullable() });
 export type UseResult = z.infer<typeof UseResult>;
+
+export const MergeResult = z.object({ stock: StockItem, added_to_list: ListEntry.nullable() });
+export type MergeResult = z.infer<typeof MergeResult>;
 
 export const ApiErrorBody = z.object({
   error: z.object({

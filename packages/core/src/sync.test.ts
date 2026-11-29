@@ -437,3 +437,38 @@ test('categories: typed names are keys, own ones are made, merged, ordered and d
   applyLocal(t, action('category.delete', 'c-Other', {}), aliases);
   assert.ok(t.categories['c-Other']);
 });
+
+test('stock keeps its package size: another size is another batch, fill shows until one is used', () => {
+  const t = kitchen();
+  t.products.whole = { ...t.products.whole, package_amount: 1, package_unit: 'l' };
+  const aliases: Record<string, string> = {};
+  applyLocal(t, action('stock.add', 'a', { product_uid: 'whole', place_uid: 'p' }), aliases);
+  assert.equal(t.stock.a.package_amount, 1);
+  assert.equal(t.stock.a.package_unit, 'l');
+  applyLocal(t, action('stock.update', 'a', { fill_percent: 25 }), aliases);
+  applyLocal(t, action('stock.add', 'b', { product_uid: 'whole', place_uid: 'p' }), aliases);
+  assert.equal(aliases.b, 'a');
+  assert.equal(t.stock.a.quantity, 2);
+  assert.equal(t.stock.a.fill_percent, 25);
+  applyLocal(t, action('stock.add', 'c', { product_uid: 'whole', place_uid: 'p', package_amount: 5, package_unit: 'dl' }), aliases);
+  assert.equal(t.stock.c.package_amount, 5);
+  applyLocal(t, action('stock.use', 'a', { amount: 1 }), aliases);
+  assert.equal(t.stock.a.quantity, 1);
+  assert.equal(t.stock.a.fill_percent, null);
+  applyLocal(t, action('stock.update', 'c', { package_amount: null }), aliases);
+  assert.equal(t.stock.c.package_unit, null);
+});
+
+test('merging two open packages: what fits goes in, an emptied one is used up', () => {
+  const t = kitchen();
+  t.stock.a = { ...stockRow('a', 'whole'), fill_percent: 30 };
+  t.stock.b = { ...stockRow('b', 'uht', 2), fill_percent: 40 };
+  applyLocal(t, action('stock.merge', 'a', { from_uid: 'b' }), {});
+  assert.equal(t.stock.a.fill_percent, 70);
+  assert.equal(t.stock.b.quantity, 1);
+  assert.equal(t.stock.b.fill_percent, null);
+  t.stock.b = { ...t.stock.b, fill_percent: 50 };
+  applyLocal(t, action('stock.merge', 'a', { from_uid: 'b' }), {});
+  assert.equal(t.stock.a.fill_percent, null);
+  assert.equal(t.stock.b.fill_percent, 20);
+});

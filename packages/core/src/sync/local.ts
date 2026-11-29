@@ -202,6 +202,17 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     products: Object.values(t.products).filter((p) => p.type_uid === x.uid).sort(byName).map((p) => productOut(t, p)),
   });
   const byType = (a: TypeRow, b: TypeRow) => a.category.localeCompare(b.category) || a.name_de.localeCompare(b.name_de);
+  /** As services.open_twice: open batches of one product, or of one item type, open more than once. */
+  const openTwice = (t: Tables): StockRow[][] => {
+    const groups = new Map<string, StockRow[]>();
+    const open = Object.values(t.stock).filter((s) => s.fill_percent != null).sort((a, b) => a.fill_percent! - b.fill_percent!);
+    for (const s of open) {
+      const type = t.products[s.product_uid]?.type_uid;
+      const key = type ? `type:${type}` : `product:${s.product_uid}`;
+      groups.set(key, [...(groups.get(key) ?? []), s]);
+    }
+    return [...groups.values()].filter((g) => g.length > 1);
+  };
   const stockOut = (t: Tables, s: StockRow): StockItem => {
     const product = t.products[s.product_uid];
     const place = t.places[s.place_uid];
@@ -219,6 +230,9 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       days_left: daysLeft(s.expires_on),
       opened_on: s.opened_on,
       colour: (product?.colour as StockItem['colour']) ?? null,
+      package_amount: s.package_amount ?? null,
+      package_unit: s.package_unit ?? null,
+      fill_percent: s.fill_percent ?? null,
     };
   };
   const entryOut = (t: Tables, e: EntryRow): ListEntry => {
@@ -240,6 +254,8 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       labels: e.labels ?? [],
       amount: e.amount ?? null,
       unit: e.unit ?? null,
+      package_amount: (e.product_uid && t.products[e.product_uid]?.package_amount) || null,
+      package_unit: (e.product_uid && t.products[e.product_uid]?.package_unit) || null,
     };
   };
   const storeOut = (t: Tables, s: StoreRow): Store => {
@@ -310,6 +326,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
               .filter((p) => p.min_stock > 0 && inStock(t, p.uid) <= p.min_stock)
               .map((p) => productOut(t, p)),
             open_list_entries: Object.values(t.entries).filter((e) => !e.done).length,
+            open_twice: openTwice(t).map((g) => g.map((s) => stockOut(t, s))),
           };
         },
         online.overview,
@@ -420,6 +437,9 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
         quantity: s.quantity,
         unit: s.unit,
         expires_on: s.expires_on,
+        package_amount: s.package_amount,
+        package_unit: s.package_unit,
+        fill_percent: s.fill_percent,
       });
       return after((v) => stockOut(v, v.stock[uid]));
     },
@@ -431,6 +451,21 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       await queue('stock.use', { amount, entry_uid: entry }, uid);
       return after((v) => ({
         left: product ? inStock(v, product) : 0,
+        added_to_list: v.entries[entry] ? entryOut(v, v.entries[entry]) : null,
+      }));
+    },
+    updateStock: async (id, patch) => {
+      const t = engine.view;
+      const uid = await queue('stock.update', patch, uidFor(t, 'stock', id));
+      return after((v) => stockOut(v, v.stock[uid]));
+    },
+    mergeStock: async (id, fromId) => {
+      const t = engine.view;
+      const uid = uidFor(t, 'stock', id);
+      const entry = engine.newId();
+      await queue('stock.merge', { from_uid: uidFor(t, 'stock', fromId), entry_uid: entry }, uid);
+      return after((v) => ({
+        stock: stockOut(v, v.stock[uid]),
         added_to_list: v.entries[entry] ? entryOut(v, v.entries[entry]) : null,
       }));
     },

@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode
 import { useTranslation } from 'react-i18next';
 import { Platform, Pressable, RefreshControl, ScrollView, TextInput, View } from 'react-native';
 import { api } from './api';
+import { packSize } from './StockSheet';
 import { useNav } from './nav';
 import { Button, Choice, Empty, Field, Glyph, Header, Icon, s, Sheet, Stepper, Text } from './ui';
 import { ListTotalLine } from './ListTotalLine';
@@ -105,7 +106,7 @@ export function ListScreen() {
   const openGrid = (
     <Grid>
       {open.map(({ entry: e, colour, onlyAt }) => (
-        <EntryTile key={e.id} entry={e} colour={colour} sub={[amountLabel(e.amount, e.unit), e.note || brandOf(e) || (onlyAt ? t('list.onlyAtShort', { chain: onlyAt }) : '')].filter(Boolean).join(' · ') || undefined}
+        <EntryTile key={e.id} entry={e} colour={colour} sub={[amountLabel(e.amount, e.unit), packSize(e), e.note || brandOf(e) || (onlyAt ? t('list.onlyAtShort', { chain: onlyAt }) : '')].filter(Boolean).join(' · ') || undefined}
           badge={e.reason === 'used_up' ? '0' : e.reason === 'restock' ? 'min' : undefined}
           hint={t('list.longPress')} onPress={() => toggle.mutate(e)} onLongPress={() => setEditing(e)} />
       ))}
