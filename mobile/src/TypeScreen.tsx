@@ -5,7 +5,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Share, View } from 'react-native';
+import { Image, Pressable, ScrollView, Share, View } from 'react-native';
 import { api, onWeb } from './api';
 import { useNav } from './nav';
 import {
@@ -363,7 +363,7 @@ function TypePickerBody({ initial, onPick }: { initial: string; onPick: (t: Item
   );
 }
 
-/** Open Food Facts details of a product: package, form, labels, allergens, scores, nutrition. Form and labels are editable. */
+/** Open Food Facts details of a product: photos, package, form, labels, ingredients, allergens, scores, nutrition. Form and labels are editable. */
 export function ProductDetails({ product: p }: { product: Product }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -383,11 +383,39 @@ export function ProductDetails({ product: p }: { product: Product }) {
     ...(p.nova ? [[t('details.nova'), String(p.nova)] as [string, string]] : []),
     ...(p.storage ? [[t('details.storage'), p.storage] as [string, string]] : []),
   ];
+  const x = p.details;
+  const more: [string, string | null][] = [
+    [t('details.genericName'), x.generic_name],
+    [t('details.brands'), x.brands.length > 1 ? x.brands.join(', ') : null],
+    [t('details.brandOwner'), x.brand_owner],
+    [t('details.serving'), x.serving_size],
+    [t('details.origins'), x.origins],
+    [t('details.ecoscore'), x.ecoscore ? x.ecoscore.toUpperCase() : null],
+    [t('details.stores'), x.stores],
+  ];
+  rows.unshift(...more.filter((r): r is [string, string] => !!r[1]));
+  const otherLabels = p.labels.filter((l) => !(l in shownLabels));
+  const photos = ([['front', x.image_front], ['ingredients', x.image_ingredients], ['nutrition', x.image_nutrition]] as const)
+    .filter((ph): ph is readonly ['front' | 'ingredients' | 'nutrition', string] => !!ph[1]);
   const nutrients = ['energy_kcal', 'fat', 'saturated_fat', 'carbohydrates', 'sugars', 'fiber', 'proteins', 'salt'].filter((k) => p.nutrition[k] !== undefined);
   return (
     <>
       <SectionTitle>{t('details.title')}</SectionTitle>
       <Card style={{ gap: 12 }}>
+        {photos.length > 0 && (
+          <View style={{ gap: 6 }}>
+            <Text style={{ fontSize: 12, color: dark.muted }}>{t('details.photos')}</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+              {photos.map(([kind, uri]) => (
+                <View key={kind} style={{ gap: 4 }}>
+                  <Image source={{ uri }} resizeMode="contain" accessibilityLabel={t(`details.photo.${kind}`)}
+                    style={{ width: 132, height: 132, borderRadius: radii.button, backgroundColor: dark.ground }} />
+                  <Text style={[s.muted, { fontSize: 12 }]}>{t(`details.photo.${kind}`)}</Text>
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        )}
         <Choice label={t('type.form')} value={p.form} onChange={(v) => update.mutate({ form: v })}
           options={[[null, t('form.none')], ...formNames.map((f) => [f, t(`form.${f}`)] as [string, string])]} />
         <View style={{ gap: 6 }}>
@@ -401,12 +429,26 @@ export function ProductDetails({ product: p }: { product: Product }) {
             ))}
           </View>
         </View>
+        {otherLabels.length > 0 && (
+          <View style={{ gap: 6 }}>
+            <Text style={{ fontSize: 12, color: dark.muted }}>{t('details.otherLabels')}</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {otherLabels.map((l) => { const n = clean([l]); return <Chip key={l}>{n.charAt(0).toUpperCase() + n.slice(1)}</Chip>; })}
+            </View>
+          </View>
+        )}
         {rows.map(([k, v]) => (
           <View key={k} style={[s.row, { justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }]}>
             <Text style={{ fontSize: 14, fontWeight: '500' }}>{k}</Text>
             <Text style={[s.muted, { flex: 1, textAlign: 'right', fontSize: 14 }]}>{v}</Text>
           </View>
         ))}
+        {!!x.ingredients && (
+          <View style={{ gap: 4 }}>
+            <Text style={{ fontSize: 12, color: dark.muted }}>{t('details.ingredients')}</Text>
+            <Text style={{ fontSize: 14, lineHeight: 20 }}>{x.ingredients}</Text>
+          </View>
+        )}
         {nutrients.length > 0 && (
           <View style={{ gap: 4 }}>
             <Text style={{ fontSize: 12, color: dark.muted }}>{t('details.nutrition')}</Text>
@@ -419,6 +461,7 @@ export function ProductDetails({ product: p }: { product: Product }) {
           </View>
         )}
         {p.source === 'off' && <Text style={[s.muted, { fontSize: 12 }]}>{t('details.source')}</Text>}
+        {photos.length > 0 && <Text style={[s.muted, { fontSize: 12 }]}>{t('details.photoSource')}</Text>}
       </Card>
     </>
   );

@@ -12,6 +12,7 @@ export type Route =
   | { name: 'item'; id: number }
   | { name: 'search' }
   | { name: 'stores' }
+  | { name: 'brands' }
   | { name: 'chain'; id: number }
   | { name: 'store'; id: number }
   | { name: 'check'; placeId: number }
@@ -118,7 +119,7 @@ export function routeOf(path: string, search = ''): Route {
     return { name: 'scan', mode: mode === 'use' || mode === 'label' ? mode : 'add', placeId: q.get('place') ? Number(q.get('place')) : undefined };
   }
   const name = path.slice(1);
-  if (['list', 'homie', 'account', 'search', 'stores'].includes(name)) return { name } as Route;
+  if (['list', 'homie', 'account', 'search', 'stores', 'brands'].includes(name)) return { name } as Route;
   if (name === 'catalog') return { name: 'catalog' };
   if (name === 'labels') return { name: 'labels' };
   return { name: 'home' };
@@ -142,7 +143,7 @@ export function tabOf(stack: Route[]): Tab {
   for (let i = stack.length - 1; i >= 0; i--) {
     const n = stack[i].name;
     if ((tabs as readonly string[]).includes(n)) return n as Tab;
-    if (n === 'chain' || n === 'store') return 'stores';
+    if (n === 'chain' || n === 'store' || n === 'brands') return 'stores';
   }
   return 'home';
 }

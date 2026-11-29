@@ -117,8 +117,7 @@
    "off_tag": "coop",
    "chains": [
     "coop",
-    "coop-pronto",
-    "coop-online"
+    "coop-pronto"
    ]
   },
   {
@@ -127,8 +126,7 @@
    "off_tag": "naturaplan",
    "chains": [
     "coop",
-    "coop-pronto",
-    "coop-online"
+    "coop-pronto"
    ]
   },
   {
@@ -137,8 +135,7 @@
    "off_tag": "prix-garantie",
    "chains": [
     "coop",
-    "coop-pronto",
-    "coop-online"
+    "coop-pronto"
    ]
   },
   {
@@ -147,8 +144,7 @@
    "off_tag": "qualite-prix",
    "chains": [
     "coop",
-    "coop-pronto",
-    "coop-online"
+    "coop-pronto"
    ]
   },
   {
@@ -157,8 +153,7 @@
    "off_tag": "fine-food",
    "chains": [
     "coop",
-    "coop-pronto",
-    "coop-online"
+    "coop-pronto"
    ]
   },
   {
@@ -167,8 +162,7 @@
    "off_tag": "karma",
    "chains": [
     "coop",
-    "coop-pronto",
-    "coop-online"
+    "coop-pronto"
    ]
   },
   {
@@ -177,8 +171,7 @@
    "off_tag": "betty-bossi",
    "chains": [
     "coop",
-    "coop-pronto",
-    "coop-online"
+    "coop-pronto"
    ]
   },
   {
@@ -187,8 +180,7 @@
    "off_tag": "naturafarm",
    "chains": [
     "coop",
-    "coop-pronto",
-    "coop-online"
+    "coop-pronto"
    ]
   },
   {
@@ -197,8 +189,7 @@
    "off_tag": "pro-montagna",
    "chains": [
     "coop",
-    "coop-pronto",
-    "coop-online"
+    "coop-pronto"
    ]
   },
   {
@@ -207,8 +198,7 @@
    "off_tag": "halba",
    "chains": [
     "coop",
-    "coop-pronto",
-    "coop-online"
+    "coop-pronto"
    ]
   },
   {
@@ -304,8 +294,7 @@
    "name": "Denner",
    "off_tag": "denner",
    "chains": [
-    "denner",
-    "denner-online"
+    "denner"
    ]
   },
   {

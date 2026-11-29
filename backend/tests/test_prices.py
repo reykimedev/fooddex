@@ -166,3 +166,29 @@ def test_type_without_prices_has_no_range(client):
     data = client.get(f"/api/types/{t['id']}/prices").get_json()
     assert data["min_cents"] is None and data["products"] == []
     assert client.get("/api/types/99999/prices").status_code == 404
+
+
+def test_list_total_uses_the_chosen_store_and_counts_packs(client, milk, migros, coop):
+    lid = client.get("/api/lists").get_json()[0]["id"]
+    branch = client.post("/api/stores", json={"name": "Altstadt", "chain_id": migros["id"]}).get_json()
+    add(client, milk["id"], 180, store_id=branch["id"])
+    add(client, milk["id"], 220, chain_id=coop["id"])
+    client.post(
+        f"/api/lists/{lid}/entries", json={"name": "Milk 1 l", "product_id": milk["id"], "amount": 2, "unit": "pcs"}
+    )
+    client.post(f"/api/lists/{lid}/entries", json={"name": "Something new"})
+    at_migros = client.get(f"/api/lists/{lid}/total?store_id={branch['id']}").get_json()
+    assert (at_migros["total_cents"], at_migros["priced"], at_migros["missing"]) == (360, 1, 1)
+    anywhere = client.get(f"/api/lists/{lid}/total").get_json()
+    assert anywhere["total_cents"] == 400  # median 200 across stores, twice
+
+
+def test_list_total_prices_a_type_by_its_products(client, milk):
+    lid = client.get("/api/lists").get_json()[0]["id"]
+    t = client.post("/api/types", json={"name_de": "Testmilch", "category": "Dairy"}).get_json()
+    client.patch(f"/api/products/{milk['id']}", json={"type_id": t["id"]})
+    add(client, milk["id"], 170)
+    client.post(f"/api/lists/{lid}/entries", json={"name": "Testmilch", "type_id": t["id"]})
+    data = client.get(f"/api/lists/{lid}/total").get_json()
+    assert (data["total_cents"], data["missing"]) == (170, 0)
+    assert client.get("/api/lists/999/total").status_code == 404

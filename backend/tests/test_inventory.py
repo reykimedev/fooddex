@@ -50,6 +50,18 @@ def test_a_used_up_item_stays_at_zero_until_removed(client, fridge, milk):
     assert client.get(f"/api/places/{fridge['id']}").get_json()["stock"] == []
 
 
+def test_overview_shows_what_is_used_up_and_whether_it_is_listed(client, fridge, milk):
+    item = client.post("/api/stock", json={"product_id": milk["id"], "place_id": fridge["id"]}).get_json()
+    client.post(f"/api/stock/{item['id']}/use", json={})  # the last one: on the list by its own rule
+    used = client.get("/api/overview").get_json()["used_up"]
+    assert [(u["id"], u["on_list"]) for u in used] == [(item["id"], True)]
+    entry = client.get("/api/lists/1").get_json()["groups"][0]["entries"][0]
+    client.patch(f"/api/entries/{entry['id']}", json={"done": True})
+    assert client.get("/api/overview").get_json()["used_up"][0]["on_list"] is False
+    client.delete(f"/api/stock/{item['id']}")
+    assert client.get("/api/overview").get_json()["used_up"] == []
+
+
 def test_no_duplicate_list_entry(client, fridge, milk):
     for _ in range(2):
         item = client.post("/api/stock", json={"product_id": milk["id"], "place_id": fridge["id"]}).get_json()
@@ -268,15 +280,3 @@ def test_merging_needs_the_same_thing_and_two_open_ones(client, fridge, milk):
     assert client.post(f"/api/stock/{a['id']}/merge", json={"from_id": c["id"]}).status_code == 422
     full = client.post("/api/stock", json={"product_id": milk["id"], "place_id": fridge["id"]}).get_json()
     assert client.post(f"/api/stock/{full['id']}/merge", json={"from_id": a["id"]}).status_code == 422
-
-
-def test_overview_shows_what_is_used_up_and_whether_it_is_listed(client, fridge, milk):
-    item = client.post("/api/stock", json={"product_id": milk["id"], "place_id": fridge["id"]}).get_json()
-    client.post(f"/api/stock/{item['id']}/use", json={})  # the last one: on the list by its own rule
-    used = client.get("/api/overview").get_json()["used_up"]
-    assert [(u["id"], u["on_list"]) for u in used] == [(item["id"], True)]
-    entry = client.get("/api/lists/1").get_json()["groups"][0]["entries"][0]
-    client.patch(f"/api/entries/{entry['id']}", json={"done": True})
-    assert client.get("/api/overview").get_json()["used_up"][0]["on_list"] is False
-    client.delete(f"/api/stock/{item['id']}")
-    assert client.get("/api/overview").get_json()["used_up"] == []

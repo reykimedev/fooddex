@@ -60,6 +60,7 @@ export type ProductRow = Base & {
   form?: string | null;
   brand_uid?: string | null;
   sold_anywhere?: boolean;
+  off_data?: Record<string, unknown> | null;
 };
 /** A brand on the pack (fooddex.models.Brand). Where it is sold is in its rules. */
 export type BrandRow = Base & { name: string; off_tag: string | null; builtin_key: string | null };
@@ -95,6 +96,18 @@ export type TypeRow = Base & {
   hidden: boolean;
   unit?: string | null;
 };
+/** A category (fooddex.models.Category); other rows name it by `key`. */
+export type CategoryRow = Base & {
+  key: string;
+  name_de: string;
+  name_en: string;
+  icon: string | null;
+  colour: string | null;
+  position: number;
+  starter: boolean;
+  hidden: boolean;
+  customised?: boolean;
+};
 export type PlaceRow = Base & {
   name: string;
   kind: 'place' | 'box';
@@ -114,6 +127,9 @@ export type StockRow = Base & {
   expires_on: string | null;
   opened_on: string | null;
   added_at?: string;
+  package_amount?: number | null;
+  package_unit?: string | null;
+  fill_percent?: number | null;
 };
 
 export type Tables = {
@@ -129,12 +145,13 @@ export type Tables = {
   types: Record<string, TypeRow>;
   brands: Record<string, BrandRow>;
   rules: Record<string, RuleRow>;
+  categories: Record<string, CategoryRow>;
 };
 export type TableName = keyof Tables;
-export const tableNames: TableName[] = ['lists', 'entries', 'chains', 'stores', 'aisles', 'placements', 'products', 'places', 'stock', 'types', 'brands', 'rules'];
+export const tableNames: TableName[] = ['lists', 'entries', 'chains', 'stores', 'aisles', 'placements', 'products', 'places', 'stock', 'types', 'brands', 'rules', 'categories'];
 
 export function emptyTables(): Tables {
-  return { lists: {}, entries: {}, chains: {}, stores: {}, aisles: {}, placements: {}, products: {}, places: {}, stock: {}, types: {}, brands: {}, rules: {} };
+  return { lists: {}, entries: {}, chains: {}, stores: {}, aisles: {}, placements: {}, products: {}, places: {}, stock: {}, types: {}, brands: {}, rules: {}, categories: {} };
 }
 
 export function cloneTables(t: Tables): Tables {

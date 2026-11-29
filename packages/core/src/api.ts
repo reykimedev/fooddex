@@ -2,13 +2,15 @@ import { z } from 'zod';
 import type { Action } from './sync/actions.ts';
 import type { PullResponse } from './sync/engine.ts';
 import {
-  Aisle, ApiErrorBody, Chain, ListDetail, Placement, SignedIn, StoreDetail, User, ListEntry, Overview, Place, Product, ShoppingList, StockItem, Store, UseResult,
+  Aisle, ApiErrorBody, Chain, MergeResult, ListDetail, Placement, SignedIn, StoreDetail, User, ListEntry, Overview, Place, Product, ShoppingList, StockItem, Store, UseResult,
 } from './types.ts';
 import { Device, ItemType, ItemTypeDetail } from './types.ts';
 import { Price, ProductPrices, type PriceInput } from './types.ts';
 import { TypePrices } from './types.ts';
+import { ListTotal } from './types.ts';
 import { CustomTypeExport } from './types.ts';
 import { AddressResult, Brand, OnlyHere, StoreRule, WhereToGet, type RuleInput } from './types.ts';
+import { Category } from './types.ts';
 
 /** What the item screen can change on a product (everything Open Food Facts filled in is editable). */
 type ProductPatch = Partial<
@@ -19,6 +21,9 @@ type ProductPatch = Partial<
   >
 >;
 type EntryFields = { form?: string | null; labels?: string[]; amount?: number | null; unit?: string | null };
+/** Package size and how full the open one is; amounts change only through add and use. */
+export type StockPatch = { package_amount?: number | null; package_unit?: string | null; fill_percent?: number | null };
+type StockFields = { package_amount?: number | null; package_unit?: string | null; fill_percent?: number | null };
 type TypeFields = {
   name_de?: string;
   name_en?: string;
@@ -144,11 +149,14 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
       const q = new URLSearchParams(Object.entries(filter).map(([k, v]) => [k, String(v)]));
       return call(z.array(StockItem), 'GET', `/stock?${q}`);
     },
-    addStock: (s: { product_id: number; place_id: number; quantity?: number; unit?: string; expires_on?: string | null }) =>
+    addStock: (s: { product_id: number; place_id: number; quantity?: number; unit?: string; expires_on?: string | null } & StockFields) =>
       call(StockItem, 'POST', '/stock', s),
     useStock: (id: number, amount = 1) => call(UseResult, 'POST', `/stock/${id}/use`, { amount }),
 
     moveStock: (id: number, placeId: number) => call(StockItem, 'POST', `/stock/${id}/move`, { place_id: placeId }),
+    updateStock: (id: number, patch: StockPatch) => call(StockItem, 'PATCH', `/stock/${id}`, patch),
+    /** Pour the open package of `fromId` into the open one of `id` (same product or item type). */
+    mergeStock: (id: number, fromId: number) => call(MergeResult, 'POST', `/stock/${id}/merge`, { from_id: fromId }),
     deleteStock: (id: number) => call(none, 'DELETE', `/stock/${id}`),
 
     lists: () => call(z.array(ShoppingList), 'GET', '/lists'),
@@ -203,6 +211,8 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     addPrice: (productId: number, p: PriceInput) => call(Price, 'POST', `/products/${productId}/prices`, p),
     deletePrice: (id: number) => call(none, 'DELETE', `/prices/${id}`),
     typePrices: (typeId: number) => call(TypePrices, 'GET', `/types/${typeId}/prices`),
+    listTotal: (listId: number, storeId?: number) =>
+      call(ListTotal, 'GET', `/lists/${listId}/total${storeId ? `?store_id=${storeId}` : ''}`),
     /** The household's own items in the starter catalog's format, to learn from (owner only). */
     exportCustomTypes: () => call(z.object({ items: z.array(CustomTypeExport) }), 'GET', '/types/custom/export'),
     /** Places and boxes to print labels for; the ones without a code get one. */
@@ -227,7 +237,20 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     storeOnly: (storeId: number) => call(z.array(OnlyHere), 'GET', `/stores/${storeId}/only`),
     addressSearch: (q: string) =>
       call(z.object({ enabled: z.boolean(), results: z.array(AddressResult) }), 'GET', `/geocode?q=${encodeURIComponent(q)}`),
+    // Categories: editable rows behind the category keys products, items and entries store.
+    /** Every category in the household's order, with how many items and products are in it. */
+    categoryRows: (withHidden = false) => call(z.array(Category), 'GET', `/categories/all${withHidden ? '?hidden=1' : ''}`),
+    createCategory: (c: CategoryFields & { name_de: string }) => call(Category, 'POST', '/categories', c),
+    updateCategory: (id: number, c: CategoryFields & { position?: number; hidden?: boolean }) =>
+      call(Category, 'PATCH', `/categories/${id}`, c),
+    /** Category ids in the new order; the ones left out follow in their order. */
+    orderCategories: (ids: number[]) => call(z.array(Category), 'POST', '/categories/order', { ids }),
+    /** A starter category is hidden; the household's own is deleted and its items move to `intoId`, else "Other". */
+    deleteCategory: (id: number, intoId?: number) => call(none, 'DELETE', `/categories/${id}${intoId ? `?into=${intoId}` : ''}`),
   };
 }
 
 export type Client = ReturnType<typeof createClient>;
+
+/** What a category's editor can change. */
+export type CategoryFields = { name_de?: string; name_en?: string; icon?: string | null; colour?: Category['colour'] };

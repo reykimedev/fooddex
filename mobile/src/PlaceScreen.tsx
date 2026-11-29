@@ -3,11 +3,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { Alert, Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { api } from './api';
 import { checkDue } from './HomeScreen';
 import { itemColour, ItemSheetById } from './ItemScreen';
 import { useNav } from './nav';
+import { batchSize, FillBehind, StockSheet } from './StockSheet';
 import { storage } from './storage';
 import { putOnList } from './toList';
 import {
@@ -87,6 +88,7 @@ export function PlaceScreen({ id }: { id: number }) {
   const closed = new Set<string>(JSON.parse(closedRaw) as string[]);
   const toggleCat = (c: string) => { const n = new Set(closed); if (n.has(c)) n.delete(c); else n.add(c); setClosedRaw(JSON.stringify([...n])); };
   const [sort, setSort] = useRemembered<Sort>(SORT_KEY, 'expiry', (v) => (sorts as string[]).includes(v));
+  const [batch, setBatch] = useState<StockItem | null>(null);
 
   if (id === 0) return <PlaceForm onDone={(newId) => nav.replace({ name: 'place', id: newId })} />;
   const p = place.data;
@@ -126,7 +128,8 @@ export function PlaceScreen({ id }: { id: number }) {
       <View key={i.id} style={[s.row, { paddingVertical: 10, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
         {/* The icon opens its look (icon, colour); the name opens the item; holding the name starts moving. */}
         <Pressable onPress={() => setLook(i.product_id)} accessibilityRole="button" accessibilityLabel={t('item.editLook')} hitSlop={4}
-          style={{ width: 40, height: 40, borderRadius: radii.button, borderWidth: 1.5, borderColor: own, alignItems: 'center', justifyContent: 'center' }}>
+          style={{ width: 40, height: 40, borderRadius: radii.button, borderWidth: 1.5, borderColor: own, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+          <FillBehind percent={i.fill_percent} colour={own} />
           <Icon name={itemIcon(i.icon, i.product_name, i.category)} size={22} color={own} />
         </Pressable>
         <Pressable onPress={() => nav.go({ name: 'item', id: i.product_id })} onLongPress={() => setPicked(new Set([i.id]))} delayLongPress={350}
@@ -134,9 +137,12 @@ export function PlaceScreen({ id }: { id: number }) {
           <View style={{ flex: 1 }}>
             <Text style={s.text} numberOfLines={1}>{i.product_name}</Text>
             {i.quantity <= 0 ? <Text style={s.muted}>{t('place.noneLeft')}</Text> : (
-              <Text style={[s.muted, k && i.days_left !== null && i.days_left <= 3 ? { color: c } : null]}>
-                {k ? t(k.key, { count: k.count }) : t('place.noDate')}{i.opened_on ? ` · ${t('place.opened')}` : ''}
-              </Text>
+              /* The line under the name opens size and fill level (long-press is for moving). */
+              <Pressable onPress={() => setBatch(i)} hitSlop={6} accessibilityRole="button" accessibilityLabel={t('stock.edit')}>
+                <Text style={[s.muted, k && i.days_left !== null && i.days_left <= 3 ? { color: c } : null]} numberOfLines={1}>
+                  {[k ? t(k.key, { count: k.count }) : t('place.noDate'), batchSize(i), i.fill_percent !== null ? t('stock.fillLeft', { percent: i.fill_percent }) : null, i.opened_on ? t('place.opened') : null].filter(Boolean).join(' · ')}
+                </Text>
+              </Pressable>
             )}
           </View>
         </Pressable>
@@ -234,6 +240,7 @@ export function PlaceScreen({ id }: { id: number }) {
       <Sheet open={moving} onClose={() => setMoving(false)}>
         {moving && picked && <MoveForm from={p} stockIds={[...picked]} onDone={(to) => { setMoving(false); setPicked(null); refresh(); if (to) nav.go({ name: 'place', id: to }); }} />}
       </Sheet>
+      <StockSheet item={batch} onClose={() => setBatch(null)} />
       <Sheet open={removing} onClose={() => setRemoving(false)}>
         {removing && picked && (
           <RemoveForm place={p.name} items={p.stock.filter((i) => picked.has(i.id))} onDone={(gone) => { setRemoving(false); if (gone) { setPicked(null); refresh(); } }} />
@@ -390,10 +397,8 @@ function PlaceForm({ place, onDone }: { place?: { id: number; name: string; icon
     onSuccess: (p) => { qc.invalidateQueries(); onDone(p.id); },
   });
   const remove = useMutation({ mutationFn: () => api.deletePlace(place!.id), onSuccess: () => { qc.invalidateQueries(); nav.tab('home'); } });
-  const confirmDelete = () => Alert.alert(t('place.delete'), t('place.deleteHint'), [
-    { text: t('common.cancel'), style: 'cancel' },
-    { text: t('place.delete'), style: 'destructive', onPress: () => remove.mutate() },
-  ]);
+  // A sheet, not Alert: Alert does nothing in browsers, so Delete did nothing on the web.
+  const [asking, setAsking] = useState(false);
   return (
     <View style={s.screen}>
       <BackHeader title={place ? place.name : t('place.new')} />
@@ -422,8 +427,16 @@ function PlaceForm({ place, onDone }: { place?: { id: number; name: string; icon
         <Choice label={t('place.checkEvery')} value={every} onChange={setEvery}
           options={[[null, t('place.never')], [7, t('place.weekly')], [14, t('place.twoWeeks')], [30, t('place.monthly')]]} />
         <Button label={place ? t('common.save') : t('place.create')} disabled={!name.trim() || save.isPending} onPress={() => save.mutate()} />
-        {place && <Button kind="danger" label={t('place.delete')} onPress={confirmDelete} />}
+        {place && <Button kind="danger" label={t('place.delete')} onPress={() => setAsking(true)} />}
       </ScrollView>
+      <Sheet open={asking} onClose={() => setAsking(false)}>
+        <Text style={s.h2}>{t('place.deleteTitle', { name: place?.name ?? '' })}</Text>
+        <Text style={s.muted}>{t('place.deleteHint')}</Text>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Button kind="quiet" label={t('common.cancel')} onPress={() => setAsking(false)} style={{ flex: 1 }} />
+          <Button kind="danger" label={t('place.delete')} disabled={remove.isPending} onPress={() => remove.mutate()} style={{ flex: 1 }} />
+        </View>
+      </Sheet>
     </View>
   );
 }

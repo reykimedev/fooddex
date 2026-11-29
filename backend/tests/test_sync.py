@@ -233,6 +233,13 @@ def test_last_one_used_goes_on_the_list_with_the_phone_uid(client, stocked, groc
     assert [x["name"] for x in pull(client)["changes"]["entries"]].count("Milch") == 1
 
 
+def test_removing_a_batch_offline(client, stocked):
+    assert push(client, act("stock.delete", stocked["stock"]))[0]["status"] == "applied"
+    assert quantity(client, stocked["stock"]) is None
+    # The other phone removed it too: nothing to do.
+    assert push(client, act("stock.delete", stocked["stock"]))[0]["status"] == "applied"
+
+
 def test_adding_the_same_batch_offline_tops_it_up(client, stocked):
     add = act("stock.add", uid(), product_uid=stocked["product"], place_uid=stocked["place"], quantity=2)
     results = push(client, add)
@@ -453,10 +460,3 @@ def test_merging_open_packages_offline(client, stocked):
     rows = {x["uid"]: x for x in pull(client)["changes"]["stock"]}
     assert rows[stocked["stock"]]["fill_percent"] == 70
     assert other not in rows
-
-
-def test_removing_a_batch_offline(client, stocked):
-    assert push(client, act("stock.delete", stocked["stock"]))[0]["status"] == "applied"
-    assert quantity(client, stocked["stock"]) is None
-    # The other phone removed it too: nothing to do.
-    assert push(client, act("stock.delete", stocked["stock"]))[0]["status"] == "applied"

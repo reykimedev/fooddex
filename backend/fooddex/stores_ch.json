@@ -739,91 +739,6 @@
    ]
   },
   {
-   "key": "pick-pay",
-   "name": "Pick Pay",
-   "kind": "discounter",
-   "colour": "grey",
-   "aisles": [
-    [
-     "Fruit and veg",
-     [
-      "Fruit and veg"
-     ]
-    ],
-    [
-     "Bakery",
-     [
-      "Bakery"
-     ]
-    ],
-    [
-     "Meat and fish",
-     [
-      "Meat and fish"
-     ]
-    ],
-    [
-     "Dairy and eggs",
-     [
-      "Dairy"
-     ]
-    ],
-    [
-     "Ready meals",
-     [
-      "Ready meals"
-     ]
-    ],
-    [
-     "Pasta, rice and tins",
-     [
-      "Pasta and rice",
-      "Tins and jars"
-     ]
-    ],
-    [
-     "Spices, sauces and baking",
-     [
-      "Spices and sauces",
-      "Baking"
-     ]
-    ],
-    [
-     "Breakfast",
-     [
-      "Breakfast"
-     ]
-    ],
-    [
-     "Snacks and sweets",
-     [
-      "Snacks"
-     ]
-    ],
-    [
-     "Drinks",
-     [
-      "Drinks"
-     ]
-    ],
-    [
-     "Frozen",
-     [
-      "Frozen"
-     ]
-    ],
-    [
-     "Household and bathroom",
-     [
-      "Household",
-      "Bathroom and pharmacy",
-      "Pets and baby"
-     ]
-    ]
-   ],
-   "check": "Possibly no longer trading: the stores were taken over by Denner. Check, else drop."
-  },
-  {
    "key": "ottos",
    "name": "Otto's",
    "kind": "discounter",
@@ -1404,23 +1319,6 @@
    "colour": "butter",
    "aisles": [],
    "website": "https://www.migros.ch/de/search?query={q}"
-  },
-  {
-   "key": "coop-online",
-   "name": "Coop@home",
-   "kind": "online",
-   "colour": "rose",
-   "aisles": [],
-   "check": "May now be called coop.ch; check the name.",
-   "website": "https://www.coop.ch/de/search/?text={q}"
-  },
-  {
-   "key": "denner-online",
-   "name": "Denner online",
-   "kind": "online",
-   "colour": "grey",
-   "aisles": [],
-   "check": "Mainly wine and drinks; check what it sells."
   },
   {
    "key": "asian-shop",

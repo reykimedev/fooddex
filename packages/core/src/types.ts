@@ -52,6 +52,8 @@ export const Product = z.object({
   // Its brand, and whether it is sold anywhere whatever its brand's store rules say.
   brand_id: z.number().nullable().default(null),
   sold_anywhere: z.boolean().default(false),
+  // Read-only Open Food Facts details (ingredients, all brands, photos, Eco-Score). Empty on hand-made products.
+  details: z.lazy(() => OffDetails).default(() => OffDetails.parse({})),
 });
 export type Product = z.infer<typeof Product>;
 
@@ -69,6 +71,10 @@ export const StockItem = z.object({
   days_left: z.number().nullable(),
   opened_on: z.string().nullable(),
   colour: Colour.nullable().optional(),
+  // One package's size ("500 g") and how full the open one is (0-100, null = full).
+  package_amount: z.number().nullable().default(null),
+  package_unit: z.string().nullable().default(null),
+  fill_percent: z.number().nullable().default(null),
 });
 export type StockItem = z.infer<typeof StockItem>;
 
@@ -90,6 +96,9 @@ export const ListEntry = z.object({
   labels: z.array(z.string()).default([]),
   amount: z.number().nullable().default(null),
   unit: z.string().nullable().default(null),
+  // The linked product's package size, so the list says which pack.
+  package_amount: z.number().nullable().default(null),
+  package_unit: z.string().nullable().default(null),
 });
 export type ListEntry = z.infer<typeof ListEntry>;
 
@@ -179,6 +188,8 @@ export const Overview = z.object({
   use_soon: z.array(StockItem),
   low_stock: z.array(Product),
   open_list_entries: z.number(),
+  // The same thing open more than once (two open paprika jars), emptiest first, to merge.
+  open_twice: z.array(z.array(StockItem)).default([]),
   /** Used up but kept in their place at 0, and whether they are on a list yet. */
   used_up: z.array(StockItem.extend({ on_list: z.boolean() })).default([]),
 });
@@ -186,6 +197,9 @@ export type Overview = z.infer<typeof Overview>;
 
 export const UseResult = z.object({ left: z.number(), added_to_list: ListEntry.nullable() });
 export type UseResult = z.infer<typeof UseResult>;
+
+export const MergeResult = z.object({ stock: StockItem, added_to_list: ListEntry.nullable() });
+export type MergeResult = z.infer<typeof MergeResult>;
 
 export const ApiErrorBody = z.object({
   error: z.object({
@@ -363,6 +377,18 @@ export const TypePrices = z.object({
   products: z.array(z.object({ product_id: z.number(), name: z.string(), amount_cents: z.number(), source: z.enum(['own', 'open_prices']) })),
 });
 export type TypePrices = z.infer<typeof TypePrices>;
+
+/** A rough total for a list's open entries at one store (or anywhere). Always an estimate. */
+export const ListTotal = z.object({
+  list_id: z.number(),
+  store_id: z.number().nullable(),
+  total_cents: z.number(),
+  currency: z.string(),
+  priced: z.number(),
+  missing: z.number(),
+});
+export type ListTotal = z.infer<typeof ListTotal>;
+
 // Where items are sold (backend fooddex/availability.py)
 
 export const Brand = z.object({
@@ -426,4 +452,87 @@ export type AddressResult = z.infer<typeof AddressResult>;
 /** A chain's or a product's link to its shop on the web ({q} becomes the item). */
 export function shopLink(website: string, item: string): string {
   return website.includes('{q}') ? website.replace('{q}', encodeURIComponent(item)) : website;
+}
+
+/**
+ * A category items group and sort under: Dairy, Drinks, or one the household made. Products, items, list
+ * entries and aisles store its `key` (the English name it was made with), so a rename changes only the names.
+ */
+export const Category = z.object({
+  id: z.number(),
+  uid: z.string().optional(),
+  key: z.string(),
+  name_de: z.string(),
+  name_en: z.string(),
+  icon: z.string().nullable(),
+  colour: Colour.nullable(),
+  position: z.number(),
+  /** From the starter set: hidden instead of deleted. */
+  starter: z.boolean(),
+  hidden: z.boolean(),
+  item_count: z.number().default(0),
+  product_count: z.number().default(0),
+});
+export type Category = z.infer<typeof Category>;
+
+/** The name a category key shows in the app's language; the key itself when no row has it. */
+export function categoryName(categories: readonly { key: string; name_de: string; name_en: string }[], key: string, locale: string): string {
+  const c = categories.find((x) => x.key === key);
+  return c ? typeName(c, locale) : key;
+}
+
+/** The key a typed category name stands for ("milchprodukte" is Dairy), as fooddex.categories.find. */
+export function categoryKey(categories: readonly { key: string; name_de: string; name_en: string }[], name: string): string {
+  const n = name.trim().toLowerCase();
+  if (!n) return 'Other';
+  const c = categories.find((x) => [x.key, x.name_en, x.name_de].some((v) => v.toLowerCase() === n));
+  return c ? c.key : name.trim().slice(0, 60);
+}
+
+/** Open Food Facts details of a product that are shown but not edited (fooddex.off.details). */
+export const OffDetails = z.object({
+  generic_name: z.string().nullable().default(null),
+  brands: z.array(z.string()).default([]),
+  brand_owner: z.string().nullable().default(null),
+  ingredients: z.string().nullable().default(null),
+  origins: z.string().nullable().default(null),
+  serving_size: z.string().nullable().default(null),
+  ecoscore: z.string().nullable().default(null),
+  stores: z.string().nullable().default(null),
+  image_front: z.string().nullable().default(null),
+  image_ingredients: z.string().nullable().default(null),
+  image_nutrition: z.string().nullable().default(null),
+});
+export type OffDetails = z.infer<typeof OffDetails>;
+
+const entities: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ' };
+/** Some Open Food Facts texts carry &quot; and the like (Python: html.unescape). */
+const unescapeHtml = (v: string) =>
+  v.replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, (m, e: string) =>
+    e[0] === '#' ? String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : +e.slice(1)) : (entities[e.toLowerCase()] ?? m));
+
+/** The same details from a product's stored off_data, for the offline view (mirrors fooddex.off.details). */
+export function offDetails(offData: Record<string, unknown> | null | undefined): OffDetails {
+  const d = offData ?? {};
+  const text = (limit: number, ...keys: string[]) => {
+    for (const k of keys) {
+      const v = d[k];
+      if (typeof v === 'string' && v.trim()) return unescapeHtml(v).trim().slice(0, limit);
+    }
+    return null;
+  };
+  const grade = (text(1, 'ecoscore_grade') ?? '').toLowerCase();
+  return {
+    generic_name: text(200, 'generic_name_de', 'generic_name'),
+    brands: (text(2000, 'brands') ?? '').split(',').map((b) => b.trim()).filter(Boolean),
+    brand_owner: text(200, 'brand_owner'),
+    ingredients: text(2000, 'ingredients_text_de', 'ingredients_text'),
+    origins: text(300, 'origins'),
+    serving_size: text(60, 'serving_size'),
+    ecoscore: ['a', 'b', 'c', 'd', 'e'].includes(grade) ? grade : null,
+    stores: text(300, 'stores'),
+    image_front: text(500, 'image_front_url'),
+    image_ingredients: text(500, 'image_ingredients_url'),
+    image_nutrition: text(500, 'image_nutrition_url'),
+  };
 }

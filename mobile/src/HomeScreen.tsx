@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { api } from './api';
 import { useNav } from './nav';
+import { OpenTwice } from './StockSheet';
 import { putOnList } from './toList';
 import { Button, Empty, Glyph, Header, Icon, IconButton, Pill, s, SectionTitle, Text, useWide } from './ui';
 
@@ -24,7 +25,8 @@ export function HomeScreen() {
   const top = places.data?.filter((p) => p.kind === 'place') ?? [];
   const boxes = (id: number) => places.data?.filter((p) => p.parent_id === id).length ?? 0;
   const due = top.find(checkDue);
-  const refresh = () => { overview.refetch(); places.refetch(); };
+  const refreshing = overview.isRefetching || places.isRefetching;
+  const refresh = () => { void overview.refetch(); void places.refetch(); };
   const wide = useWide(); // the side menu already shows the name
 
   return (
@@ -36,7 +38,7 @@ export function HomeScreen() {
           <IconButton glyph="search" label={t('search.title')} onPress={() => nav.go({ name: 'search' })} />
         </View>
       </Header>
-      <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={false} onRefresh={refresh} tintColor={accents.mint} />}>
+      <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={accents.mint} />}>
         {overview.isError && <Empty>{t('common.error')}</Empty>}
         {o && (
           <>
@@ -78,6 +80,7 @@ export function HomeScreen() {
                 );
               })}
             </View>
+            <OpenTwice groups={o.open_twice} />
             {o.used_up.length > 0 && <UsedUp items={o.used_up} />}
             {o.item_count === 0 && <Empty>{t('home.empty')}</Empty>}
           </>

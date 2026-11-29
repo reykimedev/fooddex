@@ -8,8 +8,10 @@ import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode
 import { useTranslation } from 'react-i18next';
 import { Platform, Pressable, RefreshControl, ScrollView, TextInput, View } from 'react-native';
 import { api } from './api';
+import { packSize } from './StockSheet';
 import { useNav } from './nav';
 import { Button, Choice, Empty, Field, Glyph, Header, Icon, s, Sheet, Stepper, Text } from './ui';
+import { ListTotalLine } from './ListTotalLine';
 
 /** Tiles are at least this wide; a phone gets 4 per row, wider windows more. */
 const TILE = 96;
@@ -85,7 +87,8 @@ export function ListScreen() {
     return () => { live = false; };
   }, [listId, current?.auto_store, linked]);
 
-  const refresh = () => qc.invalidateQueries();
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = () => { setRefreshing(true); void qc.invalidateQueries().finally(() => setRefreshing(false)); };
   const toggle = useMutation({ mutationFn: (e: ListEntry) => api.updateEntry(e.id, { done: !e.done }), onSuccess: refresh });
   const clear = useMutation({ mutationFn: () => api.clearDone(listId!), onSuccess: refresh });
   const l = list.data;
@@ -103,7 +106,7 @@ export function ListScreen() {
   const openGrid = (
     <Grid>
       {open.map(({ entry: e, colour, onlyAt }) => (
-        <EntryTile key={e.id} entry={e} colour={colour} sub={[amountLabel(e.amount, e.unit), e.note || brandOf(e) || (onlyAt ? t('list.onlyAtShort', { chain: onlyAt }) : '')].filter(Boolean).join(' · ') || undefined}
+        <EntryTile key={e.id} entry={e} colour={colour} sub={[amountLabel(e.amount, e.unit), packSize(e), e.note || brandOf(e) || (onlyAt ? t('list.onlyAtShort', { chain: onlyAt }) : '')].filter(Boolean).join(' · ') || undefined}
           badge={e.reason === 'used_up' ? '0' : e.reason === 'restock' ? 'min' : undefined}
           hint={t('list.longPress')} onPress={() => toggle.mutate(e)} onLongPress={() => setEditing(e)} />
       ))}
@@ -140,11 +143,12 @@ export function ListScreen() {
         </AddPanel>
       ) : (
         <ScrollView contentContainerStyle={[s.content, { paddingBottom: 24 }]}
-          refreshControl={<RefreshControl refreshing={false} onRefresh={refresh} tintColor={accents.mint} />}>
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={accents.mint} />}>
           {l && open.length > 0 && openGrid}
           {l && open.length > 0 && (
             <Text style={s.muted}>{l.store ? t('list.aisleOrder', { store: l.store.label }) : t('list.categoryOrder')}</Text>
           )}
+          {l && open.length > 0 && <ListTotalLine listId={l.id} storeId={l.store?.id} />}
           {l && open.length === 0 && <Empty>{t('list.empty')}</Empty>}
 
           {done.length > 0 && (
