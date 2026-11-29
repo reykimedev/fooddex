@@ -7,13 +7,14 @@ import {
 import { Device, ItemType, ItemTypeDetail } from './types.ts';
 import { Price, ProductPrices, type PriceInput } from './types.ts';
 import { CustomTypeExport } from './types.ts';
+import { AddressResult, Brand, OnlyHere, StoreRule, WhereToGet, type RuleInput } from './types.ts';
 
 /** What the item screen can change on a product (everything Open Food Facts filled in is editable). */
 type ProductPatch = Partial<
   Pick<
     Product,
     | 'name' | 'category' | 'icon' | 'colour' | 'min_stock' | 'auto_list' | 'type_id' | 'package_amount' | 'package_unit'
-    | 'labels' | 'allergens' | 'traces' | 'nutrition' | 'nutriscore' | 'nova' | 'storage' | 'form'
+    | 'labels' | 'allergens' | 'traces' | 'nutrition' | 'nutriscore' | 'nova' | 'storage' | 'form' | 'brand' | 'sold_anywhere'
   >
 >;
 type EntryFields = { form?: string | null; labels?: string[]; amount?: number | null; unit?: string | null };
@@ -156,7 +157,7 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
       listId: number,
       e: { name: string; note?: string; category?: string; product_id?: number; type_id?: number; chain_id?: number | null } & EntryFields,
     ) => call(ListEntry, 'POST', `/lists/${listId}/entries`, e),
-    updateEntry: (id: number, e: Partial<Pick<ListEntry, 'name' | 'note' | 'category' | 'done' | 'chain_id' | 'product_id'>> & EntryFields) =>
+    updateEntry: (id: number, e: Partial<Pick<ListEntry, 'name' | 'note' | 'category' | 'done' | 'chain_id' | 'product_id'>> & EntryFields & { store_id?: number | null }) =>
       call(ListEntry, 'PATCH', `/entries/${id}`, e),
     deleteEntry: (id: number) => call(none, 'DELETE', `/entries/${id}`),
     clearDone: (listId: number) => call(none, 'POST', `/lists/${listId}/clear-done`),
@@ -169,7 +170,7 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     chainAisles: (id: number) => call(z.object({ aisles: z.array(Aisle), placements: z.array(Placement) }), 'GET', `/chains/${id}/aisles`),
     createStore: (s: { name: string; chain_id?: number | null }) => call(Store, 'POST', '/stores', s),
     store: (id: number) => call(StoreDetail, 'GET', `/stores/${id}`),
-    updateStore: (id: number, patch: { name?: string; latitude?: number | null; longitude?: number | null }) =>
+    updateStore: (id: number, patch: { name?: string; latitude?: number | null; longitude?: number | null; address?: string | null }) =>
       call(Store, 'PATCH', `/stores/${id}`, patch),
     deleteStore: (id: number) => call(none, 'DELETE', `/stores/${id}`),
     customiseStore: (id: number) => call(StoreDetail, 'POST', `/stores/${id}/customise`),
@@ -203,6 +204,26 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     exportCustomTypes: () => call(z.object({ items: z.array(CustomTypeExport) }), 'GET', '/types/custom/export'),
     /** Places and boxes to print labels for; the ones without a code get one. */
     makeLabels: (placeIds: number[]) => call(z.array(Place), 'POST', '/places/labels', { place_ids: placeIds }),
+    // Where items are sold: brands, store rules, where to get an entry, what only one place has.
+    updateChain: (id: number, c: { name?: string; colour?: Chain['colour']; kind?: Chain['kind']; website?: string | null }) =>
+      call(Chain, 'PATCH', `/chains/${id}`, c),
+    brands: () => call(z.array(Brand), 'GET', '/brands'),
+    createBrand: (name: string) => call(Brand, 'POST', '/brands', { name }),
+    /** chain_ids: the chains its products are sold at; [] means anywhere. */
+    updateBrand: (id: number, b: { name?: string; chain_ids?: number[] }) => call(Brand, 'PATCH', `/brands/${id}`, b),
+    deleteBrand: (id: number) => call(none, 'DELETE', `/brands/${id}`),
+    rules: (q: { chain_id?: number; store_id?: number; product_id?: number }) =>
+      call(z.array(StoreRule), 'GET', `/rules?${new URLSearchParams(Object.entries(q).map(([k, v]) => [k, String(v)]))}`),
+    addRule: (r: RuleInput) => call(StoreRule, 'POST', '/rules', r),
+    deleteRule: (id: number) => call(none, 'DELETE', `/rules/${id}`),
+    /** A branch's own rules and the ones it follows from its chain (`from`). */
+    storeRules: (storeId: number) => call(z.array(StoreRule), 'GET', `/stores/${storeId}/rules`),
+    whereToGet: (entryId: number, storeId?: number | null) =>
+      call(WhereToGet, 'GET', `/entries/${entryId}/where${storeId ? `?store_id=${storeId}` : ''}`),
+    chainOnly: (chainId: number) => call(z.array(OnlyHere), 'GET', `/chains/${chainId}/only`),
+    storeOnly: (storeId: number) => call(z.array(OnlyHere), 'GET', `/stores/${storeId}/only`),
+    addressSearch: (q: string) =>
+      call(z.object({ enabled: z.boolean(), results: z.array(AddressResult) }), 'GET', `/geocode?q=${encodeURIComponent(q)}`),
   };
 }
 
