@@ -17,9 +17,18 @@ export type ActionData = {
     icon?: string | null;
     colour?: string | null;
     min_stock?: number;
+    auto_list?: boolean;
     list_uid?: string | null;
   };
-  'product.update': { name?: string; category?: string; icon?: string | null; colour?: string | null; min_stock?: number; list_uid?: string | null };
+  'product.update': {
+    name?: string;
+    category?: string;
+    icon?: string | null;
+    colour?: string | null;
+    min_stock?: number;
+    auto_list?: boolean;
+    list_uid?: string | null;
+  };
   'place.create': {
     name: string;
     kind?: 'place' | 'box';
@@ -31,6 +40,7 @@ export type ActionData = {
   };
   'place.update': { name?: string; icon?: string; colour?: string; label_code?: string | null; check_every_days?: number | null; position?: number };
   'place.checked': Record<string, never>;
+  'place.delete': Record<string, never>;
   'stock.add': { product_uid: string; place_uid: string; quantity?: number; unit?: string; expires_on?: string | null };
   'stock.use': { amount?: number; entry_uid?: string | null };
   'stock.move': { place_uid: string };
@@ -161,6 +171,7 @@ export function applyLocal(t: Tables, a: Action, aliases: Record<string, string>
         icon: d.icon ?? null,
         colour: d.colour ?? null,
         min_stock: d.min_stock ?? 0,
+        auto_list: d.auto_list ?? true,
         list_uid: ref(d.list_uid),
         source: 'manual',
       };
@@ -194,6 +205,9 @@ export function applyLocal(t: Tables, a: Action, aliases: Record<string, string>
     case 'place.update':
       if (t.places[uid]) t.places[uid] = setFields(t.places[uid], a.data);
       return;
+    case 'place.delete':
+      removeRow(t, 'places', uid);
+      return;
     case 'place.checked':
       if (t.places[uid]) t.places[uid] = { ...t.places[uid], last_checked_at: a.at };
       return;
@@ -223,7 +237,7 @@ export function applyLocal(t: Tables, a: Action, aliases: Record<string, string>
       if (left <= 0) delete t.stock[uid];
       else t.stock[uid] = { ...item, quantity: left } as StockRow;
       const product = t.products[item.product_uid];
-      if (!product || !d.entry_uid) return;
+      if (!product || !d.entry_uid || product.auto_list === false) return;
       const total = inStock(t, product.uid);
       const reason = total <= 0 ? 'used_up' : product.min_stock && total <= product.min_stock ? 'restock' : null;
       const listUid = restockList(t, product);

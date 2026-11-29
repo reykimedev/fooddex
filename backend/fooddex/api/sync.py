@@ -245,6 +245,17 @@ def place_checked(s: Session, uid: str, data: dict) -> Result:
     return APPLIED
 
 
+def place_delete(s: Session, uid: str, data: dict) -> Result:
+    """A place goes with its boxes and what is in them, as on the normal endpoint."""
+    try:
+        p = sync.find(s, Place, uid)
+    except sync.Gone:
+        return APPLIED
+    if p:
+        s.delete(p)
+    return APPLIED
+
+
 # Stock: amounts are added and taken away, never overwritten, so two people's changes add up.
 
 
@@ -289,6 +300,7 @@ HANDLERS: dict[str, Callable[[Session, str, dict], Result]] = {
     "place.create": place_create,
     "place.update": place_update,
     "place.checked": place_checked,
+    "place.delete": place_delete,
     "stock.add": stock_add,
     "stock.use": stock_use,
     "stock.move": stock_move,

@@ -5,9 +5,9 @@ import { StatusBar } from 'expo-status-bar';
 import i18n from 'i18next';
 import { useEffect, useState } from 'react';
 import { initReactI18next, useTranslation } from 'react-i18next';
-import { Pressable, View } from 'react-native';
+import { AppState, Pressable, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { api, loadSession } from './src/api';
+import { api, engine, loadSession, onWeb } from './src/api';
 import { HomeScreen } from './src/HomeScreen';
 import { AccountScreen, HomieScreen, SearchScreen } from './src/HomieScreen';
 import { ItemScreen } from './src/ItemScreen';
@@ -16,6 +16,7 @@ import { LoginScreen } from './src/LoginScreen';
 import { NavProvider, tabOf, useNav, type Route, type Tab } from './src/nav';
 import { CheckScreen, PlaceScreen } from './src/PlaceScreen';
 import { ScanScreen } from './src/ScanScreen';
+import { SyncBar } from './src/SyncBar';
 import { ChainScreen, StoreScreen, StoresScreen } from './src/StoresScreens';
 import { Glyph, Text, useWide, type Glyph as G } from './src/ui';
 
@@ -32,6 +33,7 @@ export default function App() {
     const err = e.query.state.error as { status?: number } | null;
     if (err?.status === 401) setSignedIn(false);
   }), []);
+  useOfflineSync(!!signedIn, () => setSignedIn(false));
   return (
     <SafeAreaProvider>
       <QueryClientProvider client={queries}>
@@ -53,6 +55,37 @@ export default function App() {
   );
 }
 
+/**
+ * Keeps the phone's copy fresh while signed in: at start, on coming back to the app, every 30 seconds,
+ * and a second after each change. Screens re-read when the copy changes.
+ */
+function useOfflineSync(on: boolean, onSignedOut: () => void) {
+  useEffect(() => {
+    if (!on || onWeb) return; // the web is online only
+    const stamp = () => `${engine.cursor}/${engine.status.pending}/${engine.status.problems.length}`;
+    let seen = stamp();
+    let pending = engine.status.pending;
+    let soon: ReturnType<typeof setTimeout> | undefined;
+    const off = engine.subscribe(() => {
+      if (stamp() !== seen) {
+        seen = stamp();
+        void queries.invalidateQueries();
+      }
+      // The server refused the session: sign in again; waiting changes are kept and sent after.
+      if (engine.status.signedOut) onSignedOut();
+      if (engine.status.pending > pending) {
+        clearTimeout(soon);
+        soon = setTimeout(() => void engine.sync(), 1000);
+      }
+      pending = engine.status.pending;
+    });
+    void engine.sync();
+    const every = setInterval(() => void engine.sync(), 30_000);
+    const app = AppState.addEventListener('change', (st) => st === 'active' && void engine.sync());
+    return () => { off(); clearInterval(every); clearTimeout(soon); app.remove(); };
+  }, [on]);
+}
+
 function Screens({ onSignedOut }: { onSignedOut: () => void }) {
   const nav = useNav();
   const r = nav.route;
@@ -69,6 +102,7 @@ function Screens({ onSignedOut }: { onSignedOut: () => void }) {
   return (
     <>
       <View style={{ flex: 1 }}><Screen route={r} onSignedOut={onSignedOut} /></View>
+      {r.name !== 'scan' && <SyncBar />}
       {r.name !== 'scan' && <Dock />}
     </>
   );

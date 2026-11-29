@@ -162,6 +162,7 @@ ACTION_TYPES = (
     "place.create",
     "place.update",
     "place.checked",
+    "place.delete",
     "stock.add",
     "stock.use",
     "stock.move",
@@ -212,6 +213,7 @@ class SyncProductCreate(In):
     icon: str | None = Field(default=None, max_length=40)
     colour: Colour | None = None
     min_stock: float = Field(default=0, ge=0)
+    auto_list: bool = True
     list_uid: Uid | None = None
 
 
@@ -221,6 +223,7 @@ class SyncProductUpdate(In):
     icon: str | None = Field(default=None, max_length=40)
     colour: Colour | None = None
     min_stock: float | None = Field(default=None, ge=0)
+    auto_list: bool | None = None
     list_uid: Uid | None = None
 
 

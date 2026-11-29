@@ -277,3 +277,17 @@ def test_old_tombstones_are_purged_and_old_phones_reload(app, client, groceries)
     with app.extensions["fooddex_db"].session() as s:
         sync.purge(s, today=datetime.now(UTC) + timedelta(days=sync.KEEP_DAYS + 1))
     assert pull(client, old)["reset"] is True
+
+
+def test_place_delete_and_auto_list(client):
+    box, tea, batch = uid(), uid(), uid()
+    push(
+        client,
+        act("place.create", box, name="Tea box", kind="box"),
+        act("product.create", tea, name="Tea", auto_list=False),
+        act("stock.add", batch, product_uid=tea, place_uid=box, quantity=1),
+    )
+    used = push(client, act("stock.use", batch, amount=1, entry_uid=uid()))
+    assert used[0]["entry_uid"] is None  # the product stays off the list
+    assert push(client, act("place.delete", box))[0]["status"] == "applied"
+    assert all(p["uid"] != box for p in pull(client)["changes"]["places"])
