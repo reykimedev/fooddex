@@ -1,4 +1,5 @@
 import { createClient, createOfflineClient, SyncEngine, type Client } from '@fooddex/core';
+import i18n from 'i18next';
 import { Platform } from 'react-native';
 import { storage } from './storage';
 import { syncStorage } from './syncStorage';
@@ -16,6 +17,7 @@ const state = {
 };
 
 export async function loadSession(): Promise<boolean> {
+  await loadLanguage();
   if (onWeb) return createClient('').me().then(() => true, () => false);
   state.serverUrl = (await storage.get('server')) ?? state.serverUrl;
   state.token = await storage.get('token');
@@ -27,8 +29,13 @@ export async function saveSession(serverUrl: string, token: string | null): Prom
   if (onWeb) return; // the cookie is the session
   state.serverUrl = serverUrl.replace(/\/+$/, '');
   state.token = token;
-  await storage.set('server', state.serverUrl);
-  if (token) await storage.set('token', token);
+  // An empty address means "pick a server next": the sign-in screen opens with the field empty.
+  if (state.serverUrl) await storage.set('server', state.serverUrl);
+  else await storage.remove('server');
+  if (token) {
+    await storage.set('token', token);
+    await rememberServer(state.serverUrl);
+  }
   else {
     await storage.remove('token');
     // Signed out: the household's copy and any waiting changes leave the phone too.
@@ -56,3 +63,40 @@ export const engine = new SyncEngine({
  * is reachable. In a browser the web is online only, so it talks to the server directly.
  */
 export const api: Client = onWeb ? online : createOfflineClient(online, engine);
+
+/** Servers this phone has signed in to, newest first, so switching back is one tap. */
+export async function knownServers(): Promise<string[]> {
+  if (onWeb) return [];
+  try {
+    const v = JSON.parse((await storage.get('servers')) ?? '[]');
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+async function rememberServer(url: string): Promise<void> {
+  const list = [url, ...(await knownServers()).filter((u) => u !== url)].slice(0, 5);
+  await storage.set('servers', JSON.stringify(list));
+}
+
+export async function forgetServer(url: string): Promise<void> {
+  await storage.set('servers', JSON.stringify((await knownServers()).filter((u) => u !== url)));
+}
+
+/** The app's language: the phone's (or browser's) unless picked in the settings. */
+export type Language = 'system' | 'de' | 'en';
+const systemLanguage = () => (Intl.DateTimeFormat().resolvedOptions().locale.startsWith('de') ? 'de' : 'en');
+
+export async function loadLanguage(): Promise<Language> {
+  const v = await storage.get('language').catch(() => null);
+  const lang: Language = v === 'de' || v === 'en' ? v : 'system';
+  await i18n.changeLanguage(lang === 'system' ? systemLanguage() : lang);
+  return lang;
+}
+
+export async function saveLanguage(lang: Language): Promise<void> {
+  if (lang === 'system') await storage.remove('language');
+  else await storage.set('language', lang);
+  await i18n.changeLanguage(lang === 'system' ? systemLanguage() : lang);
+}

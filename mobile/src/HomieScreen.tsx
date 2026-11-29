@@ -1,12 +1,12 @@
 import { accents, dark, expiryColour, expiryKey, radii } from '@fooddex/core';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, Pressable, ScrollView, Share, View } from 'react-native';
-import { api, engine, saveSession, serverUrl } from './api';
+import { Pressable, ScrollView, View } from 'react-native';
+import { api } from './api';
 import { checkDue } from './HomeScreen';
 import { useNav } from './nav';
-import { Button, Card, Empty, Field, Glyph, Header, Icon, IconBox, Note, Pill, s, SectionTitle, Text, type Glyph as G } from './ui';
+import { Button, Card, Empty, Field, Glyph, Header, Icon, IconBox, Pill, s, SectionTitle, Text, type Glyph as G } from './ui';
 
 /** Homie (mockup): what needs attention across the home, and the parts of the app. */
 export function HomieScreen() {
@@ -115,72 +115,6 @@ export function SearchScreen() {
         {products.data?.length === 0 && <Empty>{q ? t('search.none', { q }) : t('search.empty')}</Empty>}
         <Button kind="outline" icon="scan" label={t('search.scanNew')} onPress={() => nav.go({ name: 'scan', mode: 'add' })} />
       </ScrollView>
-    </View>
-  );
-}
-
-/** You, the server, invites, sign out. */
-export function AccountScreen({ onSignedOut }: { onSignedOut: () => void }) {
-  const { t } = useTranslation();
-  const qc = useQueryClient();
-  const me = useQuery({ queryKey: ['me'], queryFn: api.me });
-  const [invite, setInvite] = useState<string | null>(null);
-  const create = useMutation({
-    mutationFn: api.createInvite,
-    onSuccess: (r) => {
-      const link = `${serverUrl()}${r.path}`;
-      setInvite(link);
-      Share.share({ message: t('account.inviteMessage', { link }) }).catch(() => undefined);
-    },
-  });
-  const signOut = async () => {
-    await api.logout().catch(() => undefined);
-    await saveSession(serverUrl(), null);
-    qc.clear();
-    onSignedOut();
-  };
-  // Changes made offline that have not reached the server would be lost: ask first.
-  const out = () => {
-    const pending = engine.status.pending;
-    if (!pending) return void signOut();
-    Alert.alert(t('auth.signOut'), t('sync.signOutWaiting', { count: pending }), [
-      { text: t('sync.close'), style: 'cancel' },
-      { text: t('auth.signOut'), style: 'destructive', onPress: () => void signOut() },
-    ]);
-  };
-  const u = me.data?.user;
-  return (
-    <View style={s.screen}>
-      <Header>
-        <Text style={s.muted}>{t('account.kicker')}</Text>
-        <Text style={s.title}>{u?.display_name ?? '…'}</Text>
-      </Header>
-      <ScrollView contentContainerStyle={s.content}>
-        <Card style={{ gap: 0, paddingVertical: 4 }}>
-          <Line label={t('auth.username')} value={u?.username ?? ''} />
-          <Line label={t('account.role')} value={u ? t(`account.roles.${u.role}`) : ''} first={false} />
-          <Line label={t('auth.server')} value={serverUrl().replace(/^https?:\/\//, '')} first={false} />
-        </Card>
-        {u?.role === 'owner' && (
-          <Card>
-            <Text style={{ fontWeight: '700', fontSize: 15 }}>{t('auth.invite')}</Text>
-            <Text style={s.muted}>{t('account.inviteHint')}</Text>
-            {invite && <Field value={invite} onChange={() => undefined} />}
-            {invite && <Note>{t('auth.inviteCopied')}</Note>}
-            <Button icon="link" label={invite ? t('account.shareAgain') : t('account.makeInvite')} onPress={() => (invite ? Share.share({ message: invite }) : create.mutate())} />
-          </Card>
-        )}
-        <Button kind="danger" icon="logout" label={t('auth.signOut')} onPress={out} />
-      </ScrollView>
-    </View>
-  );
-}
-
-function Line({ label, value, first = true }: { label: string; value: string; first?: boolean }) {
-  return (
-    <View style={[s.row, { minHeight: 50, justifyContent: 'space-between', borderTopWidth: first ? 0 : 1, borderColor: dark.line }]}>
-      <Text style={{ fontSize: 15 }}>{label}</Text>
-      <Text style={{ color: dark.muted, flexShrink: 1 }} numberOfLines={1}>{value}</Text>
     </View>
   );
 }

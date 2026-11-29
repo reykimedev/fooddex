@@ -45,6 +45,15 @@ class AcceptIn(SetupIn):
     token: str = Field(min_length=20, max_length=100)
 
 
+class ProfileIn(In):
+    display_name: str = Field(min_length=1, max_length=60)
+
+
+class PasswordIn(In):
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=10, max_length=200)
+
+
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -157,6 +166,93 @@ def logout():
 @api.get("/auth/me")
 def me():
     return jsonify(user=g.user)
+
+
+@api.patch("/auth/me")
+def update_me():
+    data = body(ProfileIn)
+    with db().session() as s:
+        u = s.get(User, g.user["id"])
+        u.display_name = data.display_name.strip() or u.display_name
+        return jsonify(user=_user(u))
+
+
+@api.post("/auth/password")
+def change_password():
+    """Needs the current password. Every other browser and phone of this account is signed out."""
+    data = body(PasswordIn)
+    key = f"user:{g.user['username']}"
+    if _limited(key):
+        raise ApiError(429, "too_many_attempts", "Too many failed sign-ins. Wait 15 minutes.")
+    with db().session() as s:
+        u = s.get(User, g.user["id"])
+        if not check_password_hash(u.password_hash, data.current_password):
+            _failures[key].append(time.monotonic())
+            raise ApiError(403, "wrong_password", "The current password is wrong")
+        u.password_hash = generate_password_hash(data.new_password)
+        others = s.scalars(select(AuthSession).where(AuthSession.user_id == u.id, AuthSession.id != g.session_id)).all()
+        for sess in others:
+            s.delete(sess)
+        audit.info("password changed", extra={"audit": True, "user": u.id})
+        return jsonify(signed_out=len(others))
+
+
+@api.get("/auth/sessions")
+def sessions():
+    """The browsers and phones signed in to this account, newest first."""
+    with db().session() as s:
+        rows = s.scalars(
+            select(AuthSession)
+            .where(AuthSession.user_id == g.user["id"], AuthSession.expires_at > _now())
+            .order_by(AuthSession.created_at.desc(), AuthSession.id.desc())
+        ).all()
+        return jsonify(
+            [
+                {
+                    "id": r.id,
+                    "client": r.client,
+                    "created_at": _aware(r.created_at).isoformat(),
+                    "current": r.id == g.session_id,
+                }
+                for r in rows
+            ]
+        )
+
+
+@api.delete("/auth/sessions/<int:session_id>")
+def revoke_session(session_id: int):
+    """Sign out one of your own browsers or phones, e.g. a lost phone."""
+    with db().session() as s:
+        sess = s.get(AuthSession, session_id)
+        if not sess or sess.user_id != g.user["id"]:
+            raise ApiError(404, "not_found", "No such device")
+        s.delete(sess)
+    return "", 204
+
+
+@api.get("/auth/members")
+def members():
+    with db().session() as s:
+        rows = s.scalars(select(User).order_by(User.role.desc(), User.display_name)).all()
+        return jsonify([_user(u) for u in rows])
+
+
+@api.delete("/auth/members/<int:user_id>")
+def remove_member(user_id: int):
+    """Owner only: remove someone from the household. Their devices are signed out."""
+    if g.user["role"] != "owner":
+        raise ApiError(403, "forbidden", "Only the owner can remove members")
+    if user_id == g.user["id"]:
+        raise ApiError(409, "is_owner", "The owner can't remove themselves")
+    with db().session() as s:
+        u = s.get(User, user_id)
+        if not u:
+            raise ApiError(404, "not_found", "No such member")
+        for sess in s.scalars(select(AuthSession).where(AuthSession.user_id == u.id)).all():
+            s.delete(sess)
+        s.delete(u)
+        audit.info("member removed", extra={"audit": True, "user": g.user["id"], "removed": user_id})
+    return "", 204
 
 
 @api.post("/auth/invites")

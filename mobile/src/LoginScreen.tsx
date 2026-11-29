@@ -2,8 +2,8 @@ import { accents, ApiError, brand, createClient, dark, radii } from '@fooddex/co
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
-import { onWeb, saveSession, serverUrl } from './api';
-import { Icon, Text } from './ui';
+import { forgetServer, knownServers, onWeb, saveSession, serverUrl } from './api';
+import { Glyph, Icon, Text } from './ui';
 
 /** Fooddex Cloud's address, once it exists; until then the cloud choice says it isn't open yet. */
 const CLOUD_URL = process.env.EXPO_PUBLIC_FOODDEX_CLOUD_URL ?? '';
@@ -33,6 +33,9 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
   const [invite, setInvite] = useState(linked);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Servers signed in to before on this phone, so switching back is one tap.
+  const [known, setKnown] = useState<string[]>([]);
+  useEffect(() => { void knownServers().then(setKnown); }, []);
 
   const address = onWeb ? window.location.origin : where === 'cloud' ? CLOUD_URL : clean(server);
   const cloudClosed = !onWeb && where === 'cloud' && !CLOUD_URL;
@@ -104,6 +107,10 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
               <>
                 <Field label={t('auth.server')} value={server} onChange={setServer} placeholder="fooddex.example.ch" url />
                 {probe !== 'idle' && <ProbeLine probe={probe} />}
+                {known.length > 0 && (
+                  <Known servers={known} current={clean(server)} onPick={setServer}
+                    onForget={(u) => { setKnown((k) => k.filter((x) => x !== u)); void forgetServer(u); }} />
+                )}
               </>
             )}
           </Section>}
@@ -173,6 +180,33 @@ function Field({ label, value, onChange, placeholder, hint, secret, url, autoCom
         style={{ height: 48, borderRadius: radii.button, borderWidth: 1.5, borderColor: focus ? accents.mint : dark.lineStrong, backgroundColor: dark.ground,
           color: dark.text, paddingHorizontal: 14, fontSize: 16 }} />
       {hint && <Text style={{ color: dark.muted, fontSize: 12 }}>{hint}</Text>}
+    </View>
+  );
+}
+
+function Known({ servers, current, onPick, onForget }: { servers: string[]; current: string; onPick: (u: string) => void; onForget: (u: string) => void }) {
+  const { t } = useTranslation();
+  const host = (u: string) => u.replace(/^https?:\/\//, '');
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={{ color: dark.muted, fontSize: 12 }}>{t('auth.knownServers')}</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+        {servers.map((u) => {
+          const on = u === current;
+          return (
+            <View key={u} style={{ flexDirection: 'row', alignItems: 'center', height: 36, borderRadius: radii.chip, borderWidth: 1,
+              borderColor: on ? dark.text : dark.lineStrong, backgroundColor: on ? dark.text : dark.ground }}>
+              <Pressable onPress={() => onPick(u)} accessibilityRole="button" style={{ height: 36, justifyContent: 'center', paddingLeft: 12, paddingRight: 6 }}>
+                <Text style={{ color: on ? dark.ink : dark.text, fontWeight: '600', fontSize: 13 }}>{host(u)}</Text>
+              </Pressable>
+              <Pressable onPress={() => onForget(u)} accessibilityRole="button" accessibilityLabel={t('auth.forgetServer', { host: host(u) })} hitSlop={6}
+                style={{ height: 36, width: 28, alignItems: 'center', justifyContent: 'center' }}>
+                <Glyph name="close" size={14} color={on ? dark.ink : dark.muted} />
+              </Pressable>
+            </View>
+          );
+        })}
+      </View>
     </View>
   );
 }
