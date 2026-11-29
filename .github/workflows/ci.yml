@@ -59,10 +59,22 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  changelog:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: scripts/check-changelog.sh "origin/$BASE_REF" "$PR_TITLE"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+
   # The one check branch protection requires: green only when every job above is.
   ci:
     if: always()
-    needs: [backend, apps, image, pr-title]
+    needs: [backend, apps, image, pr-title, changelog]
     runs-on: ubuntu-latest
     steps:
       - run: |

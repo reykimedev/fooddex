@@ -19,6 +19,7 @@ react-native-web), and `packages/core/` shared with it (types, API client, token
 
 - `backend/`: `uv run ruff check . && uv run ruff format --check . && uv run pytest -q`
 - root: `npm --workspace @fooddex/core test && npm run typecheck && npm run lint && npm --workspace @fooddex/mobile run build:web`
+- changelog: `scripts/check-changelog.sh origin/main "<PR title>"`
 
 ## Repo-specific rules
 
@@ -40,16 +41,30 @@ the same lines:
   rather than rebasing it.
 - **One area per PR.** Keep a PR inside one area of the table below. A change that another area needs
   goes in its own small PR first, or to whoever owns that area.
-- **Add, don't edit, the shared files.** New texts go in the area's i18n file. A new screen is one
-  line in `nav.tsx` (route) and one in `App.tsx` (screen). Changelog entries are one fragment file each.
+- **Add, don't edit, the shared files.** New texts go in the area's i18n file. A feature with a
+  block of its own texts (a new sheet or screen) gets its own `i18n/<feature>.ts`, added with one
+  import and one entry in `i18n.ts`. A new screen is one line in `nav.tsx` (route) and one in
+  `App.tsx` (screen).
+- **Changelog: one new fragment per PR, never a shared file.** Add
+  `changelog.d/<short-name>.<added|changed|fixed|removed|deprecated|security>.md` (see
+  `changelog.d/README.md`). CI fails a PR that changes app, core or server code without one, unless
+  its title type is `chore`, `ci`, `docs`, `test`, `refactor`, `build`, `style` or `revert`.
+- **Never append at the end of a file.** Two PRs that both add at the end of the same file always
+  conflict, even when their lines have nothing to do with each other. Put new members next to the
+  ones they belong with (a new text key under the related keys, a new field after the related
+  field).
 - **Migrations:** check `backend/migrations/versions/` on `main` just before you push. Take the next
-  free number and set `down_revision` to the current head.
+  free number and set `down_revision` to the current head. If another PR took the same number
+  first, merge `main` and renumber yours.
 - **Small PRs, merged soon.** A branch that lives for days collects conflicts.
+- **When a PR conflicts, merge `main` into it** (don't rebase or force-push), keep both sides, and
+  run the checks again before pushing.
 
 | Area | Owns |
 | --- | --- |
 | Home, Homie, search | `mobile/src/HomeScreen.tsx`, `HomieScreen.tsx`, `i18n/home.ts` |
-| Places, boxes, items, checks | `mobile/src/PlaceScreen.tsx`, `ItemScreen.tsx`, `i18n/places.ts`, `backend/fooddex/api/inventory.py` |
+| Places, boxes, items, checks | `mobile/src/PlaceScreen.tsx`, `ItemScreen.tsx`, `i18n/places.ts`, `i18n/items.ts`, `backend/fooddex/api/inventory.py` |
+| Prices | `i18n/prices.ts`, `backend/fooddex/api/prices.py` |
 | Scanner | `mobile/src/ScanScreen.tsx`, `i18n/scan.ts` |
 | Lists | `mobile/src/ListScreen.tsx`, `i18n/list.ts`, `backend/fooddex/api/lists.py` |
 | Stores | `mobile/src/StoresScreens.tsx`, `i18n/stores.ts`, `backend/fooddex/api/stores.py` |
@@ -58,4 +73,6 @@ the same lines:
 | App shell | `mobile/App.tsx`, `nav.tsx`, `ui.tsx`, `i18n/common.ts`, `packages/core/src/tokens.ts` |
 
 Shared ground (`packages/core/src/api.ts`, `types.ts`, `backend/fooddex/models.py`): add new members
-at the end of the right section, and don't reorder or reformat existing ones.
+inside the right section, next to the ones they belong with (never at the end of the file), and
+don't reorder or reformat existing ones. A new schema with its own helpers goes in its own module,
+`packages/core/src/<feature>.ts`, exported by one line in `index.ts`, instead of growing `types.ts`.
