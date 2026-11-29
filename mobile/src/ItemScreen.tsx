@@ -8,9 +8,9 @@ import { Image, Pressable, ScrollView, View } from 'react-native';
 import { api } from './api';
 import { useNav } from './nav';
 import { PriceCard } from './PriceCard';
-import { LookPicker, ProductDetails, TypePicker } from './TypeScreen';
+import { CategorySelect, LookPicker, ProductDetails, TypePicker } from './TypeScreen';
 import {
-  BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Segmented, Sheet, Stepper, Text,
+  BackHeader, Button, Card, Check, Chip, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Segmented, Sheet, Stepper, Text,
 } from './ui';
 
 /** An item's own colour, or its category's when it has none. */
@@ -196,13 +196,11 @@ function ItemForm({ product, onDone }: { product: Product; onDone: () => void })
   const [category, setCategory] = useState(product.category);
   const [icon, setIcon] = useState(product.icon ?? suggestIcon(product.name));
   const [colour, setColour] = useState<Colour | null>(product.colour);
-  const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories });
   const save = useMutation({
     mutationFn: () => api.updateProduct(product.id, { name: name.trim(), category, icon, colour }),
     onSuccess: () => { qc.invalidateQueries(); onDone(); },
   });
   const shown = accents[colour ?? categoryColour(category)];
-  const categories = [...new Set([...(cats.data ?? []), category])];
   return (
     <ScrollView style={{ maxHeight: 560 }} contentContainerStyle={{ gap: 14 }} keyboardShouldPersistTaps="handled">
       <View style={[s.row, { gap: 12 }]}>
@@ -211,8 +209,8 @@ function ItemForm({ product, onDone }: { product: Product; onDone: () => void })
         </View>
         <Field value={name} onChange={setName} placeholder={t('item.name')} />
       </View>
+      <CategorySelect label={t('item.category')} value={category} onChange={setCategory} />
       <LookPicker name={name} icon={icon} colour={colour} auto={categoryColour(category)} onIcon={setIcon} onColour={setColour} />
-      <Choice label={t('item.category')} value={category} onChange={setCategory} options={categories.map((c) => [c, c])} />
       <Button label={t('common.save')} disabled={!name.trim() || save.isPending} onPress={() => save.mutate()} />
       <Pressable onPress={() => { onDone(); nav.go({ name: 'catalog' }); }} hitSlop={8} style={[s.row, { justifyContent: 'center', gap: 6 }]}>
         <Glyph name="book" size={16} color={accents.mint} />

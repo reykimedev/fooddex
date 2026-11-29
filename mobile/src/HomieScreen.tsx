@@ -91,6 +91,15 @@ export function SearchScreen() {
   const nav = useNav();
   const [q, setQ] = useState('');
   const products = useQuery({ queryKey: ['products', q], queryFn: () => api.products(q) });
+  // Where each product is: every batch at home, by place (Freezer › Drawer 2).
+  const stock = useQuery({ queryKey: ['stock', 'all'], queryFn: () => api.stock() });
+  const places = useQuery({ queryKey: ['places'], queryFn: api.places });
+  const byId = new Map((places.data ?? []).map((x) => [x.id, x]));
+  const pathOf = (pid: number) => { const x = byId.get(pid); const up = x?.parent_id ? byId.get(x.parent_id) : null; return [up?.name, x?.name].filter(Boolean).join(' › '); };
+  const where = new Map<number, string[]>();
+  for (const b of stock.data ?? []) where.set(b.product_id, [...new Set([...(where.get(b.product_id) ?? []), pathOf(b.place_id)])]);
+  const needle = q.trim().toLowerCase();
+  const placeHits = needle ? (places.data ?? []).filter((x) => x.name.toLowerCase().includes(needle)) : [];
   return (
     <View style={s.screen}>
       <Header>
@@ -102,12 +111,28 @@ export function SearchScreen() {
         </View>
       </Header>
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+        {placeHits.map((x) => (
+          <Pressable key={`pl${x.id}`} onPress={() => nav.go({ name: 'place', id: x.id })} style={({ pressed }) => [s.row, { minHeight: 60, borderBottomWidth: 1, borderColor: dark.line, opacity: pressed ? 0.7 : 1 }]}>
+            <IconBox icon={x.icon} colour={accents[x.colour]} />
+            <View style={{ flex: 1 }}>
+              <Text style={s.text}>{x.name}</Text>
+              <Text style={s.muted}>{[x.parent_id ? byId.get(x.parent_id)?.name : null, t(x.kind === 'box' ? 'place.box' : 'place.place')].filter(Boolean).join(' · ')}</Text>
+            </View>
+            <Glyph name="next" size={18} color={dark.muted} />
+          </Pressable>
+        ))}
         {products.data?.map((p) => (
           <Pressable key={p.id} onPress={() => nav.go({ name: 'item', id: p.id })} style={({ pressed }) => [s.row, { minHeight: 60, borderBottomWidth: 1, borderColor: dark.line, opacity: pressed ? 0.7 : 1 }]}>
             <IconBox icon={p.icon} colour={p.in_stock > 0 ? accents.mint : dark.faint} />
             <View style={{ flex: 1 }}>
               <Text style={s.text}>{p.name}</Text>
               <Text style={s.muted}>{[p.brand, p.category].filter(Boolean).join(' · ')}</Text>
+              {!!where.get(p.id)?.length && (
+                <View style={[s.row, { gap: 4 }]}>
+                  <Glyph name="pin" size={13} color={accents.mint} />
+                  <Text style={{ fontSize: 13, color: accents.mint, flex: 1 }} numberOfLines={1}>{where.get(p.id)!.join(', ')}</Text>
+                </View>
+              )}
             </View>
             <Text style={{ color: p.in_stock > 0 ? dark.text : dark.faint, fontWeight: '700' }}>{p.in_stock}</Text>
           </Pressable>
