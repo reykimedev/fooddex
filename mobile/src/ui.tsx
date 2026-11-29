@@ -1,7 +1,7 @@
 import { accents, brand, dark, iconPath, radii } from '@fooddex/core';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
-  Modal, Pressable, type StyleProp, StyleSheet, Text as RNText, TextInput, type TextProps, type TextStyle, useWindowDimensions, View, type ViewStyle,
+  Keyboard, Modal, Platform, Pressable, ScrollView, type StyleProp, StyleSheet, Text as RNText, TextInput, type TextProps, type TextStyle, useWindowDimensions, View, type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
@@ -257,22 +257,48 @@ export function Check({ label, value, onChange, sub }: { label: string; value: b
 
 /** Bottom sheet over the current screen. */
 export function Sheet({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
-  const bottom = useSafeAreaInsets().bottom;
+  const insets = useSafeAreaInsets();
   const wide = useWide();
-  // A bottom sheet on the phone; a centred dialog on wide windows.
+  const keyboard = useKeyboardHeight();
+  // A bottom sheet on the phone; a centred dialog on wide windows. Either rises above the keyboard
+  // and scrolls when it is taller than the space left.
   return (
     <Modal visible={open} transparent animationType={wide ? 'fade' : 'slide'} onRequestClose={onClose} statusBarTranslucent>
-      <View style={{ flex: 1, justifyContent: wide ? 'center' : 'flex-end', alignItems: wide ? 'center' : 'stretch' }}>
+      <View style={{ flex: 1, justifyContent: wide ? 'center' : 'flex-end', alignItems: wide ? 'center' : 'stretch', paddingTop: insets.top + 12, paddingBottom: keyboard }}>
         <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.55)' }]} onPress={onClose} accessibilityLabel="Close" />
-        <View style={wide
-          ? { width: '100%', maxWidth: 520, backgroundColor: dark.surface, borderRadius: radii.bar, padding: 22, gap: 14 }
-          : { backgroundColor: dark.surface, borderTopLeftRadius: radii.bar, borderTopRightRadius: radii.bar, padding: 18, paddingBottom: 18 + bottom, gap: 14 }}>
+        <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+          style={wide
+            ? { flexGrow: 0, width: '100%', maxWidth: 520, backgroundColor: dark.surface, borderRadius: radii.bar }
+            : { flexGrow: 0, backgroundColor: dark.surface, borderTopLeftRadius: radii.bar, borderTopRightRadius: radii.bar }}
+          contentContainerStyle={wide ? { padding: 22, gap: 14 } : { padding: 18, paddingBottom: 18 + (keyboard ? 0 : insets.bottom), gap: 14 }}>
           {!wide && <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: dark.lineStrong }} />}
           {children}
-        </View>
+        </ScrollView>
       </View>
     </Modal>
   );
+}
+
+/**
+ * Height of the on-screen keyboard (0 when hidden, and always 0 in a browser, which resizes the page itself).
+ * Android draws the app edge to edge and no longer shrinks it for the keyboard, so screens pad by this.
+ */
+export function useKeyboardHeight() {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const ios = Platform.OS === 'ios';
+    const show = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', (e) => setHeight(e.endCoordinates.height));
+    const hide = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setHeight(0));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
+  return height;
+}
+
+/** Fills the space above the keyboard, so the focused field and the content scroll into view instead of hiding behind it. */
+export function AboveKeyboard({ children, off }: { children: ReactNode; off?: boolean }) {
+  const keyboard = useKeyboardHeight();
+  return <View style={{ flex: 1, paddingBottom: off ? 0 : keyboard }}>{children}</View>;
 }
 
 /** Square icon tile in an accent colour, used in rows. */
