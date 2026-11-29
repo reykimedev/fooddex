@@ -5,6 +5,7 @@ import {
   Aisle, ApiErrorBody, Chain, ListDetail, Placement, SignedIn, StoreDetail, User, ListEntry, Overview, Place, Product, ShoppingList, StockItem, Store, UseResult,
 } from './types.ts';
 import { Device, ItemType, ItemTypeDetail } from './types.ts';
+import { Price, ProductPrices, type PriceInput } from './types.ts';
 
 /** What the item screen can change on a product (everything Open Food Facts filled in is editable). */
 type ProductPatch = Partial<
@@ -191,6 +192,10 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     typeSuggestions: () => call(z.array(z.object({ product: Product, type: ItemType })), 'GET', '/types/suggestions'),
     assignTypes: (assignments: { product_id: number; type_id: number | null }[]) =>
       call(z.array(Product), 'POST', '/types/assign', { assignments }),
+    // Prices: always estimates, per store. Open Prices fills in where the household has none.
+    productPrices: (productId: number) => call(ProductPrices, 'GET', `/products/${productId}/prices`),
+    addPrice: (productId: number, p: PriceInput) => call(Price, 'POST', `/products/${productId}/prices`, p),
+    deletePrice: (id: number) => call(none, 'DELETE', `/prices/${id}`),
   };
 }
 
