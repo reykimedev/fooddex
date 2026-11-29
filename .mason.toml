@@ -1,0 +1,5 @@
+# The [handbook] table: mason check, doctor and sync read it.
+[handbook]
+repo = "bitsandbricks-ch/handbook"
+profile = ["web-app", "mobile"]
+version = "v1"
