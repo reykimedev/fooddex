@@ -1,6 +1,6 @@
 import { ApiError } from '@fooddex/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api';
 import { Icon } from '../components/Icon';
@@ -27,26 +27,47 @@ export function AuthPage({ mode, inviteToken }: { mode: Mode; inviteToken?: stri
   });
   const onSubmit = (e: FormEvent) => { e.preventDefault(); submit.mutate(); };
   const error = submit.error instanceof ApiError ? submit.error.message : submit.error ? t('common.error') : null;
+  const creating = mode !== 'login';
   const title = mode === 'login' ? t('auth.signIn') : mode === 'setup' ? t('auth.setupTitle') : t('auth.joinTitle');
 
   return (
-    <main className="fdx-content" style={{ maxWidth: 420, margin: '0 auto', paddingTop: 48 }}>
-      <span className="fdx-hero-badge" style={{ position: 'static', width: 56, height: 56 }}><Icon name="jar" size={30} stroke={2} /></span>
-      <h1 className="fdx-title">{title}</h1>
-      {mode === 'setup' && <p className="fdx-sub" style={{ fontSize: 14, margin: 0 }}>{t('auth.setupHint')}</p>}
-      <form className="fdx-add" onSubmit={onSubmit}>
-        {mode !== 'login' && (
-          <input className="fdx-input" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder={t('auth.displayName')} aria-label={t('auth.displayName')} autoComplete="name" />
-        )}
-        <input className="fdx-input" value={username} onChange={(e) => setUsername(e.target.value)} placeholder={t('auth.username')} aria-label={t('auth.username')} autoComplete="username" autoCapitalize="none" />
-        <input className="fdx-input" type="password" value={password} onChange={(e) => setPassword(e.target.value)}
-          placeholder={mode === 'login' ? t('auth.password') : t('auth.passwordHint')} aria-label={t('auth.password')}
-          autoComplete={mode === 'login' ? 'current-password' : 'new-password'} />
-        {error && <span role="alert" style={{ color: 'var(--fdx-rose)', fontSize: 13 }}>{error}</span>}
-        <button type="submit" className="fdx-primary" disabled={submit.isPending || !username || !password || (mode !== 'login' && !displayName)}>
-          {mode === 'login' ? t('auth.signIn') : t('auth.create')}
-        </button>
-      </form>
-    </main>
+    <div className="fdx-auth">
+      <header className="fdx-auth-hero">
+        <span className="fdx-auth-dot" />
+        <span className="fdx-auth-mark"><Icon name="jar" size={34} stroke={1.8} /></span>
+        <h1>Food<b>dex</b></h1>
+        <p>{t('auth.tagline')}</p>
+      </header>
+      <main className="fdx-auth-body">
+        <form className="fdx-auth-card" onSubmit={onSubmit}>
+          <span className="fdx-auth-label">{title}</span>
+          {mode === 'setup' && <p className="fdx-auth-note">{t('auth.setupHint')}</p>}
+          {creating && <Field label={t('auth.displayName')} value={displayName} onChange={setDisplayName} autoComplete="name" />}
+          <Field label={t('auth.username')} value={username} onChange={setUsername} autoComplete="username" />
+          <Field label={t('auth.password')} value={password} onChange={setPassword} type="password"
+            hint={creating ? t('auth.passwordHint') : undefined} autoComplete={creating ? 'new-password' : 'current-password'} />
+          {error && <p role="alert" className="fdx-auth-note error">{error}</p>}
+          <button type="submit" className="fdx-primary fdx-auth-submit"
+            disabled={submit.isPending || !username || !password || (creating && !displayName)}>
+            {creating ? t('auth.create') : t('auth.signIn')}
+          </button>
+        </form>
+        <p className="fdx-auth-foot">{t('auth.privacy')}</p>
+      </main>
+    </div>
+  );
+}
+
+function Field({ label, value, onChange, type = 'text', hint, autoComplete }: {
+  label: string; value: string; onChange: (v: string) => void; type?: string; hint?: string; autoComplete?: string;
+}) {
+  const id = useId();
+  return (
+    <label className="fdx-field" htmlFor={id}>
+      <span>{label}</span>
+      <input id={id} className="fdx-input" type={type} value={value} onChange={(e) => onChange(e.target.value)}
+        autoComplete={autoComplete} autoCapitalize="none" spellCheck={false} />
+      {hint && <small>{hint}</small>}
+    </label>
   );
 }

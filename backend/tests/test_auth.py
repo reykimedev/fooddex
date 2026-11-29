@@ -111,3 +111,18 @@ def test_invite_flow(client, app):
     assert app.test_client().post("/api/auth/accept", json=new | {"username": "sam2"}).status_code == 410
     # Members can't invite.
     assert guest.post("/api/auth/invites").status_code == 403
+
+
+def test_app_gets_a_token_when_joining(client, anon):
+    token = client.post("/api/auth/invites").get_json()["token"]
+    r = anon.post(
+        "/api/auth/accept",
+        json={
+            "token": token,
+            "username": "kim",
+            "display_name": "Kim",
+            "password": "long enough pass",
+            "client": "app",
+        },
+    )
+    assert r.status_code == 201 and r.get_json()["token"]
