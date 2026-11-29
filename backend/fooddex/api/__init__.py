@@ -18,6 +18,7 @@ def settings():
     return current_app.extensions["fooddex_settings"]
 
 
+from fooddex import auth  # noqa: E402,F401
 from fooddex.api import inventory, lists  # noqa: E402,F401  (routes register on import)
 
 __all__ = ["api", "body", "db", "g", "settings"]

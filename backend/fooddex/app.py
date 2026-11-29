@@ -1,7 +1,9 @@
+import json
 import logging
 import os
 
 from flask import Flask, jsonify, send_from_directory
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from fooddex import errors
 from fooddex.config import Settings
@@ -11,15 +13,20 @@ from fooddex.db import Base, Database
 def create_app(settings: Settings | None = None, create_tables: bool = False) -> Flask:
     cfg = settings or Settings()
     app = Flask(__name__, static_folder=None)
+    if cfg.proxy_hops:
+        hops = cfg.proxy_hops
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=hops, x_proto=hops, x_host=hops)  # type: ignore[method-assign]
     app.extensions["fooddex_settings"] = cfg
     app.extensions["fooddex_db"] = database = Database(cfg.database_url)
     if create_tables:
         Base.metadata.create_all(database.engine)
-    logging.basicConfig(level=logging.INFO, format='{"level":"%(levelname)s","logger":"%(name)s","msg":"%(message)s"}')
+    _json_logs()
 
+    from fooddex import auth
     from fooddex.api import api
 
     app.register_blueprint(api)
+    auth.register(app)
     errors.register(app)
 
     @app.get("/healthz")
@@ -37,3 +44,25 @@ def create_app(settings: Settings | None = None, create_tables: bool = False) ->
             return send_from_directory(cfg.static_dir, "index.html")
 
     return app
+
+
+_EXTRA = ("audit", "user", "method", "path", "status", "barcode", "error")
+
+
+class JsonFormatter(logging.Formatter):
+    """One JSON object per line; audit lines carry "audit": true (handbook observability block)."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        out = {"level": record.levelname, "logger": record.name, "msg": record.getMessage()}
+        out |= {k: getattr(record, k) for k in _EXTRA if hasattr(record, k)}
+        return json.dumps(out)
+
+
+def _json_logs() -> None:
+    root = logging.getLogger()
+    if any(isinstance(h.formatter, JsonFormatter) for h in root.handlers):
+        return
+    h = logging.StreamHandler()
+    h.setFormatter(JsonFormatter())
+    root.addHandler(h)
+    root.setLevel(logging.INFO)

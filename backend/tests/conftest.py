@@ -1,7 +1,14 @@
 import pytest
 
-from fooddex import create_app
+from fooddex import auth, create_app
 from fooddex.config import Settings
+
+OWNER = {"username": "owner", "display_name": "Owner", "password": "correct horse battery"}
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limit():
+    auth._failures.clear()
 
 
 @pytest.fixture()
@@ -10,8 +17,18 @@ def app():
 
 
 @pytest.fixture()
-def client(app):
-    return app.test_client()
+def anon(app):
+    """A browser that is not signed in."""
+    c = app.test_client()
+    c.environ_base["HTTP_X_FOODDEX"] = "1"
+    return c
+
+
+@pytest.fixture()
+def client(anon):
+    """The owner, signed in with a session cookie."""
+    assert anon.post("/api/auth/setup", json=OWNER).status_code == 201
+    return anon
 
 
 @pytest.fixture()

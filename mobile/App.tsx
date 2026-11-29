@@ -2,11 +2,13 @@ import { accents, brand, dark, radii, resources } from '@fooddex/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StatusBar } from 'expo-status-bar';
 import i18n from 'i18next';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { initReactI18next, useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
+import { loadSession } from './src/api';
 import { HomeScreen } from './src/HomeScreen';
 import { ListScreen } from './src/ListScreen';
+import { LoginScreen } from './src/LoginScreen';
 
 const lng = Intl.DateTimeFormat().resolvedOptions().locale.startsWith('de') ? 'de' : 'en';
 i18n.use(initReactI18next).init({ resources, lng, fallbackLng: 'en', interpolation: { escapeValue: false } });
@@ -16,11 +18,19 @@ type Tab = 'home' | 'list';
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('home');
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  useEffect(() => { loadSession().then(setSignedIn); }, []);
+  // A 401 from any call (session expired or revoked) brings back the sign-in screen.
+  useEffect(() => queries.getQueryCache().subscribe((e) => {
+    const err = e.query.state.error as { status?: number } | null;
+    if (err?.status === 401) setSignedIn(false);
+  }), []);
   return (
     <QueryClientProvider client={queries}>
       <View style={{ flex: 1, backgroundColor: dark.ground }}>
-        {tab === 'home' ? <HomeScreen /> : <ListScreen />}
-        <Dock tab={tab} onTab={setTab} />
+        {signedIn === false && <LoginScreen onSignedIn={() => { queries.clear(); setSignedIn(true); }} />}
+        {signedIn && (tab === 'home' ? <HomeScreen /> : <ListScreen />)}
+        {signedIn && <Dock tab={tab} onTab={setTab} />}
         <StatusBar style="light" />
       </View>
     </QueryClientProvider>

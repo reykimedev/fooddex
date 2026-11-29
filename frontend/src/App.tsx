@@ -1,14 +1,31 @@
 import { IconHome, IconLayoutGrid, IconListCheck, IconScan } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { NavLink, Route, Routes } from 'react-router-dom';
+import { ApiError } from '@fooddex/core';
+import { useQuery } from '@tanstack/react-query';
+import { NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { api } from './api';
+import { AuthPage } from './pages/AuthPage';
 import { HomePage } from './pages/HomePage';
 import { ListPage } from './pages/ListPage';
 import { PlacePage } from './pages/PlacePage';
 import { HomiePage } from './pages/HomiePage';
 import { ScanPage } from './pages/ScanPage';
 
+/** Everything behind sign-in, except the invite link and first-run setup. */
 export function App() {
+  const { t } = useTranslation();
+  const location = useLocation();
+  const me = useQuery({ queryKey: ['me'], queryFn: api.me, retry: false });
+  const signedOut = me.error instanceof ApiError && me.error.status === 401;
+  const status = useQuery({ queryKey: ['auth-status'], queryFn: api.authStatus, enabled: signedOut });
+
+  const invite = location.pathname.match(/^\/invite\/([\w-]+)$/);
+  if (invite && !me.data) return <AuthPage mode="invite" inviteToken={invite[1]} />;
+  if (me.isLoading || (signedOut && status.isLoading)) return <div className="fdx-content"><div className="fdx-empty">{t('common.loading')}</div></div>;
+  if (signedOut) return <AuthPage mode={status.data?.setup_needed ? 'setup' : 'login'} />;
+  if (me.isError) return <div className="fdx-content"><div className="fdx-empty">{t('common.error')}</div></div>;
+
   return (
     <div className="fdx-app">
       <Routes>

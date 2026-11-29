@@ -13,3 +13,12 @@ class Settings(BaseSettings):
     # Products the household keeps on hand are flagged "use soon" this many days before expiry.
     use_soon_days: int = 3
     static_dir: str | None = None
+    # Sign-in. Sessions slide: each use within the window extends them.
+    session_days: int = 30
+    invite_days: int = 7
+    # Set when Fooddex is served over HTTPS so the session cookie is never sent in clear text.
+    secure_cookies: bool = False
+    # Failed sign-ins allowed per address in 15 minutes.
+    login_attempts: int = 5
+    # Reverse proxies (Caddy, Traefik) in front of Fooddex: trust that many X-Forwarded-* hops.
+    proxy_hops: int = 0

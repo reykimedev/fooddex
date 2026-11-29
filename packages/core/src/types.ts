@@ -108,3 +108,14 @@ export const ApiErrorBody = z.object({
     details: z.array(z.object({ field: z.string(), message: z.string() })).optional(),
   }),
 });
+
+export const User = z.object({
+  id: z.number(),
+  username: z.string(),
+  display_name: z.string(),
+  role: z.enum(['owner', 'member']),
+});
+export type User = z.infer<typeof User>;
+
+export const SignedIn = z.object({ user: User, token: z.string().nullable() });
+export type SignedIn = z.infer<typeof SignedIn>;
