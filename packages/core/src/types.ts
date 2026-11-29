@@ -49,6 +49,9 @@ export const Product = z.object({
   nova: z.number().nullable().default(null),
   storage: z.string().nullable().default(null),
   form: z.string().nullable().default(null),
+  // Its brand, and whether it is sold anywhere whatever its brand's store rules say.
+  brand_id: z.number().nullable().default(null),
+  sold_anywhere: z.boolean().default(false),
 });
 export type Product = z.infer<typeof Product>;
 
@@ -99,6 +102,7 @@ export const Store = z.object({
   own_aisles: z.boolean(),
   latitude: z.number().nullable(),
   longitude: z.number().nullable(),
+  address: z.string().nullable().optional(),
 });
 export type Store = z.infer<typeof Store>;
 
@@ -131,6 +135,8 @@ export const Chain = z.object({
   // Set on the chains Fooddex ships (Migros, Coop, ...); null on the household's own.
   builtin_key: z.string().nullable().default(null),
   kind: ChainKind.catch('supermarket').default('supermarket'),
+  // Its shop on the web; {q} is replaced by the item.
+  website: z.string().nullable().default(null),
 });
 export type Chain = z.infer<typeof Chain>;
 
@@ -155,7 +161,15 @@ export const ListDetail = ShoppingList.extend({
   store: Store.nullable(),
   stores: z.array(Store),
   groups: z.array(
-    z.object({ title: z.string(), aisle_id: z.number().nullable(), only_at: z.string().nullable(), entries: z.array(ListEntry) }),
+    z.object({
+      title: z.string(),
+      aisle_id: z.number().nullable(),
+      only_at: z.string().nullable(),
+      entries: z.array(ListEntry),
+      // Why it is at the end: sold only elsewhere (where), never at this branch, out of stock today.
+      away: z.enum(['elsewhere', 'never_here', 'out_today']).nullable().catch(null).default(null),
+      where: z.array(z.string()).default([]),
+    }),
   ),
 });
 export type ListDetail = z.infer<typeof ListDetail>;
@@ -347,3 +361,67 @@ export const TypePrices = z.object({
   products: z.array(z.object({ product_id: z.number(), name: z.string(), amount_cents: z.number(), source: z.enum(['own', 'open_prices']) })),
 });
 export type TypePrices = z.infer<typeof TypePrices>;
+// Where items are sold (backend fooddex/availability.py)
+
+export const Brand = z.object({
+  id: z.number(),
+  name: z.string(),
+  off_tag: z.string().nullable(),
+  builtin_key: z.string().nullable(),
+  /** The chains its products are sold at; empty means anywhere. */
+  chain_ids: z.array(z.number()),
+});
+export type Brand = z.infer<typeof Brand>;
+
+export const RuleKind = z.enum(['only', 'never', 'out_today']);
+export type RuleKind = z.infer<typeof RuleKind>;
+export const StoreRule = z.object({
+  id: z.number(),
+  chain_id: z.number().nullable(),
+  store_id: z.number().nullable(),
+  kind: RuleKind,
+  brand_id: z.number().nullable(),
+  product_id: z.number().nullable(),
+  type_id: z.number().nullable(),
+  item: z.string().nullable(),
+  off_tag: z.string().nullable(),
+  created_at: z.string(),
+  /** On a branch's rule list: its own, or followed from its chain. */
+  from: z.enum(['store', 'chain']).optional(),
+});
+export type StoreRule = z.infer<typeof StoreRule>;
+export type RuleInput = {
+  chain_id?: number | null;
+  store_id?: number | null;
+  kind: RuleKind;
+  brand_id?: number | null;
+  product_id?: number | null;
+  type_id?: number | null;
+  item?: string | null;
+  off_tag?: string | null;
+};
+
+export const WhereToGet = z.object({
+  bought: z.array(z.object({ store_id: z.number(), label: z.string(), last: z.string(), times: z.number() })),
+  chains: z.array(z.object({ chain_id: z.number(), name: z.string(), website: z.string().nullable() })),
+  seen_at: z.array(z.string()),
+});
+export type WhereToGet = z.infer<typeof WhereToGet>;
+
+export const OnlyHere = z.object({
+  kind: z.enum(['brand', 'product', 'type', 'item', 'entry']),
+  id: z.number().nullable(),
+  name: z.string(),
+  brand: z.string().nullable().optional(),
+  rule_id: z.number().nullable(),
+  at: z.enum(['chain', 'store']),
+});
+export type OnlyHere = z.infer<typeof OnlyHere>;
+
+export const AddressResult = z.object({ label: z.string(), latitude: z.number(), longitude: z.number() });
+export type AddressResult = z.infer<typeof AddressResult>;
+
+/** A chain's or a product's link to its shop on the web ({q} becomes the item). */
+export function shopLink(website: string, item: string): string {
+  return website.includes('{q}') ? website.replace('{q}', encodeURIComponent(item)) : website;
+}

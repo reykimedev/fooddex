@@ -15,11 +15,12 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from fooddex import categories, live, services, sync
+from fooddex import availability, categories, live, services, sync
 from fooddex import schemas as sc
 from fooddex.api import api, body, db
 from fooddex.errors import ApiError
 from fooddex.models import (
+    Brand,
     Category,
     ItemType,
     ListEntry,
@@ -27,7 +28,9 @@ from fooddex.models import (
     Product,
     ShoppingList,
     StockItem,
+    Store,
     StoreChain,
+    StoreRule,
     SyncAction,
     Synced,
 )
@@ -71,6 +74,39 @@ def sync_push():
         sync.purge(s)
         rev, _ = sync.cursor(s)
     return jsonify({"results": results, "cursor": rev})
+
+
+# Store rules ("not here", taken on the phone in the shop)
+
+
+def rule_create(s: Session, uid: str, data: dict) -> Result:
+    d = sc.SyncRuleCreate.model_validate(data)
+    if _exists(s, StoreRule, uid):
+        return APPLIED
+    r = StoreRule(
+        uid=uid,
+        chain_id=_opt_id(s, StoreChain, d.chain_uid),
+        store_id=_opt_id(s, Store, d.store_uid),
+        kind=d.kind,
+        brand_id=_opt_id(s, Brand, d.brand_uid),
+        product_id=_opt_id(s, Product, d.product_uid),
+        type_id=_opt_id(s, ItemType, d.type_uid),
+        item=availability.item_key(d.item) if d.item else None,
+        off_tag=d.off_tag,
+    )
+    availability.check_rule(r)
+    s.add(r)
+    return APPLIED
+
+
+def rule_delete(s: Session, uid: str, data: dict) -> Result:
+    try:
+        r = sync.find(s, StoreRule, uid)
+    except sync.Gone:
+        return APPLIED
+    if r:
+        s.delete(r)
+    return APPLIED
 
 
 def _apply(a: sc.SyncActionIn) -> Result:
@@ -219,6 +255,9 @@ def entry_update(s: Session, uid: str, data: dict) -> Result:
         e.chain_id = _opt_id(s, StoreChain, fields.pop("chain_uid"))
     if "product_uid" in fields:
         e.product_id = _opt_id(s, Product, fields.pop("product_uid"))
+    store_id = _opt_id(s, Store, fields.pop("store_uid", None))
+    if fields.get("done") and not e.done and store_id:
+        availability.record_purchase(s, e, s.get(Store, store_id))  # type: ignore[arg-type]
     if "amount" in fields or "unit" in fields:
         # Sent as null, the amount is cleared ("some").
         services.apply_amount(e, fields.pop("amount", e.amount), fields.pop("unit", None))
@@ -451,5 +490,7 @@ HANDLERS: dict[str, Callable[[Session, str, dict], Result]] = {
     "category.create": category_create,
     "category.update": category_update,
     "category.delete": category_delete,
+    "rule.create": rule_create,
+    "rule.delete": rule_delete,
 }
 assert set(HANDLERS) == set(sc.ACTION_TYPES)
