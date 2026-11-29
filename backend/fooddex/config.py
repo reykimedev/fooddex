@@ -10,6 +10,8 @@ class Settings(BaseSettings):
     # Barcode lookups go to Open Food Facts unless switched off (offline households, tests).
     off_enabled: bool = True
     off_base_url: str = "https://world.openfoodfacts.org"
+    # The Swiss Open Food Facts products shipped with Fooddex answer scans first, without the network.
+    off_builtin: bool = True
     # Products the household keeps on hand are flagged "use soon" this many days before expiry.
     use_soon_days: int = 3
     static_dir: str | None = None

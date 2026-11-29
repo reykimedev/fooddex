@@ -5,7 +5,7 @@ from flask import jsonify, request
 from pydantic import BaseModel, Field
 from sqlalchemy import case, func, select
 
-from fooddex import off, schemas, serialize, services
+from fooddex import off, off_builtin, schemas, serialize, services
 from fooddex.api import api, body, db, settings
 from fooddex.errors import ApiError, not_found
 from fooddex.models import ItemType, Place, Product, StockItem
@@ -199,7 +199,7 @@ def update_product(pid: int):
 
 @api.get("/products/barcode/<code>")
 def product_by_barcode(code: str):
-    """Known barcode: our product. Unknown: ask Open Food Facts and keep the answer."""
+    """Known barcode: our product. Unknown: the built-in Open Food Facts data, else Open Food Facts online."""
     if not code.isdigit() or not 8 <= len(code) <= 14:
         raise ApiError(422, "invalid", "A barcode has 8 to 14 digits")
     with db().session() as s:
@@ -207,7 +207,9 @@ def product_by_barcode(code: str):
         if p:
             return jsonify(serialize.product(p) | {"found": "local"})
         cfg = settings()
-        info = off.lookup(cfg.off_base_url, code) if cfg.off_enabled else None
+        info = off_builtin.lookup(code) if cfg.off_builtin else None
+        if not info and cfg.off_enabled:
+            info = off.lookup(cfg.off_base_url, code)
         if not info:
             return jsonify({"found": None, "barcode": code}), 404
         p = Product(barcode=code, source="off", **info)
