@@ -309,3 +309,20 @@ export function parsePrice(text: string): number | null {
   const cents = Math.round(parseFloat(t) * 100);
   return cents > 0 ? cents : null;
 }
+
+/** One of the household's own items, in the starter catalog's format (owner-only export). */
+export const CustomTypeExport = z.object({
+  key: z.string(),
+  en: z.string(),
+  de: z.string(),
+  category: z.string(),
+  icon: z.string().nullable(),
+  colour: z.string().nullable(),
+  form: z.string().nullable(),
+  off_tags: z.array(z.string()),
+  seen_off_categories: z.array(z.string()),
+  product_count: z.number(),
+  times_listed: z.number(),
+  hidden: z.boolean(),
+});
+export type CustomTypeExport = z.infer<typeof CustomTypeExport>;
