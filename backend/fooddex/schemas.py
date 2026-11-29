@@ -133,6 +133,18 @@ class StockIn(In):
     quantity: float = Field(default=1, gt=0, le=10000)
     unit: str = Field(default="pcs", max_length=16)
     expires_on: date | None = None
+    # Empty takes the product's package size.
+    package_amount: float | None = Field(default=None, gt=0, le=100000)
+    package_unit: str | None = Field(default=None, max_length=16)
+    fill_percent: int | None = Field(default=None, ge=0, le=100)
+
+
+class StockPatch(In):
+    """Package size and how full the open one is. Amounts change only through add and use."""
+
+    package_amount: float | None = Field(default=None, gt=0, le=100000)
+    package_unit: str | None = Field(default=None, max_length=16)
+    fill_percent: int | None = Field(default=None, ge=0, le=100)
 
 
 class StockUse(In):
@@ -141,6 +153,12 @@ class StockUse(In):
 
 class StockMove(In):
     place_id: int
+
+
+class StockMerge(In):
+    """Pour the open package of another batch of the same thing into this one."""
+
+    from_id: int
 
 
 class ListIn(In):
@@ -269,6 +287,8 @@ ACTION_TYPES = (
     "category.delete",
     "rule.create",
     "rule.delete",
+    "stock.update",
+    "stock.merge",
 )
 
 
@@ -388,6 +408,9 @@ class SyncStockAdd(In):
     quantity: float = Field(default=1, gt=0, le=10000)
     unit: str = Field(default="pcs", max_length=16)
     expires_on: date | None = None
+    package_amount: float | None = Field(default=None, gt=0, le=100000)
+    package_unit: str | None = Field(default=None, max_length=16)
+    fill_percent: int | None = Field(default=None, ge=0, le=100)
 
 
 class SyncStockUse(StockUse):
@@ -397,6 +420,11 @@ class SyncStockUse(StockUse):
 
 class SyncStockMove(In):
     place_uid: Uid
+
+
+class SyncStockMerge(In):
+    from_uid: Uid
+    entry_uid: Uid | None = None
 
 
 class PriceIn(In):

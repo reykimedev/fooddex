@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from fooddex import availability as av
+from fooddex.errors import ApiError
 from fooddex.models import Aisle, Category, ItemPlacement, ItemType, ListEntry, Product, ShoppingList, StockItem, Store
 from fooddex.off import FORM_CATEGORY, SHOWN_LABELS
 
@@ -43,31 +44,105 @@ def add_stock(
     unit: str,
     expires_on: date | None,
     uid: str | None = None,
+    package_amount: float | None = None,
+    package_unit: str | None = None,
+    fill_percent: int | None = None,
 ) -> tuple[StockItem, bool]:
-    """Scan and add: the same product, place, unit and expiry tops up the batch. Returns (batch, topped up).
+    """Scan and add: the same product, place, unit, expiry and package size tops up the batch.
 
-    Bringing it home ticks off the open list entries it answers (see `tick_bought`).
+    Returns (batch, topped up). Without a size the product's package size is used. Topping up keeps the
+    batch's fill level, since the open package is still open. Bringing it home ticks off the open list
+    entries it answers (see `tick_bought`).
     """
+    product = s.get(Product, product_id)
+    if package_amount is None and product is not None:
+        package_amount, package_unit = product.package_amount, product.package_unit
+    if package_amount is None:
+        package_unit = None
     item = s.scalar(
         select(StockItem).where(
             StockItem.product_id == product_id,
             StockItem.place_id == place_id,
             StockItem.expires_on.is_(None) if expires_on is None else StockItem.expires_on == expires_on,
             StockItem.unit == unit,
+            StockItem.package_amount.is_(None)
+            if package_amount is None
+            else StockItem.package_amount == package_amount,
+            StockItem.package_unit.is_(None) if package_unit is None else StockItem.package_unit == package_unit,
         )
     )
     if item:
         item.quantity += quantity
     else:
-        item = StockItem(product_id=product_id, place_id=place_id, quantity=quantity, unit=unit, expires_on=expires_on)
+        item = StockItem(
+            product_id=product_id,
+            place_id=place_id,
+            quantity=quantity,
+            unit=unit,
+            expires_on=expires_on,
+            package_amount=package_amount,
+            package_unit=package_unit,
+            fill_percent=fill_percent,
+        )
         if uid:
             item.uid = uid
         s.add(item)
     s.flush()
-    product = s.get(Product, product_id)
     if product:
         tick_bought(s, product)
     return item, item.uid != uid if uid else False
+
+
+def update_stock(item: StockItem, fields: dict) -> None:
+    """Set package size and fill level. Clearing the amount clears the unit too."""
+    for k, v in fields.items():
+        setattr(item, k, v)
+    if item.package_amount is None:
+        item.package_unit = None
+
+
+def same_thing(a: StockItem, b: StockItem) -> bool:
+    """Two batches of the same thing: one product, or two products of one item type (two paprika brands)."""
+    if a.product_id == b.product_id:
+        return True
+    return a.product.type_id is not None and a.product.type_id == b.product.type_id
+
+
+def open_twice(s: Session) -> list[list[StockItem]]:
+    """The same thing open more than once (two open paprika jars), in one place or in different ones."""
+    groups: dict[tuple[str, int], list[StockItem]] = {}
+    for item in s.scalars(
+        select(StockItem).where(StockItem.fill_percent.is_not(None)).order_by(StockItem.fill_percent)
+    ):
+        tid = item.product.type_id
+        key = ("type", tid) if tid is not None else ("product", item.product_id)
+        groups.setdefault(key, []).append(item)
+    return [g for g in groups.values() if len(g) > 1]
+
+
+def check_merge(into: StockItem, source: StockItem) -> None:
+    if into.id == source.id or not same_thing(into, source):
+        raise ApiError(422, "not_same", "Only two batches of the same thing can be merged.")
+    if into.fill_percent is None or source.fill_percent is None:
+        raise ApiError(422, "not_open", "Both need a fill level to be merged.")
+
+
+def merge_open(s: Session, into: StockItem, source: StockItem, entry_uid: str | None = None) -> ListEntry | None:
+    """Pour the open package of `source` into the open one of `into`.
+
+    What fits goes in (at most full); what doesn't stays in the source. An emptied source package is used up,
+    so the usual list rules run. Returns a list entry if that put something on the list.
+    """
+    total = (into.fill_percent or 0) + (source.fill_percent or 0)
+    if total < 100:
+        into.fill_percent = total
+    else:
+        into.fill_percent = None  # full
+        if total > 100:
+            source.fill_percent = total - 100
+            return None
+    _, added = use(s, source, min(1, source.quantity), entry_uid)
+    return added
 
 
 def tick_bought(s: Session, product: Product) -> list[ListEntry]:
@@ -167,6 +242,8 @@ def use(s: Session, item: StockItem, amount: float, entry_uid: str | None = None
     item.quantity = round(item.quantity - amount, 3)
     if item.quantity <= 0:
         s.delete(item)
+    elif item.fill_percent is not None and amount >= 1:
+        item.fill_percent = None  # the open one is used up, the next is full
     s.flush()
     left = in_stock(s, product.id)
     t = product.type

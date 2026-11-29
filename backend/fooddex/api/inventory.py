@@ -267,6 +267,32 @@ def move_stock(sid: int):
         return jsonify(serialize.stock(item))
 
 
+@api.patch("/stock/<int:sid>")
+def update_stock(sid: int):
+    """Package size and how full the open one is ("spices almost empty")."""
+    data = body(schemas.StockPatch)
+    with db().session() as s:
+        item = s.get(StockItem, sid) or _raise(not_found("Stock item"))
+        services.update_stock(item, data.model_dump(exclude_unset=True))
+        s.flush()
+        s.refresh(item)
+        return jsonify(serialize.stock(item))
+
+
+@api.post("/stock/<int:sid>/merge")
+def merge_stock(sid: int):
+    """Two open packages of the same thing become one ("pour the old paprika into the new jar")."""
+    data = body(schemas.StockMerge)
+    with db().session() as s:
+        into = s.get(StockItem, sid) or _raise(not_found("Stock item"))
+        source = s.get(StockItem, data.from_id) or _raise(not_found("Stock item"))
+        services.check_merge(into, source)
+        added = services.merge_open(s, into, source)
+        s.flush()
+        s.refresh(into)
+        return jsonify({"stock": serialize.stock(into), "added_to_list": serialize.entry(added) if added else None})
+
+
 @api.get("/overview")
 def overview():
     """Everything the home screen shows in one call."""
@@ -285,6 +311,8 @@ def overview():
                 "use_soon": [serialize.stock(i) for i in soon],
                 "low_stock": [serialize.product(p) for p in low],
                 "open_list_entries": s.scalar(select(func.count(ListEntry.id)).where(ListEntry.done.is_(False))) or 0,
+                # The same thing open more than once, emptiest first, so it can be merged.
+                "open_twice": [[serialize.stock(i) for i in g] for g in services.open_twice(s)],
             }
         )
 

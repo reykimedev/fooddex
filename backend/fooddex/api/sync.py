@@ -407,7 +407,18 @@ def stock_add(s: Session, uid: str, data: dict) -> Result:
         return APPLIED
     product = _need(s, Product, d.product_uid)
     place = _need(s, Place, d.place_uid)
-    item, topped_up = services.add_stock(s, product.id, place.id, d.quantity, d.unit, d.expires_on, uid=uid)
+    item, topped_up = services.add_stock(
+        s,
+        product.id,
+        place.id,
+        d.quantity,
+        d.unit,
+        d.expires_on,
+        uid=uid,
+        package_amount=d.package_amount,
+        package_unit=d.package_unit,
+        fill_percent=d.fill_percent,
+    )
     if topped_up:
         sync.merged(s, uid, item)
         return {"status": "merged", "into": item.uid}
@@ -467,6 +478,23 @@ def category_delete(s: Session, uid: str, data: dict) -> Result:
     return APPLIED
 
 
+def stock_update(s: Session, uid: str, data: dict) -> Result:
+    """Package size and fill level: last write wins, like the other updates."""
+    d = sc.StockPatch.model_validate(data)
+    services.update_stock(_need(s, StockItem, uid), d.model_dump(exclude_unset=True))
+    return APPLIED
+
+
+def stock_merge(s: Session, uid: str, data: dict) -> Result:
+    """Pour the source's open package into this one; an emptied package is used up as with stock.use."""
+    d = sc.SyncStockMerge.model_validate(data)
+    into = _need(s, StockItem, uid)
+    source = _need(s, StockItem, d.from_uid)
+    services.check_merge(into, source)
+    added = services.merge_open(s, into, source, d.entry_uid)
+    return APPLIED | {"entry_uid": added.uid if added else None}
+
+
 HANDLERS: dict[str, Callable[[Session, str, dict], Result]] = {
     "list.create": list_create,
     "list.update": list_update,
@@ -492,5 +520,7 @@ HANDLERS: dict[str, Callable[[Session, str, dict], Result]] = {
     "category.delete": category_delete,
     "rule.create": rule_create,
     "rule.delete": rule_delete,
+    "stock.update": stock_update,
+    "stock.merge": stock_merge,
 }
 assert set(HANDLERS) == set(sc.ACTION_TYPES)

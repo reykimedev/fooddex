@@ -141,6 +141,11 @@ class StockItem(Synced, Base):
     expires_on: Mapped[date | None] = mapped_column(Date)
     opened_on: Mapped[date | None] = mapped_column(Date)
     added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # One package's size in this batch ("500 g"), from the product unless set; another size is another batch.
+    package_amount: Mapped[float | None] = mapped_column(Float)
+    package_unit: Mapped[str | None] = mapped_column(String(16))
+    # How full the package in use is, 0-100; empty = full or not tracked. Using one up clears it.
+    fill_percent: Mapped[int | None] = mapped_column(Integer)
 
     product: Mapped[Product] = relationship(back_populates="stock")
     place: Mapped[Place] = relationship()
