@@ -145,20 +145,6 @@ export function PlaceScreen({ id }: { id: number }) {
           </>
         )}
 
-        <Card>
-          <Text style={{ fontSize: 15, fontWeight: '600' }}>{t(p.kind === 'box' ? 'place.labelBox' : 'place.labelPlace')}</Text>
-          <View style={[s.row, { alignItems: 'flex-start' }]}>
-            <View style={{ width: 64, height: 64, borderRadius: radii.chip, backgroundColor: p.label_code ? dark.text : dark.ground, alignItems: 'center', justifyContent: 'center', borderWidth: p.label_code ? 0 : 1.5, borderStyle: 'dashed', borderColor: dark.lineStrong }}>
-              <Glyph name="qr" size={34} color={p.label_code ? dark.ink : dark.faint} />
-            </View>
-            <View style={{ flex: 1, gap: 8 }}>
-              <Text style={s.muted}>{p.label_code ? t('place.labelSet', { code: p.label_code }) : t('place.labelHint')}</Text>
-              <Button small kind="outline" icon="scan" label={p.label_code ? t('place.labelChange') : t('place.labelScan')}
-                onPress={() => nav.go({ name: 'scan', mode: 'label', placeId: p.id })} />
-            </View>
-          </View>
-        </Card>
-
         {p.stock.length > 0 && (
           <Button kind="quiet" icon="clipboard" label={t('check.start', { place: p.name })} onPress={() => nav.go({ name: 'check', placeId: p.id })} />
         )}

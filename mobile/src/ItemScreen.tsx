@@ -10,7 +10,7 @@ import { useNav } from './nav';
 import { PriceCard } from './PriceCard';
 import { LookPicker, ProductDetails, TypePicker } from './TypeScreen';
 import {
-  BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Sheet, Stepper, Text,
+  BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Segmented, Sheet, Stepper, Text,
 } from './ui';
 
 /** An item's own colour, or its category's when it has none. */
@@ -29,6 +29,7 @@ export function ItemScreen({ id }: { id: number }) {
   const [added, setAdded] = useState<ListEntry | null>(null);
   const [editing, setEditing] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [tab, setTab] = useState<'stock' | 'details' | 'prices'>('stock');
   const refresh = () => qc.invalidateQueries();
 
   const batches = stock.data ?? [];
@@ -95,8 +96,11 @@ export function ItemScreen({ id }: { id: number }) {
             </View>
           </View>
         </View>
+        <Segmented value={tab} onChange={setTab} style={{ marginTop: 12 }}
+          options={[['stock', t('item.tabStock'), total], ['details', t('item.tabDetails')], ['prices', t('item.tabPrices')]]} />
       </BackHeader>
       <ScrollView contentContainerStyle={s.content}>
+        {tab === 'stock' && <>
         <Card style={[s.row, { justifyContent: 'space-between' }]}>
           <View>
             <Text style={s.muted}>{t('item.atHome')}</Text>
@@ -156,9 +160,12 @@ export function ItemScreen({ id }: { id: number }) {
             </>
           )}
         </Card>
-        <ProductDetails product={p} />
-        <PriceCard productId={id} />
-        <Button kind="quiet" icon="book" label={t('catalog.open')} onPress={() => nav.go({ name: 'catalog' })} />
+        </>}
+        {tab === 'details' && <>
+          <ProductDetails product={p} />
+          <Button kind="quiet" icon="book" label={t('catalog.open')} onPress={() => nav.go({ name: 'catalog' })} />
+        </>}
+        {tab === 'prices' && <PriceCard productId={id} />}
       </ScrollView>
       <ItemSheet product={p} open={editing} onClose={() => setEditing(false)} />
       <TypePicker open={picking} onClose={() => setPicking(false)} initial={(i18n.language.startsWith('de') ? p.type_name_de : p.type_name_en) ?? p.name.replace(/\s*\d.*$/, '')} onPick={(x) => update.mutate({ type_id: x.id })} />
