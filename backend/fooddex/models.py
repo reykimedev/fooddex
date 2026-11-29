@@ -364,14 +364,6 @@ class OpenPriceFetch(Base):
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
-class BuiltinChainSeen(Base):
-    """A built-in chain that was added once. Deleting it then sticks: updates never bring it back."""
-
-    __tablename__ = "builtin_chains_seen"
-    key: Mapped[str] = mapped_column(String(40), primary_key=True)
-    added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
-
-
 class Category(Synced, Base):
     """A category items group and sort under: Dairy, Drinks, or one the household made.
 
@@ -394,3 +386,11 @@ class Category(Synced, Base):
     hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # The household changed this starter category's names, icon or colour: updates leave them alone.
     customised: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+
+class BuiltinChainSeen(Base):
+    """A built-in chain that was added once. Deleting it then sticks: updates never bring it back."""
+
+    __tablename__ = "builtin_chains_seen"
+    key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
