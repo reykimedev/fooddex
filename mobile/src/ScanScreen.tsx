@@ -157,6 +157,11 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
           <View style={{ width: 260, height: 170, borderRadius: radii.hero, borderWidth: read ? 3 : 2,
             borderColor: read ? (read.ok ? accents.mint : accents.rose) : 'rgba(236,235,230,0.85)', backgroundColor: camera ? 'transparent' : dark.surface, alignItems: 'center', justifyContent: 'center' }}>
             {!camera && <Glyph name="scan" size={48} color={dark.faint} />}
+            {camera && read && (
+              <View style={{ width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', backgroundColor: read.ok ? accents.mint : accents.rose }}>
+                <Glyph name={read.ok ? 'check' : 'alert'} size={30} color={dark.ink} stroke={2.5} />
+              </View>
+            )}
           </View>
           <Text style={{ color: dark.text, textAlign: 'center', fontSize: 15 }}>
             {!camera ? (permission && !permission.granted ? t('scan.noPermission') : t('scan.noCamera')) : t(`scan.hint.${tab}`)}
