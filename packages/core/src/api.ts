@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-  ApiErrorBody, ListDetail, ListEntry, Overview, Place, Product, ShoppingList, StockItem, Store, UseResult,
+  ApiErrorBody, ListDetail, SignedIn, User, ListEntry, Overview, Place, Product, ShoppingList, StockItem, Store, UseResult,
 } from './types.ts';
 
 export class ApiError extends Error {
@@ -11,12 +11,24 @@ export class ApiError extends Error {
 
 type Fetch = typeof fetch;
 
+export interface ClientOptions {
+  fetch?: Fetch;
+  /** The Android app signs in with a bearer token; the web app uses the session cookie. */
+  token?: () => string | null;
+}
+
 /** One typed client for the web and the Android app. `baseUrl` is '' on the web, the server address on Android. */
-export function createClient(baseUrl: string, fetchImpl: Fetch = fetch) {
+export function createClient(baseUrl: string, options: ClientOptions = {}) {
+  const fetchImpl = options.fetch ?? fetch;
   async function call<T>(schema: z.ZodType<T>, method: string, path: string, body?: unknown): Promise<T> {
+    // X-Fooddex on every request: the server refuses cookie writes without it (CSRF protection).
+    const headers: Record<string, string> = { 'X-Fooddex': '1' };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const token = options.token?.();
+    if (token) headers.Authorization = `Bearer ${token}`;
     const res = await fetchImpl(`${baseUrl}/api${path}`, {
       method,
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       credentials: 'include',
     });
@@ -32,6 +44,15 @@ export function createClient(baseUrl: string, fetchImpl: Fetch = fetch) {
   const none = z.undefined();
 
   return {
+    authStatus: () => call(z.object({ setup_needed: z.boolean() }), 'GET', '/auth/status'),
+    setup: (a: { username: string; display_name: string; password: string }) => call(SignedIn, 'POST', '/auth/setup', a),
+    login: (a: { username: string; password: string; client?: 'web' | 'app' }) => call(SignedIn, 'POST', '/auth/login', a),
+    logout: () => call(z.object({ ok: z.boolean() }), 'POST', '/auth/logout'),
+    me: () => call(z.object({ user: User }), 'GET', '/auth/me'),
+    createInvite: () => call(z.object({ token: z.string(), path: z.string() }), 'POST', '/auth/invites'),
+    acceptInvite: (a: { token: string; username: string; display_name: string; password: string }) =>
+      call(SignedIn, 'POST', '/auth/accept', a),
+
     overview: () => call(Overview, 'GET', '/overview'),
     places: () => call(z.array(Place), 'GET', '/places'),
     place: (id: number) => call(Place.extend({ stock: z.array(StockItem) }), 'GET', `/places/${id}`),
