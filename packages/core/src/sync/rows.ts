@@ -60,6 +60,7 @@ export type ProductRow = Base & {
   form?: string | null;
   brand_uid?: string | null;
   sold_anywhere?: boolean;
+  off_data?: Record<string, unknown> | null;
 };
 /** A brand on the pack (fooddex.models.Brand). Where it is sold is in its rules. */
 export type BrandRow = Base & { name: string; off_tag: string | null; builtin_key: string | null };

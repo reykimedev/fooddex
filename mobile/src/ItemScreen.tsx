@@ -74,7 +74,7 @@ export function ItemScreen({ id }: { id: number }) {
         <View style={[s.row, { alignItems: 'flex-start', gap: 14 }]}>
           <Pressable onPress={() => setEditing(true)} accessibilityRole="button" accessibilityLabel={t('item.editLook')}
             style={{ width: 88, height: 88, borderRadius: radii.card, borderWidth: 1.5, borderColor: c, backgroundColor: dark.surface, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-            {p.image_url ? <Image source={{ uri: p.image_url }} style={{ width: 88, height: 88 }} accessibilityLabel={p.name} />
+            {(p.details.image_front ?? p.image_url) ? <Image source={{ uri: (p.details.image_front ?? p.image_url)! }} style={{ width: 88, height: 88 }} accessibilityLabel={p.name} />
               : <Icon name={p.icon} size={44} color={c} />}
           </Pressable>
           <View style={{ flex: 1, gap: 4 }}>
