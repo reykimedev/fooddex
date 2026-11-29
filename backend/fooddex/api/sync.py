@@ -185,6 +185,7 @@ def entry_create(s: Session, uid: str, data: dict) -> Result:
         labels=d.labels,
     )
     s.add(e)
+    services.listed(t)
     if d.amount is not None or d.unit is not None:
         s.flush()
         services.apply_amount(e, d.amount, d.unit)
@@ -279,9 +280,7 @@ def type_update(s: Session, uid: str, data: dict) -> Result:
         if pid is not None and s.get(Product, pid).type_id != t.id:  # type: ignore[union-attr]
             raise ApiError(422, "invalid", "The usual product must belong to this item")
         t.preferred_product_id = pid
-    for k, v in fields.items():
-        if v is not None or k in ("icon", "colour", "form"):
-            setattr(t, k, v)
+    services.edit_type(t, fields)
     return APPLIED
 
 
