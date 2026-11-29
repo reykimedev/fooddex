@@ -1,5 +1,5 @@
 import {
-  accents, ApiError, brand, categoryColour, dark, nearbyStores, radii, suggestIcon, type Colour, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
+  accents, ApiError, brand, type Aisle, categoryColour, dark, nearbyStores, radii, suggestIcon, type Colour, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
@@ -70,6 +70,7 @@ export function ListScreen() {
   // Sort mode: change the walking order right on the list, saved for the store being shopped.
   const [sorting, setSorting] = useState(false);
   const [moving, setMoving] = useState<ListEntry | null>(null);
+  const [aisleEdit, setAisleEdit] = useState<Aisle | 'new' | null>(null);
 
   // Nearest of this list's stores; the position stays on the phone.
   useEffect(() => {
@@ -126,7 +127,7 @@ export function ListScreen() {
       </Header>
 
       {sorting && l?.store ? (
-        <SortPanel list={l} store={l.store} onMove={setMoving} onDone={() => setSorting(false)} />
+        <SortPanel list={l} store={l.store} onMove={setMoving} onEditAisle={setAisleEdit} onDone={() => setSorting(false)} />
       ) : adding ? (
         <AddPanel list={l} text={text} onAdded={() => setText('')}>
           {/* What is on the list stays in view while adding, so each new item shows up at once. */}
@@ -169,7 +170,7 @@ export function ListScreen() {
       )}
 
       <DetailsSheet key={editing?.id ?? 0} entry={editing} aisle={editing ? aisleOf.get(editing.id) ?? null : null} store={l?.store ?? null}
-        onToggle={(e) => toggle.mutate(e)} onClose={() => setEditing(null)} />
+        onToggle={(e) => toggle.mutate(e)} onClose={() => setEditing(null)} onMove={(e) => { setEditing(null); setMoving(e); }} />
       {l && <CheckSheet open={checking} list={l} onClose={() => setChecking(false)} />}
       <ListsSheet open={switching} lists={lists.data ?? []} current={listId}
         onPick={(id) => { setPicked(id); setStoreId(undefined); setSwitching(false); }} onClose={() => setSwitching(false)} />
@@ -178,7 +179,8 @@ export function ListScreen() {
           onPick={(id) => { setStoreId(id); setPickingStore(false); }}
           onSort={() => { setPickingStore(false); setSorting(true); }} />
       )}
-      {l && l.store && <MoveSheet entry={moving} store={l.store} onClose={() => setMoving(null)} />}
+      {l && l.store && <MoveSheet key={moving?.id ?? 0} entry={moving} current={moving ? aisleOf.get(moving.id) ?? null : null} store={l.store} onClose={() => setMoving(null)} />}
+      {l && l.store && <AisleSheet key={aisleEdit === 'new' ? 'new' : aisleEdit?.id ?? 0} aisle={aisleEdit} store={l.store} onClose={() => setAisleEdit(null)} />}
     </View>
   );
 }
@@ -647,7 +649,9 @@ function useStoreOrder(store: Store) {
  * Sort mode: the list grouped by aisle, with each aisle moved up or down in the walking order and
  * each item movable to another aisle. Saved for the store being shopped, at the level its aisles come from.
  */
-function SortPanel({ list, store, onMove, onDone }: { list: ListDetail; store: Store; onMove: (e: ListEntry) => void; onDone: () => void }) {
+function SortPanel({ list, store, onMove, onEditAisle, onDone }: {
+  list: ListDetail; store: Store; onMove: (e: ListEntry) => void; onEditAisle: (a: Aisle | 'new') => void; onDone: () => void;
+}) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const { detail, forChain, owner } = useStoreOrder(store);
@@ -700,7 +704,15 @@ function SortPanel({ list, store, onMove, onDone }: { list: ListDetail; store: S
           <View key={`${g.aisle_id ?? 'c'}-${g.title}`} style={{ gap: 8 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: c }} />
-              <Text style={[label, { flex: 1 }]}>{(g.aisle_id != null ? g.title : t('list.noAisle', { category: g.title })).toUpperCase()}</Text>
+              {g.aisle_id != null ? (
+                <Pressable style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }} accessibilityRole="button" accessibilityHint={t('list.editAisle')}
+                  onPress={() => { const a = aisles.find((x) => x.id === g.aisle_id); if (a) onEditAisle(a); }}>
+                  <Text style={label}>{g.title.toUpperCase()}</Text>
+                  <Glyph name="edit" size={14} color={dark.muted} />
+                </Pressable>
+              ) : (
+                <Text style={[label, { flex: 1 }]}>{t('list.noAisle', { category: g.title }).toUpperCase()}</Text>
+              )}
               {g.aisle_id != null && (
                 <>
                   <SortButton glyph="up" label={t('list.aisleUp')} disabled={k <= 0 || order.isPending} onPress={() => move(g.aisle_id!, -1)} />
@@ -723,6 +735,7 @@ function SortPanel({ list, store, onMove, onDone }: { list: ListDetail; store: S
       {loose.length > 0 && (
         <Button kind="outline" label={t('list.makeAisles', { count: loose.length })} disabled={makeAisles.isPending} onPress={() => makeAisles.mutate(loose)} />
       )}
+      <Button kind="outline" icon="plus" label={t('list.addAisle')} onPress={() => onEditAisle('new')} />
       <Text style={s.muted}>{t('list.sortHint')}</Text>
     </ScrollView>
   );
@@ -737,14 +750,71 @@ function SortButton({ glyph, label: name, disabled, onPress }: { glyph: Glyph; l
   );
 }
 
-/** Put one item in another aisle of this store, from now on. */
-function MoveSheet({ entry, store, onClose }: { entry: ListEntry | null; store: Store; onClose: () => void }) {
+const itemKey = (name: string) => name.toLowerCase().split(/\s+/).filter(Boolean).join(' ');
+
+/** Chips for picking an aisle, plus a dashed one that names a new aisle right there. */
+function AisleChips({ aisles, current, busy, onPick, onNew }: {
+  aisles: Aisle[]; current?: string | null; busy?: boolean; onPick: (a: Aisle) => void; onNew: (name: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [name, setName] = useState<string | null>(null);
+  return (
+    <View style={{ gap: 8 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {aisles.map((a) => {
+          const on = a.name === current;
+          return (
+            <Pressable key={a.id} onPress={() => onPick(a)} disabled={busy} accessibilityRole="button" accessibilityState={{ selected: on }}
+              style={{ height: 40, paddingHorizontal: 14, borderRadius: radii.chip, justifyContent: 'center', backgroundColor: on ? dark.text : dark.ground, borderWidth: 1, borderColor: on ? dark.text : dark.line }}>
+              <Text style={{ fontWeight: '600', color: on ? dark.ink : dark.text }}>{a.name}</Text>
+            </Pressable>
+          );
+        })}
+        {name == null && (
+          <Pressable onPress={() => setName('')} accessibilityRole="button"
+            style={{ height: 40, paddingHorizontal: 12, borderRadius: radii.chip, justifyContent: 'center', borderWidth: 1, borderStyle: 'dashed', borderColor: dark.lineStrong, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            <Glyph name="plus" size={14} color={accents.mint} />
+            <Text style={{ fontWeight: '600' }}>{t('list.newAisle')}</Text>
+          </Pressable>
+        )}
+      </View>
+      {name != null && (
+        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+          <Field value={name} onChange={setName} placeholder={t('list.aisleName')} autoFocus style={{ flex: 1 }}
+            onSubmit={() => name.trim() && onNew(name.trim())} />
+          <Button small label={t('list.add')} disabled={!name.trim() || busy} onPress={() => onNew(name.trim())} />
+        </View>
+      )}
+    </View>
+  );
+}
+
+/**
+ * Where is this item in this store: the whole category moves to an aisle (the usual case), or only this
+ * item does. A new aisle can be named right here, while shopping.
+ */
+function MoveSheet({ entry, current, store, onClose }: { entry: ListEntry | null; current: string | null; store: Store; onClose: () => void }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const { detail, forChain, owner } = useStoreOrder(store);
   const [error, setError] = useState<string | null>(null);
-  const place = useMutation({
-    mutationFn: (aisle: string) => api.placeItem({ ...owner, item: entry!.name, aisle_name: aisle }),
+  const [whole, setWhole] = useState<boolean | null>(null);
+  const key = entry ? itemKey(entry.name) : '';
+  // The item's own spot, at the branch or its chain; moving the whole category lets it follow again.
+  const own = [...(detail.data?.placements ?? []), ...(detail.data?.chain_placements ?? [])].filter((p) => itemKey(p.item) === key);
+  const all = whole ?? own.length === 0;
+  const cat = entry?.category ?? '';
+  const move = useMutation({
+    mutationFn: async (target: Aisle | string) => {
+      if (all) {
+        if (typeof target === 'string') await api.createAisle({ ...owner, name: target, categories: [cat] });
+        else await api.updateAisle(target.id, { categories: [...target.categories.filter((c) => c !== cat), cat] });
+        for (const p of own) await api.unplaceItem(p.id);
+      } else {
+        const name = typeof target === 'string' ? (await api.createAisle({ ...owner, name: target })).name : target.name;
+        await api.placeItem({ ...owner, item: entry!.name, aisle_name: name });
+      }
+    },
     onSuccess: () => { qc.invalidateQueries(); setError(null); onClose(); },
     onError: (e) => setError(e instanceof ApiError ? e.message : t('list.sortOffline')),
   });
@@ -753,16 +823,71 @@ function MoveSheet({ entry, store, onClose }: { entry: ListEntry | null; store: 
     <Sheet open={!!entry} onClose={onClose}>
       <Text style={[s.h2, { fontSize: 20 }]}>{t('list.moveTitle', { name: entry.name })}</Text>
       <Text style={s.muted}>{forChain ? t('list.savedForChain', { chain: store.chain_name ?? '' }) : t('list.savedForBranch')}</Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {(detail.data?.aisles ?? []).map((a) => (
-          <Pressable key={a.id} onPress={() => place.mutate(a.name)} disabled={place.isPending} accessibilityRole="button"
-            style={{ height: 40, paddingHorizontal: 14, borderRadius: radii.chip, justifyContent: 'center', backgroundColor: dark.ground, borderWidth: 1, borderColor: dark.line }}>
-            <Text style={{ fontWeight: '600' }}>{a.name}</Text>
-          </Pressable>
-        ))}
-      </View>
+      <Choice value={all ? 'all' : 'one'} onChange={(v) => setWhole(v === 'all')}
+        options={[['all', t('list.moveAll', { category: cat })], ['one', t('list.moveOnly', { name: entry.name })]]} />
+      <AisleChips aisles={detail.data?.aisles ?? []} current={current} busy={move.isPending} onPick={(a) => move.mutate(a)} onNew={(n) => move.mutate(n)} />
       {!!error && <Text style={{ color: accents.rose }}>{error}</Text>}
       <Button kind="quiet" label={t('common.cancel')} onPress={onClose} />
+    </Sheet>
+  );
+}
+
+/** Name an aisle and choose the categories it holds; a category sits in one aisle per store. */
+function AisleSheet({ aisle, store, onClose }: { aisle: Aisle | 'new' | null; store: Store; onClose: () => void }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const { detail, owner } = useStoreOrder(store);
+  const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories });
+  const editing = aisle && aisle !== 'new' ? aisle : null;
+  const [name, setName] = useState(editing?.name ?? '');
+  const [picked, setPicked] = useState<string[]>(editing?.categories ?? []);
+  const [extra, setExtra] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const fail = (e: unknown) => setError(e instanceof ApiError ? e.message : t('list.sortOffline'));
+  const done = () => { qc.invalidateQueries(); onClose(); };
+  const save = useMutation({
+    mutationFn: () => editing
+      ? api.updateAisle(editing.id, { name: name.trim(), categories: picked })
+      : api.createAisle({ ...owner, name: name.trim(), categories: picked }),
+    onSuccess: done, onError: fail,
+  });
+  const remove = useMutation({ mutationFn: () => api.deleteAisle(editing!.id), onSuccess: done, onError: fail });
+  if (!aisle) return null;
+  const aisles = detail.data?.aisles ?? [];
+  const holder = (c: string) => aisles.find((a) => a.id !== editing?.id && a.categories.includes(c))?.name;
+  const options = [...new Set([...picked, ...(cats.data ?? [])])];
+  const flip = (c: string) => setPicked((p) => (p.includes(c) ? p.filter((x) => x !== c) : [...p, c]));
+  const addExtra = () => { const c = extra.trim(); if (c) { setPicked((p) => (p.includes(c) ? p : [...p, c])); setExtra(''); } };
+  return (
+    <Sheet open onClose={onClose}>
+      <Text style={[s.h2, { fontSize: 20 }]}>{editing ? t('list.editAisle') : t('list.addAisle')}</Text>
+      <Field label={t('list.aisleName')} value={name} onChange={setName} autoFocus={!editing} />
+      <Text style={{ color: dark.muted, fontSize: 13 }}>{t('list.aisleCategories')}</Text>
+      <ScrollView style={{ maxHeight: 260 }} contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }} keyboardShouldPersistTaps="handled">
+        {options.map((c) => {
+          const on = picked.includes(c);
+          const other = holder(c);
+          const col = accents[categoryColour(c)];
+          return (
+            <Pressable key={c} onPress={() => flip(c)} accessibilityRole="checkbox" accessibilityState={{ checked: on }}
+              style={{ height: 36, paddingHorizontal: 12, borderRadius: radii.chip, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1.5, borderColor: on ? col : dark.line, backgroundColor: on ? dark.surface : dark.ground }}>
+              {on && <Glyph name="check" size={14} color={col} />}
+              <Text style={{ fontWeight: '600' }}>{c}</Text>
+              {!!other && (on || other !== c) && <Text style={{ color: dark.muted, fontSize: 12 }}>{on ? t('list.takenFrom', { aisle: other }) : other}</Text>}
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+      <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+        <Field value={extra} onChange={setExtra} placeholder={t('list.newCategory')} style={{ flex: 1 }} onSubmit={addExtra} />
+        <Button small kind="outline" label={t('list.add')} disabled={!extra.trim()} onPress={addExtra} />
+      </View>
+      {!!error && <Text style={{ color: accents.rose }}>{error}</Text>}
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        {editing && <Button kind="danger" icon="trash" label={t('common.delete')} style={{ flex: 1 }} disabled={remove.isPending} onPress={() => remove.mutate()} />}
+        <Button kind="quiet" label={t('common.cancel')} style={{ flex: 1 }} onPress={onClose} />
+        <Button label={t('common.save')} style={{ flex: 1.3 }} disabled={!name.trim() || save.isPending} onPress={() => save.mutate()} />
+      </View>
     </Sheet>
   );
 }
@@ -851,8 +976,9 @@ function listIcon(name: string): string {
  * Hold a tile: where it is in the store you are in, what exactly to get, and the rest of its details.
  * Tick it off from here too.
  */
-function DetailsSheet({ entry, aisle, store, onToggle, onClose }: {
+function DetailsSheet({ entry, aisle, store, onToggle, onClose, onMove }: {
   entry: ListEntry | null; aisle: string | null; store: Store | null; onToggle: (e: ListEntry) => void; onClose: () => void;
+  onMove: (e: ListEntry) => void;
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -899,6 +1025,11 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose }: {
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: radii.card, backgroundColor: dark.ground }}>
         <Glyph name="pin" size={20} color={aisle ? accents.mint : dark.muted} />
         <Text style={{ flex: 1, fontSize: 15, fontWeight: '600' }}>{where}</Text>
+        {store && (
+          <Pressable onPress={() => onMove(entry)} hitSlop={8} accessibilityRole="button" accessibilityHint={t('list.moveHint')}>
+            <Text style={s.link}>{aisle ? t('list.changeAisle') : t('list.setAisle')}</Text>
+          </Pressable>
+        )}
       </View>
       {p && (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: radii.card, backgroundColor: dark.ground }}>
