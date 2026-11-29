@@ -70,6 +70,17 @@ const categoryColours: Record<string, Colour> = {
   'Meat and fish': 'rose',
   Frozen: 'lilac',
   Drinks: 'aqua',
+  // The other starter-catalog categories, same colours as there.
+  Baking: 'butter',
+  'Bathroom and pharmacy': 'aqua',
+  Breakfast: 'butter',
+  Household: 'sky',
+  'Pasta and rice': 'butter',
+  'Pets and baby': 'lilac',
+  'Ready meals': 'rose',
+  Snacks: 'lilac',
+  'Spices and sauces': 'mint',
+  'Tins and jars': 'rose',
 };
 
 export function categoryColour(category: string): Colour {

@@ -125,3 +125,21 @@ export function suggestIcon(name: string): string {
 export function iconPath(name: string | null | undefined): string {
   return icons[name ?? ''] ?? icons.basket;
 }
+
+/** One icon per starter-catalog category, for items without their own. */
+const categoryIcons: Record<string, string> = {
+  Bakery: 'bread', Baking: 'wheat', 'Bathroom and pharmacy': 'pill', Breakfast: 'coffee', Dairy: 'milk', Drinks: 'bottle',
+  Frozen: 'snow', 'Fruit and veg': 'apple', Household: 'spray', 'Meat and fish': 'meat', 'Pasta and rice': 'pasta',
+  'Pets and baby': 'paw', 'Ready meals': 'bowl', Snacks: 'crisps', 'Spices and sauces': 'spice', 'Tins and jars': 'can',
+};
+
+export function categoryIcon(category: string): string {
+  return categoryIcons[category] ?? 'basket';
+}
+
+/** The icon an item shows: its own, else the one its name suggests, else its category's. */
+export function itemIcon(icon: string | null | undefined, name: string, category: string): string {
+  if (icon) return icon;
+  const hint = suggestIcon(name);
+  return hint === 'basket' ? categoryIcon(category) : hint;
+}

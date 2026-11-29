@@ -1,6 +1,6 @@
-import { accents, colourNames, dark, expiryColour, expiryKey, radii, type Colour, type StockItem } from '@fooddex/core';
+import { accents, categoryColour, categoryIcon, colourNames, dark, expiryColour, expiryKey, itemIcon, radii, type Colour, type StockItem } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Alert, Pressable, ScrollView, View } from 'react-native';
@@ -8,11 +8,21 @@ import { api } from './api';
 import { checkDue } from './HomeScreen';
 import { itemColour, ItemSheetById } from './ItemScreen';
 import { useNav } from './nav';
+import { storage } from './storage';
 import {
   BackHeader, Button, Card, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Sheet, Stepper, Text,
 } from './ui';
 
 const placeIcons = ['milk', 'snow', 'jar', 'wine', 'leaf', 'bottle', 'box', 'shelf', 'can', 'bread', 'pill', 'spray'];
+const GROUP_KEY = 'fooddex.placeGroups';
+
+/** Whether places list their items by category; remembered on this device. */
+function useGrouped(): [boolean, (v: boolean) => void] {
+  const [grouped, setGrouped] = useState(true);
+  useEffect(() => { storage.get(GROUP_KEY).then((v) => { if (v !== null) setGrouped(v === '1'); }).catch(() => {}); }, []);
+  return [grouped, (v) => { setGrouped(v); storage.set(GROUP_KEY, v ? '1' : '0').catch(() => {}); }];
+}
+
 const boxIcons = ['box', 'snow', 'shelf', 'jar', 'basket', 'can', 'milk', 'bread', 'meat', 'fish', 'apple', 'pill'];
 
 /** A place (Fridge) or a box inside one (Freezer drawer 2): what is in it, plus and minus, its label. */
@@ -31,6 +41,7 @@ export function PlaceScreen({ id }: { id: number }) {
   const [editing, setEditing] = useState(false);
   const [look, setLook] = useState<number | null>(null);
   const [newBox, setNewBox] = useState(false);
+  const [grouped, setGrouped] = useGrouped();
 
   if (id === 0) return <PlaceForm onDone={(newId) => nav.replace({ name: 'place', id: newId })} />;
   const p = place.data;
@@ -42,6 +53,32 @@ export function PlaceScreen({ id }: { id: number }) {
   const soon = p.stock.filter((i) => i.days_left !== null && i.days_left <= 3).length;
   const checked = p.last_checked_at ? ago(p.last_checked_at, t) : null;
   const kicker = [p.label_code ? t('place.opened') : null, parent?.name].filter(Boolean).join(' · ');
+  const groups = new Map<string, StockItem[]>();
+  for (const i of p.stock) groups.set(i.category, [...(groups.get(i.category) ?? []), i]);
+  const cats = [...groups].sort(([a], [b]) => a.localeCompare(b));
+  const row = (i: StockItem, n: number) => {
+    const c = accents[expiryColour(i.days_left)];
+    const own = accents[itemColour(i)];
+    const k = expiryKey(i.days_left);
+    return (
+      <View key={i.id} style={[s.row, { paddingVertical: 10, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
+        {/* The icon opens its look (icon, colour); the name opens the item. */}
+        <Pressable onPress={() => setLook(i.product_id)} accessibilityRole="button" accessibilityLabel={t('item.editLook')} hitSlop={4}
+          style={{ width: 40, height: 40, borderRadius: radii.button, borderWidth: 1.5, borderColor: own, alignItems: 'center', justifyContent: 'center' }}>
+          <Icon name={itemIcon(i.icon, i.product_name, i.category)} size={22} color={own} />
+        </Pressable>
+        <Pressable onPress={() => nav.go({ name: 'item', id: i.product_id })} style={[s.row, { flex: 1 }]} accessibilityRole="button">
+          <View style={{ flex: 1 }}>
+            <Text style={s.text} numberOfLines={1}>{i.product_name}</Text>
+            <Text style={[s.muted, k && i.days_left !== null && i.days_left <= 3 ? { color: c } : null]}>
+              {k ? t(k.key, { count: k.count }) : t('place.noDate')}{i.opened_on ? ` · ${t('place.opened')}` : ''}
+            </Text>
+          </View>
+        </Pressable>
+        <Stepper value={i.quantity} unit={i.unit} onMinus={() => use.mutate(i)} onPlus={() => add.mutate(i)} />
+      </View>
+    );
+  };
 
   return (
     <View style={s.screen}>
@@ -61,32 +98,29 @@ export function PlaceScreen({ id }: { id: number }) {
         </View>
 
         <SectionTitle action={t('catalog.title')} onAction={() => nav.go({ name: 'catalog' })}>{t('place.inHere')}</SectionTitle>
-        {p.stock.length > 0 ? (
-          <Card style={{ paddingVertical: 4, gap: 0 }}>
-            {p.stock.map((i, n) => {
-              const c = accents[expiryColour(i.days_left)];
-              const own = accents[itemColour(i)];
-              const k = expiryKey(i.days_left);
-              return (
-                <View key={i.id} style={[s.row, { paddingVertical: 10, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
-                  {/* The icon opens its look (icon, colour); the name opens the item. */}
-                  <Pressable onPress={() => setLook(i.product_id)} accessibilityRole="button" accessibilityLabel={t('item.editLook')} hitSlop={4}
-                    style={{ width: 40, height: 40, borderRadius: radii.button, borderWidth: 1.5, borderColor: own, alignItems: 'center', justifyContent: 'center' }}>
-                    <Icon name={i.icon} size={22} color={own} />
-                  </Pressable>
-                  <Pressable onPress={() => nav.go({ name: 'item', id: i.product_id })} style={[s.row, { flex: 1 }]} accessibilityRole="button">
-                    <View style={{ flex: 1 }}>
-                      <Text style={s.text} numberOfLines={1}>{i.product_name}</Text>
-                      <Text style={[s.muted, k && i.days_left !== null && i.days_left <= 3 ? { color: c } : null]}>
-                        {k ? t(k.key, { count: k.count }) : t('place.noDate')}{i.opened_on ? ` · ${t('place.opened')}` : ''}
-                      </Text>
-                    </View>
-                  </Pressable>
-                  <Stepper value={i.quantity} unit={i.unit} onMinus={() => use.mutate(i)} onPlus={() => add.mutate(i)} />
-                </View>
-              );
-            })}
-          </Card>
+        {cats.length > 1 && (
+          <View style={{ flexDirection: 'row', gap: 6 }} accessibilityRole="radiogroup">
+            {([[true, t('place.byCategory')], [false, t('place.allItems')]] as [boolean, string][]).map(([v, label]) => (
+              <Pressable key={label} onPress={() => setGrouped(v)} accessibilityRole="radio" accessibilityState={{ selected: grouped === v }}
+                style={{ height: 32, paddingHorizontal: 12, borderRadius: radii.chip, justifyContent: 'center', backgroundColor: grouped === v ? dark.text : dark.surface }}>
+                <Text style={{ fontSize: 13, fontWeight: '600', color: grouped === v ? dark.ink : dark.muted }}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
+        {p.stock.length > 0 ? (grouped && cats.length > 1 ? cats.map(([cat, items]) => {
+          const cc = accents[categoryColour(cat)];
+          return (
+            <View key={cat} style={{ gap: 8 }}>
+              <View style={[s.row, { gap: 8 }]}>
+                <Icon name={categoryIcon(cat)} size={16} color={cc} />
+                <Text style={{ flex: 1, fontSize: 12, fontWeight: '700', letterSpacing: 1, color: dark.muted }}>{cat.toUpperCase()}</Text>
+                <Text style={{ fontSize: 12, color: dark.faint }}>{items.length}</Text>
+              </View>
+              <Card style={{ paddingVertical: 4, gap: 0, borderLeftWidth: 3, borderLeftColor: cc }}>{items.map(row)}</Card>
+            </View>
+          );
+        }) : <Card style={{ paddingVertical: 4, gap: 0 }}>{p.stock.map(row)}</Card>
         ) : <Empty>{t(p.kind === 'box' ? 'place.emptyBox' : 'place.empty')}</Empty>}
 
         {p.kind === 'place' && (
