@@ -2,4 +2,5 @@
 **/.venv
 **/dist
 **/*.db
+!backend/fooddex/off_ch.db
 .git

@@ -4,7 +4,8 @@ What is where at home, how much is left, and what to buy. A food inventory and s
 for one household: web app plus Android app, self-hosted.
 
 - **Inventory:** places (fridge, freezer, pantry, cellar) and labelled boxes, quantities, optional best-before dates.
-- **Barcodes:** scan to add; unknown products are looked up on [Open Food Facts](https://world.openfoodfacts.org).
+- **Barcodes:** scan to add. The Swiss products of [Open Food Facts](https://world.openfoodfacts.org) (ODbL) are
+  built into the server image, so most scans work without the network; others are looked up online.
 - **Prices:** a usual price per store from your own prices, always an estimate.
   Where you have none, prices from
   [Open Prices](https://prices.openfoodfacts.org) (Open Food Facts, ODbL) fill in.
@@ -36,6 +37,10 @@ uv run flask --app 'fooddex:create_app()' run          # API on :5000
 npm install && cd mobile && EXPO_PUBLIC_FOODDEX_URL=http://<your-pc>:5000 npx expo start
 # In a browser: build with `npm run build:web` and run the API with FOODDEX_STATIC_DIR=mobile/dist
 ```
+
+The built-in Open Food Facts products (`backend/fooddex/off_ch.db`) are not in git. The `off-data`
+workflow builds them monthly onto the `off-data` pre-release; `gh release download off-data -p off_ch.db.gz`
+gets them for development, or build them yourself with `scripts/off_builtin.py`.
 
 Checks (what CI runs): `uv run ruff check . && uv run pytest` in `backend/`, and
 `npm run typecheck && npm run lint && npm --workspace @fooddex/core test` at the root.

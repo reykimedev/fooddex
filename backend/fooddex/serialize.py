@@ -1,5 +1,6 @@
 from datetime import date
 
+from fooddex import off
 from fooddex.models import (
     Aisle,
     ItemPlacement,
@@ -61,6 +62,8 @@ def product(p: Product) -> dict:
         "nova": p.nova,
         "storage": p.storage,
         "form": p.form,
+        # Read-only Open Food Facts details from off_data: ingredients, all brands, photos, Eco-Score, ...
+        "details": off.details(p.off_data),
     }
 
 
