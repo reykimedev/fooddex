@@ -1,0 +1,104 @@
+name: android
+
+# Builds the Android APK. Pull requests get a preview build attached to the "android-preview"
+# pre-release; a v* tag publishes a release. Signed with the household key when the
+# ANDROID_KEYSTORE secrets are set, otherwise with the shared React Native preview key.
+
+on:
+  pull_request:
+    paths: [mobile/**, packages/core/**, package-lock.json, .github/workflows/android.yml]
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # publish the APK as a (pre-)release
+    env:
+      KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: npm ci
+      - name: Version code from the run number
+        working-directory: mobile
+        run: |
+          jq --argjson n "$GITHUB_RUN_NUMBER" '.expo.android.versionCode = $n' app.json > app.tmp && mv app.tmp app.json
+      - run: npx expo prebuild --platform android --no-install
+        working-directory: mobile
+      - name: Signing key
+        id: key
+        working-directory: mobile/android
+        env:
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            {
+              echo "file=$RUNNER_TEMP/release.keystore"
+              echo "alias=fooddex"
+              echo "kind=release"
+            } >> "$GITHUB_OUTPUT"
+            echo "::add-mask::$STORE_PASSWORD"
+            echo "STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+          else
+            {
+              echo "file=$PWD/app/debug.keystore"
+              echo "alias=androiddebugkey"
+              echo "kind=preview"
+            } >> "$GITHUB_OUTPUT"
+            echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
+          fi
+      - name: Build
+        working-directory: mobile/android
+        run: >-
+          ./gradlew --no-daemon assembleRelease
+          -PreactNativeArchitectures=arm64-v8a
+          -Pandroid.injected.signing.store.file=${{ steps.key.outputs.file }}
+          -Pandroid.injected.signing.store.password="$STORE_PASSWORD"
+          -Pandroid.injected.signing.key.alias=${{ steps.key.outputs.alias }}
+          -Pandroid.injected.signing.key.password="$STORE_PASSWORD"
+      - name: Name the APK
+        id: apk
+        run: |
+          name="fooddex-${{ steps.key.outputs.kind }}-${GITHUB_RUN_NUMBER}.apk"
+          mv mobile/android/app/build/outputs/apk/release/app-release.apk "$name"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: ${{ steps.apk.outputs.name }}
+      - name: Pre-release for pull requests
+        if: github.event_name != 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          gh release view android-preview >/dev/null 2>&1 || \
+            gh release create android-preview --prerelease --target main --title "Android preview" \
+              --notes "Latest preview build from a pull request. Install it over the previous one."
+          gh release view android-preview --json assets --jq '.assets[].name' \
+            | xargs -r -n1 gh release delete-asset android-preview -y
+          gh release upload android-preview "${{ steps.apk.outputs.name }}"
+          gh release edit android-preview --notes "Latest preview build, from commit ${SHA}. Install it over the previous one."
+      - name: Release for tags
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "${{ steps.apk.outputs.name }}" --generate-notes
