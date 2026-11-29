@@ -1,0 +1,55 @@
+name: off-data
+
+# Builds the built-in Open Food Facts products (backend/fooddex/off_ch.db, the Swiss products) from the
+# Open Food Facts dump and keeps them on the "off-data" pre-release, where the image workflow takes them.
+# Not in git: the file is tens of MB and changes with every export. Data: ODbL, see backend/fooddex/OFF_DATA.md.
+
+on:
+  schedule:
+    - cron: "17 3 1 * *" # monthly
+  push:
+    branches: [main]
+    paths: [scripts/off_builtin.py, .github/workflows/off-data.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: off-data
+  cancel-in-progress: false
+
+env:
+  DUMP: https://openfoodfacts-ds.s3.eu-west-3.amazonaws.com/openfoodfacts-products.jsonl.gz
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write # the off-data pre-release
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --frozen --no-dev
+        working-directory: backend
+      - name: Faster gunzip
+        run: sudo apt-get install -y --no-install-recommends isal
+      - name: Swiss products from the dump (about 14 GB, streamed)
+        working-directory: backend
+        run: |
+          set -o pipefail
+          curl -sfL --retry 3 "$DUMP" | igzip -dc | grep -F '"en:switzerland"' \
+            | uv run python ../scripts/off_builtin.py - fooddex/off_ch.db | tee -a "$GITHUB_STEP_SUMMARY"
+          gzip -9 -k fooddex/off_ch.db
+          ls -la fooddex/off_ch.db fooddex/off_ch.db.gz | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Publish on the off-data pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view off-data >/dev/null 2>&1 || \
+            gh release create off-data --prerelease --target main --title "Open Food Facts data" \
+              --notes "Built-in Open Food Facts products for the server image. Data © Open Food Facts contributors, ODbL 1.0."
+          gh release upload off-data backend/fooddex/off_ch.db.gz backend/fooddex/OFF_DATA.md --clobber
+          notes="Swiss products from the Open Food Facts export of $(date -u +%F), for the server image."
+          gh release edit off-data --notes "$notes Data © Open Food Facts contributors, ODbL 1.0 (see OFF_DATA.md)."

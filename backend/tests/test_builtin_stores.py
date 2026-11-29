@@ -15,7 +15,8 @@ CATEGORIES_IN_CATALOG = {
 
 def make_app():
     return create_app(
-        Settings(database_url="sqlite://", off_enabled=False, open_prices_enabled=False), create_tables=True
+        Settings(database_url="sqlite://", off_enabled=False, off_builtin=False, open_prices_enabled=False),
+        create_tables=True,
     )
 
 
@@ -54,7 +55,13 @@ def test_api_shows_builtins_and_they_stay_deleted():
 
 def test_own_chain_with_the_same_name_becomes_the_builtin():
     app = create_app(
-        Settings(database_url="sqlite://", off_enabled=False, open_prices_enabled=False, builtin_stores=False),
+        Settings(
+            database_url="sqlite://",
+            off_enabled=False,
+            off_builtin=False,
+            open_prices_enabled=False,
+            builtin_stores=False,
+        ),
         create_tables=True,
     )
     with db(app).session() as s:

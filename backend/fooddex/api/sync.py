@@ -15,11 +15,12 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from fooddex import categories, live, services, sync
+from fooddex import availability, categories, live, services, sync
 from fooddex import schemas as sc
 from fooddex.api import api, body, db
 from fooddex.errors import ApiError
 from fooddex.models import (
+    Brand,
     Category,
     ItemType,
     ListEntry,
@@ -27,7 +28,9 @@ from fooddex.models import (
     Product,
     ShoppingList,
     StockItem,
+    Store,
     StoreChain,
+    StoreRule,
     SyncAction,
     Synced,
 )
@@ -71,6 +74,39 @@ def sync_push():
         sync.purge(s)
         rev, _ = sync.cursor(s)
     return jsonify({"results": results, "cursor": rev})
+
+
+# Store rules ("not here", taken on the phone in the shop)
+
+
+def rule_create(s: Session, uid: str, data: dict) -> Result:
+    d = sc.SyncRuleCreate.model_validate(data)
+    if _exists(s, StoreRule, uid):
+        return APPLIED
+    r = StoreRule(
+        uid=uid,
+        chain_id=_opt_id(s, StoreChain, d.chain_uid),
+        store_id=_opt_id(s, Store, d.store_uid),
+        kind=d.kind,
+        brand_id=_opt_id(s, Brand, d.brand_uid),
+        product_id=_opt_id(s, Product, d.product_uid),
+        type_id=_opt_id(s, ItemType, d.type_uid),
+        item=availability.item_key(d.item) if d.item else None,
+        off_tag=d.off_tag,
+    )
+    availability.check_rule(r)
+    s.add(r)
+    return APPLIED
+
+
+def rule_delete(s: Session, uid: str, data: dict) -> Result:
+    try:
+        r = sync.find(s, StoreRule, uid)
+    except sync.Gone:
+        return APPLIED
+    if r:
+        s.delete(r)
+    return APPLIED
 
 
 def _apply(a: sc.SyncActionIn) -> Result:
@@ -219,6 +255,9 @@ def entry_update(s: Session, uid: str, data: dict) -> Result:
         e.chain_id = _opt_id(s, StoreChain, fields.pop("chain_uid"))
     if "product_uid" in fields:
         e.product_id = _opt_id(s, Product, fields.pop("product_uid"))
+    store_id = _opt_id(s, Store, fields.pop("store_uid", None))
+    if fields.get("done") and not e.done and store_id:
+        availability.record_purchase(s, e, s.get(Store, store_id))  # type: ignore[arg-type]
     if "amount" in fields or "unit" in fields:
         # Sent as null, the amount is cleared ("some").
         services.apply_amount(e, fields.pop("amount", e.amount), fields.pop("unit", None))
@@ -368,7 +407,18 @@ def stock_add(s: Session, uid: str, data: dict) -> Result:
         return APPLIED
     product = _need(s, Product, d.product_uid)
     place = _need(s, Place, d.place_uid)
-    item, topped_up = services.add_stock(s, product.id, place.id, d.quantity, d.unit, d.expires_on, uid=uid)
+    item, topped_up = services.add_stock(
+        s,
+        product.id,
+        place.id,
+        d.quantity,
+        d.unit,
+        d.expires_on,
+        uid=uid,
+        package_amount=d.package_amount,
+        package_unit=d.package_unit,
+        fill_percent=d.fill_percent,
+    )
     if topped_up:
         sync.merged(s, uid, item)
         return {"status": "merged", "into": item.uid}
@@ -428,6 +478,23 @@ def category_delete(s: Session, uid: str, data: dict) -> Result:
     return APPLIED
 
 
+def stock_update(s: Session, uid: str, data: dict) -> Result:
+    """Package size and fill level: last write wins, like the other updates."""
+    d = sc.StockPatch.model_validate(data)
+    services.update_stock(_need(s, StockItem, uid), d.model_dump(exclude_unset=True))
+    return APPLIED
+
+
+def stock_merge(s: Session, uid: str, data: dict) -> Result:
+    """Pour the source's open package into this one; an emptied package is used up as with stock.use."""
+    d = sc.SyncStockMerge.model_validate(data)
+    into = _need(s, StockItem, uid)
+    source = _need(s, StockItem, d.from_uid)
+    services.check_merge(into, source)
+    added = services.merge_open(s, into, source, d.entry_uid)
+    return APPLIED | {"entry_uid": added.uid if added else None}
+
+
 HANDLERS: dict[str, Callable[[Session, str, dict], Result]] = {
     "list.create": list_create,
     "list.update": list_update,
@@ -451,5 +518,9 @@ HANDLERS: dict[str, Callable[[Session, str, dict], Result]] = {
     "category.create": category_create,
     "category.update": category_update,
     "category.delete": category_delete,
+    "rule.create": rule_create,
+    "rule.delete": rule_delete,
+    "stock.update": stock_update,
+    "stock.merge": stock_merge,
 }
 assert set(HANDLERS) == set(sc.ACTION_TYPES)

@@ -23,13 +23,14 @@ export type EntryRow = Base & {
   amount?: number | null;
   unit?: string | null;
 };
-export type ChainRow = Base & { name: string; colour: string; builtin_key?: string | null; kind?: string };
+export type ChainRow = Base & { name: string; colour: string; builtin_key?: string | null; kind?: string; website?: string | null };
 export type StoreRow = Base & {
   chain_uid: string | null;
   name: string;
   own_aisles: boolean;
   latitude: number | null;
   longitude: number | null;
+  address?: string | null;
 };
 export type AisleRow = Base & { chain_uid: string | null; store_uid: string | null; name: string; position: number; categories: string[] };
 export type PlacementRow = Base & { chain_uid: string | null; store_uid: string | null; item: string; aisle_name: string };
@@ -57,6 +58,25 @@ export type ProductRow = Base & {
   nova?: number | null;
   storage?: string | null;
   form?: string | null;
+  brand_uid?: string | null;
+  sold_anywhere?: boolean;
+};
+/** A brand on the pack (fooddex.models.Brand). Where it is sold is in its rules. */
+export type BrandRow = Base & { name: string; off_tag: string | null; builtin_key: string | null };
+/**
+ * Where something is (not) sold (fooddex.models.StoreRule): one chain or one branch, one subject
+ * (brand, product, type, item name or Open Food Facts category), kind only | never | out_today.
+ */
+export type RuleRow = Base & {
+  chain_uid: string | null;
+  store_uid: string | null;
+  kind: 'only' | 'never' | 'out_today';
+  brand_uid: string | null;
+  product_uid: string | null;
+  type_uid: string | null;
+  item: string | null;
+  off_tag: string | null;
+  created_at?: string;
 };
 /** A generic item (fooddex.models.ItemType). */
 export type TypeRow = Base & {
@@ -107,12 +127,14 @@ export type Tables = {
   places: Record<string, PlaceRow>;
   stock: Record<string, StockRow>;
   types: Record<string, TypeRow>;
+  brands: Record<string, BrandRow>;
+  rules: Record<string, RuleRow>;
 };
 export type TableName = keyof Tables;
-export const tableNames: TableName[] = ['lists', 'entries', 'chains', 'stores', 'aisles', 'placements', 'products', 'places', 'stock', 'types'];
+export const tableNames: TableName[] = ['lists', 'entries', 'chains', 'stores', 'aisles', 'placements', 'products', 'places', 'stock', 'types', 'brands', 'rules'];
 
 export function emptyTables(): Tables {
-  return { lists: {}, entries: {}, chains: {}, stores: {}, aisles: {}, placements: {}, products: {}, places: {}, stock: {}, types: {} };
+  return { lists: {}, entries: {}, chains: {}, stores: {}, aisles: {}, placements: {}, products: {}, places: {}, stock: {}, types: {}, brands: {}, rules: {} };
 }
 
 export function cloneTables(t: Tables): Tables {
@@ -142,6 +164,12 @@ const refs: { table: TableName; column: string; target: TableName; cascade: bool
   { table: 'products', column: 'type_uid', target: 'types', cascade: false },
   { table: 'types', column: 'list_uid', target: 'lists', cascade: false },
   { table: 'types', column: 'preferred_product_uid', target: 'products', cascade: false },
+  { table: 'products', column: 'brand_uid', target: 'brands', cascade: false },
+  { table: 'rules', column: 'chain_uid', target: 'chains', cascade: true },
+  { table: 'rules', column: 'store_uid', target: 'stores', cascade: true },
+  { table: 'rules', column: 'brand_uid', target: 'brands', cascade: true },
+  { table: 'rules', column: 'product_uid', target: 'products', cascade: true },
+  { table: 'rules', column: 'type_uid', target: 'types', cascade: true },
 ];
 
 /** Removes a row and what depends on it. Mutates `t`. */
