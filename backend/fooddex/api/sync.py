@@ -168,22 +168,26 @@ def entry_create(s: Session, uid: str, data: dict) -> Result:
             dup.note = f"{dup.note}; {d.note}" if dup.note else d.note
         if product_id and dup.product_id is None:
             dup.product_id = product_id
+        if d.amount is not None and dup.amount is None:
+            services.apply_amount(dup, d.amount, d.unit)
         sync.merged(s, uid, dup)
         return {"status": "merged", "into": dup.uid}
-    s.add(
-        ListEntry(
-            uid=uid,
-            list_id=sl.id,
-            name=d.name,
-            note=d.note,
-            category=t.category if t and "category" not in d.model_fields_set else d.category,
-            product_id=product_id,
-            type_id=t.id if t else None,
-            chain_id=chain_id,
-            form=d.form or (t.form if t else None),
-            labels=d.labels,
-        )
+    e = ListEntry(
+        uid=uid,
+        list_id=sl.id,
+        name=d.name,
+        note=d.note,
+        category=t.category if t and "category" not in d.model_fields_set else d.category,
+        product_id=product_id,
+        type_id=t.id if t else None,
+        chain_id=chain_id,
+        form=d.form or (t.form if t else None),
+        labels=d.labels,
     )
+    s.add(e)
+    if d.amount is not None or d.unit is not None:
+        s.flush()
+        services.apply_amount(e, d.amount, d.unit)
     return APPLIED
 
 
@@ -196,6 +200,9 @@ def entry_update(s: Session, uid: str, data: dict) -> Result:
         e.chain_id = _opt_id(s, StoreChain, fields.pop("chain_uid"))
     if "product_uid" in fields:
         e.product_id = _opt_id(s, Product, fields.pop("product_uid"))
+    if "amount" in fields or "unit" in fields:
+        # Sent as null, the amount is cleared ("some").
+        services.apply_amount(e, fields.pop("amount", e.amount), fields.pop("unit", None))
     for k, v in fields.items():
         if v is not None:
             setattr(e, k, v)

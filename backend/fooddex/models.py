@@ -72,6 +72,8 @@ class ItemType(Synced, Base):
     form: Mapped[str | None] = mapped_column(String(10))
     # Starter types are hidden instead of deleted, so an update does not bring them back.
     hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # The unit this item was last put on a list in (6 pcs, 1 kg): the next entry starts with it.
+    unit: Mapped[str | None] = mapped_column(String(12))
 
     products: Mapped[list["Product"]] = relationship(
         back_populates="type", foreign_keys="Product.type_id", order_by="Product.name"
@@ -224,6 +226,9 @@ class ListEntry(Synced, Base):
     # Only sold at this chain: shopping elsewhere, it waits in an "Only at ..." group at the end.
     chain_id: Mapped[int | None] = mapped_column(ForeignKey("store_chains.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # How many, in unit (pcs, pack, g, kg, ml, l). None: "some".
+    amount: Mapped[float | None] = mapped_column(Float)
+    unit: Mapped[str | None] = mapped_column(String(12))
 
     chain: Mapped["StoreChain | None"] = relationship()
     type: Mapped[ItemType | None] = relationship()
