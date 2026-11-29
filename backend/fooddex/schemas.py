@@ -49,6 +49,7 @@ class ProductPatch(In):
     colour: Colour | None = None
     min_stock: float | None = Field(default=None, ge=0)
     list_id: int | None = None
+    auto_list: bool | None = None
 
 
 class StockIn(In):

@@ -1,0 +1,270 @@
+import { accents, colourNames, dark, expiryColour, expiryKey, radii, type Colour, type StockItem } from '@fooddex/core';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
+import { Alert, Pressable, ScrollView, View } from 'react-native';
+import { api } from './api';
+import { checkDue } from './HomeScreen';
+import { useNav } from './nav';
+import {
+  BackHeader, Button, Card, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Stepper, Text,
+} from './ui';
+
+const placeIcons = ['milk', 'snow', 'jar', 'wine', 'leaf', 'bottle', 'box', 'shelf', 'can', 'bread', 'pill', 'spray'];
+
+/** A place (Fridge) or a box inside one (Freezer drawer 2): what is in it, plus and minus, its label. */
+export function PlaceScreen({ id }: { id: number }) {
+  const { t } = useTranslation();
+  const nav = useNav();
+  const qc = useQueryClient();
+  const place = useQuery({ queryKey: ['place', id], queryFn: () => api.place(id), enabled: id > 0 });
+  const places = useQuery({ queryKey: ['places'], queryFn: api.places });
+  const refresh = () => qc.invalidateQueries();
+  const use = useMutation({ mutationFn: (i: StockItem) => api.useStock(i.id, 1), onSuccess: refresh });
+  const add = useMutation({
+    mutationFn: (i: StockItem) => api.addStock({ product_id: i.product_id, place_id: i.place_id, quantity: 1, unit: i.unit, expires_on: i.expires_on }),
+    onSuccess: refresh,
+  });
+  const [editing, setEditing] = useState(false);
+
+  if (id === 0) return <PlaceForm onDone={(newId) => nav.replace({ name: 'place', id: newId })} />;
+  const p = place.data;
+  if (!p) return <View style={s.screen}><BackHeader title="…" />{place.isError && <View style={s.content}><Empty>{t('common.error')}</Empty></View>}</View>;
+  if (editing) return <PlaceForm place={p} onDone={() => { setEditing(false); refresh(); }} />;
+
+  const parent = places.data?.find((x) => x.id === p.parent_id);
+  const inside = places.data?.filter((x) => x.parent_id === p.id) ?? [];
+  const soon = p.stock.filter((i) => i.days_left !== null && i.days_left <= 3).length;
+  const checked = p.last_checked_at ? ago(p.last_checked_at, t) : null;
+  const kicker = [p.label_code ? t('place.opened') : null, parent?.name].filter(Boolean).join(' · ');
+
+  return (
+    <View style={s.screen}>
+      <BackHeader title={p.name} kicker={kicker || t(p.kind === 'box' ? 'place.box' : 'place.place')}
+        right={<IconButton glyph="edit" label={t('place.edit')} onPress={() => setEditing(true)} />}>
+        <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+          <Chip>{t('place.items', { count: p.item_count })}</Chip>
+          {soon > 0 && <Chip tone="mint">{t('place.nearExpiry', { count: soon })}</Chip>}
+          {checked && <Chip>{t('place.checked', { when: checked })}</Chip>}
+          {checkDue(p) && <Chip tone="butter">{t('home.checkDue')}</Chip>}
+        </View>
+      </BackHeader>
+      <ScrollView contentContainerStyle={s.content}>
+        {p.stock.length > 0 ? (
+          <Card style={{ paddingVertical: 4, gap: 0 }}>
+            {p.stock.map((i, n) => {
+              const c = accents[expiryColour(i.days_left)];
+              const k = expiryKey(i.days_left);
+              return (
+                <View key={i.id} style={[s.row, { paddingVertical: 10, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
+                  <Pressable onPress={() => nav.go({ name: 'item', id: i.product_id })} style={[s.row, { flex: 1 }]} accessibilityRole="button">
+                    <Icon name={i.icon} color={i.days_left !== null && i.days_left <= 3 ? c : dark.muted} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={s.text} numberOfLines={1}>{i.product_name}</Text>
+                      <Text style={[s.muted, k && i.days_left !== null && i.days_left <= 3 ? { color: c } : null]}>
+                        {k ? t(k.key, { count: k.count }) : t('place.noDate')}{i.opened_on ? ` · ${t('place.opened')}` : ''}
+                      </Text>
+                    </View>
+                  </Pressable>
+                  <Stepper value={i.quantity} unit={i.unit} onMinus={() => use.mutate(i)} onPlus={() => add.mutate(i)} />
+                </View>
+              );
+            })}
+          </Card>
+        ) : <Empty>{t('place.empty')}</Empty>}
+
+        <Pressable onPress={() => nav.go({ name: 'scan', mode: 'add', placeId: p.id })} accessibilityRole="button"
+          style={{ height: 52, borderRadius: radii.card, borderWidth: 1.5, borderStyle: 'dashed', borderColor: dark.lineStrong, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8 }}>
+          <Glyph name="scan" size={18} color={dark.muted} />
+          <Text style={{ color: dark.muted, fontSize: 15 }}>{t(p.kind === 'box' ? 'place.scanIntoBox' : 'place.scanInto')}</Text>
+        </Pressable>
+
+        {p.kind === 'place' && (
+          <>
+            <SectionTitle>{t('place.boxes')}</SectionTitle>
+            {inside.map((b) => (
+              <Pressable key={b.id} onPress={() => nav.go({ name: 'place', id: b.id })} style={[s.card, s.row, { gap: 12 }]}>
+                <Icon name={b.icon} color={accents[b.colour]} />
+                <View style={{ flex: 1 }}>
+                  <Text style={s.text}>{b.name}</Text>
+                  <Text style={s.muted}>{t('place.items', { count: b.item_count })}{b.label_code ? ` · ${t('place.labelled')}` : ''}</Text>
+                </View>
+                <Glyph name="next" size={18} color={dark.muted} />
+              </Pressable>
+            ))}
+            <NewBox parentId={p.id} colour={p.colour} />
+          </>
+        )}
+
+        <Card>
+          <Text style={{ fontSize: 15, fontWeight: '600' }}>{t(p.kind === 'box' ? 'place.labelBox' : 'place.labelPlace')}</Text>
+          <View style={[s.row, { alignItems: 'flex-start' }]}>
+            <View style={{ width: 64, height: 64, borderRadius: radii.chip, backgroundColor: p.label_code ? dark.text : dark.ground, alignItems: 'center', justifyContent: 'center', borderWidth: p.label_code ? 0 : 1.5, borderStyle: 'dashed', borderColor: dark.lineStrong }}>
+              <Glyph name="qr" size={34} color={p.label_code ? dark.ink : dark.faint} />
+            </View>
+            <View style={{ flex: 1, gap: 8 }}>
+              <Text style={s.muted}>{p.label_code ? t('place.labelSet', { code: p.label_code }) : t('place.labelHint')}</Text>
+              <Button small kind="outline" icon="scan" label={p.label_code ? t('place.labelChange') : t('place.labelScan')}
+                onPress={() => nav.go({ name: 'scan', mode: 'label', placeId: p.id })} />
+            </View>
+          </View>
+        </Card>
+
+        {p.stock.length > 0 && (
+          <Button kind="quiet" icon="clipboard" label={t('check.start', { place: p.name })} onPress={() => nav.go({ name: 'check', placeId: p.id })} />
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+function NewBox({ parentId, colour }: { parentId: number; colour: Colour }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [name, setName] = useState('');
+  const create = useMutation({
+    mutationFn: () => api.createPlace({ name: name.trim(), kind: 'box', parent_id: parentId, icon: 'box', colour }),
+    onSuccess: () => { setName(''); qc.invalidateQueries(); },
+  });
+  return (
+    <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
+      <Field value={name} onChange={setName} placeholder={t('place.newBox')} onSubmit={() => name.trim() && create.mutate()} />
+      <Button label={t('list.add')} disabled={!name.trim()} onPress={() => create.mutate()} />
+    </View>
+  );
+}
+
+/** New place, or edit one: name, icon, colour, stock-check rhythm. */
+function PlaceForm({ place, onDone }: { place?: { id: number; name: string; icon: string; colour: Colour; check_every_days: number | null; kind: string }; onDone: (id: number) => void }) {
+  const { t } = useTranslation();
+  const nav = useNav();
+  const qc = useQueryClient();
+  const [name, setName] = useState(place?.name ?? '');
+  const [icon, setIcon] = useState(place?.icon ?? 'jar');
+  const [colour, setColour] = useState<Colour>(place?.colour ?? 'mint');
+  const [every, setEvery] = useState<number | null>(place?.check_every_days ?? null);
+  const save = useMutation({
+    mutationFn: () => place
+      ? api.updatePlace(place.id, { name: name.trim(), icon, colour, check_every_days: every })
+      : api.createPlace({ name: name.trim(), icon, colour, check_every_days: every }),
+    onSuccess: (p) => { qc.invalidateQueries(); onDone(p.id); },
+  });
+  const remove = useMutation({ mutationFn: () => api.deletePlace(place!.id), onSuccess: () => { qc.invalidateQueries(); nav.tab('home'); } });
+  const confirmDelete = () => Alert.alert(t('place.delete'), t('place.deleteHint'), [
+    { text: t('common.cancel'), style: 'cancel' },
+    { text: t('place.delete'), style: 'destructive', onPress: () => remove.mutate() },
+  ]);
+  return (
+    <View style={s.screen}>
+      <BackHeader title={place ? place.name : t('place.new')} />
+      <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+        <Field label={t('place.name')} value={name} onChange={setName} placeholder={t('place.namePlaceholder')} autoFocus={!place} />
+        <View style={{ gap: 6 }}>
+          <Text style={{ fontSize: 12, color: dark.muted }}>{t('place.icon')}</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {placeIcons.map((ic) => (
+              <Pressable key={ic} onPress={() => setIcon(ic)} accessibilityRole="radio" accessibilityState={{ selected: ic === icon }} accessibilityLabel={ic}
+                style={{ width: 48, height: 48, borderRadius: radii.button, borderWidth: 1.5, borderColor: ic === icon ? accents[colour] : dark.lineStrong, backgroundColor: ic === icon ? dark.surface : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name={ic} color={ic === icon ? accents[colour] : dark.muted} />
+              </Pressable>
+            ))}
+          </View>
+        </View>
+        <View style={{ gap: 6 }}>
+          <Text style={{ fontSize: 12, color: dark.muted }}>{t('place.colour')}</Text>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            {colourNames.filter((c) => c !== 'grey' && c !== 'green').map((c) => (
+              <Pressable key={c} onPress={() => setColour(c)} accessibilityRole="radio" accessibilityState={{ selected: c === colour }} accessibilityLabel={c}
+                style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: accents[c], borderWidth: 3, borderColor: c === colour ? dark.text : 'transparent' }} />
+            ))}
+          </View>
+        </View>
+        <Choice label={t('place.checkEvery')} value={every} onChange={setEvery}
+          options={[[null, t('place.never')], [7, t('place.weekly')], [14, t('place.twoWeeks')], [30, t('place.monthly')]]} />
+        <Button label={place ? t('common.save') : t('place.create')} disabled={!name.trim() || save.isPending} onPress={() => save.mutate()} />
+        {place && <Button kind="danger" label={t('place.delete')} onPress={confirmDelete} />}
+      </ScrollView>
+    </View>
+  );
+}
+
+function ago(iso: string, t: TFunction): string {
+  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
+  if (days < 1) return t('time.today');
+  if (days < 14) return t('time.daysAgo', { count: days });
+  return t('time.weeksAgo', { count: Math.floor(days / 7) });
+}
+
+/** Stock check (mockup "Pantry check"): one item at a time, confirm, correct, or mark gone. */
+export function CheckScreen({ placeId }: { placeId: number }) {
+  const { t } = useTranslation();
+  const nav = useNav();
+  const qc = useQueryClient();
+  const place = useQuery({ queryKey: ['place', placeId], queryFn: () => api.place(placeId) });
+  const [items, setItems] = useState<StockItem[] | null>(null);
+  const [pos, setPos] = useState(0);
+  const [count, setCount] = useState<number | null>(null);
+  const [changes, setChanges] = useState({ corrected: 0, gone: 0 });
+  const done = useMutation({ mutationFn: () => api.markChecked(placeId), onSuccess: () => qc.invalidateQueries() });
+
+  // Fix the order once: soonest expiry first, then the rest.
+  const list = items ?? (place.data ? [...place.data.stock].sort((a, b) => (a.days_left ?? 999) - (b.days_left ?? 999)) : null);
+  if (list && !items) setItems(list);
+  const cur = list?.[pos];
+  const value = count ?? cur?.quantity ?? 0;
+
+  const next = () => { setCount(null); setPos((n) => n + 1); };
+  const apply = async (target: number) => {
+    if (!cur) return;
+    const diff = target - cur.quantity;
+    if (diff < 0) await api.useStock(cur.id, -diff);
+    if (diff > 0) await api.addStock({ product_id: cur.product_id, place_id: cur.place_id, quantity: diff, unit: cur.unit, expires_on: cur.expires_on });
+    setChanges((c) => target === 0 ? { ...c, gone: c.gone + 1 } : diff ? { ...c, corrected: c.corrected + 1 } : c);
+    next();
+  };
+  const finished = list && pos >= list.length;
+  if (finished && !done.isSuccess && !done.isPending) done.mutate();
+
+  return (
+    <View style={s.screen}>
+      <BackHeader title={t('check.title', { place: place.data?.name ?? '…' })} kicker={list ? `${Math.min(pos + 1, list.length)} / ${list.length}` : undefined}>
+        {list && list.length > 0 && (
+          <View style={{ height: 4, borderRadius: 2, backgroundColor: dark.surface }}>
+            <View style={{ height: 4, borderRadius: 2, backgroundColor: accents.mint, width: `${(Math.min(pos, list.length) / list.length) * 100}%` }} />
+          </View>
+        )}
+      </BackHeader>
+      <ScrollView contentContainerStyle={s.content}>
+        {!finished && cur && (
+          <>
+            <Text style={{ color: dark.muted, fontSize: 13 }}>{t('check.hint')}</Text>
+            <Card style={{ alignItems: 'center', paddingVertical: 28, gap: 10 }}>
+              <Icon name={cur.icon} size={44} color={accents[expiryColour(cur.days_left)]} />
+              <Text style={{ fontSize: 22, fontWeight: '700', textAlign: 'center' }}>{cur.product_name}</Text>
+              <Text style={s.muted}>{[cur.place_name, cur.days_left !== null ? t(expiryKey(cur.days_left)!.key, { count: expiryKey(cur.days_left)!.count }) : null].filter(Boolean).join(' · ')}</Text>
+              <Text style={{ fontSize: 14 }}>{t('check.thinks')} <Text style={{ fontWeight: '700' }}>{cur.quantity}{cur.unit !== 'pcs' ? ` ${cur.unit}` : ''}</Text></Text>
+              <Stepper big value={value} onMinus={() => setCount(Math.max(0, value - 1))} onPlus={() => setCount(value + 1)} />
+            </Card>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Button kind="quiet" label={t('check.gone')} style={{ flex: 1 }} onPress={() => apply(0)} />
+              <Button kind="quiet" label={t('check.skip')} style={{ flex: 1 }} onPress={next} />
+              <Button kind="light" label={count !== null && count !== cur.quantity ? t('check.fix') : t('check.correct')} style={{ flex: 1 }} onPress={() => apply(value)} />
+            </View>
+          </>
+        )}
+        {finished && (
+          <View style={{ alignItems: 'center', gap: 12, paddingTop: 40 }}>
+            <View style={{ width: 72, height: 72, borderRadius: radii.hero, backgroundColor: '#17381F', alignItems: 'center', justifyContent: 'center' }}>
+              <Glyph name="check" size={34} color={accents.mint} stroke={2.5} />
+            </View>
+            <Text style={{ fontSize: 22, fontWeight: '700' }}>{t('check.doneTitle', { place: place.data?.name })}</Text>
+            <Text style={[s.muted, { fontSize: 14, textAlign: 'center' }]}>{t('check.summary', { corrected: changes.corrected, gone: changes.gone })}</Text>
+            <Button label={t('common.done')} style={{ alignSelf: 'stretch', marginTop: 12 }} onPress={nav.back} />
+          </View>
+        )}
+        {list && list.length === 0 && <Empty>{t('place.empty')}</Empty>}
+      </ScrollView>
+    </View>
+  );
+}

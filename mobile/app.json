@@ -34,7 +34,23 @@
             "usesCleartextTraffic": true
           }
         }
-      ]
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Fooddex uses the camera to scan barcodes and box labels.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Fooddex uses your location to pick the store you are in."
+        }
+      ],
+      "expo-font"
     ]
   }
 }

@@ -1,9 +1,9 @@
 import { accents, ApiError, brand, createClient, dark, radii } from '@fooddex/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { saveSession, serverUrl } from './api';
-import { Icon } from './ui';
+import { Icon, Text } from './ui';
 
 /** Fooddex Cloud's address, once it exists; until then the cloud choice says it isn't open yet. */
 const CLOUD_URL = process.env.EXPO_PUBLIC_FOODDEX_CLOUD_URL ?? '';

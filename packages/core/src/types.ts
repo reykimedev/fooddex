@@ -31,6 +31,7 @@ export const Product = z.object({
   image_url: z.string().nullable(),
   min_stock: z.number(),
   list_id: z.number().nullable(),
+  auto_list: z.boolean(),
   source: z.string(),
   in_stock: z.number(),
 });
