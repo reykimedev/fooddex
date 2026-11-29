@@ -397,3 +397,43 @@ test('a copy saved before item types existed still loads', async () => {
   await engine.load();
   assert.deepEqual(engine.view.types, {});
 });
+
+const categoryRow = (key: string, name_de: string, position: number, starter = true) => ({
+  uid: `c-${key}`,
+  key,
+  name_de,
+  name_en: key,
+  icon: null,
+  colour: null,
+  position,
+  starter,
+  hidden: false,
+});
+
+test('categories: typed names are keys, own ones are made, merged, ordered and deleted', () => {
+  const t = kitchen();
+  t.categories['c-Dairy'] = categoryRow('Dairy', 'Milchprodukte', 0);
+  t.categories['c-Snacks'] = categoryRow('Snacks', 'Snacks', 1);
+  t.categories['c-Other'] = categoryRow('Other', 'Sonstiges', 2);
+  const aliases: Record<string, string> = {};
+  applyLocal(t, action('product.create', 'gouda', { name: 'Gouda', category: 'milchprodukte' }), aliases);
+  assert.equal(t.products.gouda.category, 'Dairy');
+
+  applyLocal(t, action('category.create', 'party', { name_de: 'Party' }), aliases);
+  applyLocal(t, action('category.create', 'party2', { name_de: 'party' }), aliases);
+  assert.equal(aliases.party2, 'party');
+  assert.equal(t.categories.party.position, 3);
+  applyLocal(t, action('entry.create', 'balloons', { list_uid: 'l', name: 'Balloons', category: 'Party' }), aliases);
+  applyLocal(t, action('entry.create', 'crisps', { list_uid: 'l', name: 'Crisps', category: 'Snacks' }), aliases);
+  applyLocal(t, action('category.update', 'party', { position: 0 }), aliases);
+  applyLocal(t, action('category.update', 'c-Snacks', { position: 5 }), aliases);
+  assert.deepEqual(sortEntries(t, [t.entries.balloons, t.entries.crisps], null).map((g) => g.title), ['Party', 'Snacks']);
+
+  applyLocal(t, action('category.delete', 'party', { into_uid: 'c-Snacks' }), aliases);
+  assert.equal(t.categories.party, undefined);
+  assert.equal(t.entries.balloons.category, 'Snacks');
+  applyLocal(t, action('category.delete', 'c-Dairy', {}), aliases);
+  assert.equal(t.categories['c-Dairy'].hidden, true);
+  applyLocal(t, action('category.delete', 'c-Other', {}), aliases);
+  assert.ok(t.categories['c-Other']);
+});
