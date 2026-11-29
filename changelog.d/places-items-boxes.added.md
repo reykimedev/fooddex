@@ -1,2 +1,2 @@
-- Places: change an item's icon and colour right from the place, "Add a box" next to "Scan items in", and a new item catalog page with all items as tiles by category.
-- 60 new line icons for fruit, vegetables, mushrooms, herbs, meat, drinks, household and bathroom items.
+Places and items: change an item's icon and colour right from a place, add boxes with "Add a box" next to
+"Scan items in", and browse every item in the new item catalog. 60 new line icons for food and household items.
