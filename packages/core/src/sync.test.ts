@@ -214,3 +214,42 @@ test('sorting by aisle matches the server rules', () => {
   assert.equal(groups.at(-1)!.only_at, 'Coop');
   assert.deepEqual(sortEntries(t, entries, null).map((g) => g.title), ['Dairy', 'Fruit and veg', 'Household', 'Other']);
 });
+
+test('the offline client answers the screens from the copy and queues their changes', async () => {
+  const { createOfflineClient } = await import('./sync/local.ts');
+  const server = fakeServer((t) => {
+    withList(t);
+    t.places.p = { uid: 'p', id: 7, name: 'Fridge', kind: 'place', parent_uid: null, icon: 'milk', colour: 'sky', label_code: 'FDX-1', check_every_days: null, last_checked_at: null, position: 0 };
+    t.products.m = { uid: 'm', id: 3, name: 'Milk 1 l', barcode: '7610000000000', brand: null, category: 'Dairy', icon: null, colour: null, min_stock: 0, list_uid: null, source: 'manual' };
+    t.stock.s = { uid: 's', id: 9, product_uid: 'm', place_uid: 'p', quantity: 1, unit: 'pcs', expires_on: '2026-12-01', opened_on: null };
+  });
+  const engine = new SyncEngine({ storage: memoryStorage(), transport: server, newUid: uid });
+  const unreachable = new Proxy({}, { get: () => () => Promise.reject(new TypeError('Network request failed')) });
+  const api = createOfflineClient(unreachable as never, engine, { today: () => new Date('2026-11-29T10:00:00Z') });
+  await engine.sync();
+  server.setOffline(true);
+
+  const fridge = await api.place(7);
+  assert.equal(fridge.stock[0].product_name, 'Milk 1 l');
+  assert.equal(fridge.stock[0].days_left, 2);
+  assert.equal((await api.overview()).use_soon.length, 1);
+  assert.equal((await api.placeByLabel('FDX-1')).id, 7);
+  assert.equal((await api.byBarcode('7610000000000')).found, 'local');
+
+  const used = await api.useStock(9);
+  assert.equal(used.left, 0);
+  assert.equal(used.added_to_list?.name, 'Milk 1 l');
+  const bread = await api.addEntry(1, { name: 'Bread', category: 'Bakery' });
+  assert.ok(bread.id < 0, 'made offline: a temporary id');
+  await api.updateEntry(bread.id, { done: true });
+  const list = await api.list(1);
+  assert.deepEqual(list.groups.map((g) => g.title), ['Bakery', 'Dairy']);
+  assert.equal(list.open_count, 1);
+  assert.equal(engine.status.pending, 3);
+
+  server.setOffline(false);
+  await engine.sync();
+  assert.equal(engine.status.pending, 0);
+  assert.equal(names(server.tables).join(), 'Bread,Milk 1 l');
+  assert.equal((await api.list(1)).groups.find((g) => g.title === 'Bakery')?.entries[0].done, true);
+});

@@ -145,6 +145,11 @@ export class SyncEngine {
     return this.viewCache;
   }
 
+  /** A fresh uid, for a row an action will create. */
+  newId(): string {
+    return this.newUid();
+  }
+
   /** The uid a row ended up with (after a merge the server or the phone made). */
   resolve(uid: string): string {
     return this.state.aliases[uid] ?? uid;

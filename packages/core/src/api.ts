@@ -26,8 +26,15 @@ const SyncPush = z.object({
 });
 
 export class ApiError extends Error {
-  constructor(public status: number, public code: string, message: string, public details?: { field: string; message: string }[]) {
+  status: number;
+  code: string;
+  details?: { field: string; message: string }[];
+
+  constructor(status: number, code: string, message: string, details?: { field: string; message: string }[]) {
     super(message);
+    this.status = status;
+    this.code = code;
+    this.details = details;
   }
 }
 
