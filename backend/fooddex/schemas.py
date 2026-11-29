@@ -83,6 +83,9 @@ class ProductPatch(ProductDetails):
     list_id: int | None = None
     auto_list: bool | None = None
     type_id: int | None = None
+    brand: str | None = Field(default=None, max_length=120)
+    # True: sold anywhere, whatever its brand's or type's store rules say.
+    sold_anywhere: bool | None = None
 
 
 class TypeIn(In):
@@ -149,6 +152,9 @@ class ListPatch(In):
     auto_store: bool | None = None
 
 
+ChainKind = Literal["supermarket", "discounter", "convenience", "department", "drugstore", "diy", "online", "specialty"]
+
+
 class ChainIn(In):
     name: str = Field(min_length=1, max_length=80)
     colour: Colour = "mint"
@@ -157,6 +163,8 @@ class ChainIn(In):
 class ChainPatch(In):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     colour: Colour | None = None
+    kind: ChainKind | None = None
+    website: str | None = Field(default=None, max_length=200, pattern=r"^https://")
 
 
 class StoreIn(In):
@@ -170,6 +178,7 @@ class StorePatch(In):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
+    address: str | None = Field(default=None, max_length=200)
 
 
 class AisleIn(In):
@@ -227,6 +236,8 @@ class EntryPatch(In):
     # None clears the amount ("some").
     amount: float | None = Field(default=None, gt=0, le=100000)
     unit: Unit | None = None
+    # Ticked off in this branch: remembered for "where to get it".
+    store_id: int | None = None
 
 
 # Sync: actions a phone queued while offline. References use uids, so rows made offline can be named.
@@ -256,6 +267,8 @@ ACTION_TYPES = (
     "category.create",
     "category.update",
     "category.delete",
+    "rule.create",
+    "rule.delete",
 )
 
 
@@ -303,6 +316,8 @@ class SyncEntryUpdate(In):
     product_uid: Uid | None = None
     amount: float | None = Field(default=None, gt=0, le=100000)
     unit: Unit | None = None
+    # Ticked off in this branch: remembered for "where to get it".
+    store_uid: Uid | None = None
 
 
 class SyncProductCreate(ProductDetails):
@@ -426,3 +441,43 @@ class SyncCategoryUpdate(CategoryPatch):
 class SyncCategoryDelete(In):
     # Where the household's own category's items go; "Other" when left out.
     into_uid: Uid | None = None
+
+
+# Where items are sold (fooddex.availability)
+
+RuleKind = Literal["only", "never", "out_today"]
+
+
+class BrandIn(In):
+    name: str = Field(min_length=1, max_length=120)
+    off_tag: str | None = Field(default=None, max_length=120)
+
+
+class BrandPatch(In):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    # The chains its products are sold at; [] means anywhere.
+    chain_ids: list[int] | None = Field(default=None, max_length=50)
+
+
+class RuleIn(In):
+    """One place (chain or branch), one kind, one subject."""
+
+    chain_id: int | None = None
+    store_id: int | None = None
+    kind: RuleKind
+    brand_id: int | None = None
+    product_id: int | None = None
+    type_id: int | None = None
+    item: str | None = Field(default=None, min_length=1, max_length=160)
+    off_tag: str | None = Field(default=None, max_length=120)
+
+
+class SyncRuleCreate(In):
+    chain_uid: Uid | None = None
+    store_uid: Uid | None = None
+    kind: RuleKind
+    brand_uid: Uid | None = None
+    product_uid: Uid | None = None
+    type_uid: Uid | None = None
+    item: str | None = Field(default=None, min_length=1, max_length=160)
+    off_tag: str | None = Field(default=None, max_length=120)
