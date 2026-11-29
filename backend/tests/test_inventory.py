@@ -1,0 +1,117 @@
+from datetime import date, timedelta
+
+import httpx
+
+from fooddex import off
+
+
+def test_healthz(client):
+    assert client.get("/healthz").get_json() == {"status": "ok"}
+
+
+def test_add_tops_up_same_batch(client, fridge, milk):
+    body = {"product_id": milk["id"], "place_id": fridge["id"], "quantity": 2}
+    a = client.post("/api/stock", json=body).get_json()
+    b = client.post("/api/stock", json=body).get_json()
+    assert a["id"] == b["id"]
+    assert b["quantity"] == 4
+
+
+def test_different_expiry_is_a_new_batch(client, fridge, milk):
+    base = {"product_id": milk["id"], "place_id": fridge["id"]}
+    a = client.post("/api/stock", json=base | {"expires_on": "2030-01-01"}).get_json()
+    b = client.post("/api/stock", json=base | {"expires_on": "2030-02-01"}).get_json()
+    assert a["id"] != b["id"]
+
+
+def test_using_the_last_one_adds_it_to_the_list(client, fridge, milk):
+    item = client.post("/api/stock", json={"product_id": milk["id"], "place_id": fridge["id"]}).get_json()
+    r = client.post(f"/api/stock/{item['id']}/use", json={}).get_json()
+    assert r["left"] == 0
+    assert r["added_to_list"]["name"] == "Milk 1 l"
+    assert r["added_to_list"]["reason"] == "used_up"
+    lists = client.get("/api/lists").get_json()
+    assert lists[0]["open_count"] == 1
+
+
+def test_no_duplicate_list_entry(client, fridge, milk):
+    for _ in range(2):
+        item = client.post("/api/stock", json={"product_id": milk["id"], "place_id": fridge["id"]}).get_json()
+        client.post(f"/api/stock/{item['id']}/use", json={})
+    assert client.get("/api/lists").get_json()[0]["open_count"] == 1
+
+
+def test_minimum_stock_restocks(client, fridge):
+    p = client.post("/api/products", json={"name": "Coffee beans", "min_stock": 1}).get_json()
+    item = client.post("/api/stock", json={"product_id": p["id"], "place_id": fridge["id"], "quantity": 2}).get_json()
+    r = client.post(f"/api/stock/{item['id']}/use", json={}).get_json()
+    assert r["left"] == 1
+    assert r["added_to_list"]["reason"] == "restock"
+
+
+def test_overview_use_soon(client, fridge, milk):
+    soon = (date.today() + timedelta(days=1)).isoformat()
+    client.post("/api/stock", json={"product_id": milk["id"], "place_id": fridge["id"], "expires_on": soon})
+    o = client.get("/api/overview").get_json()
+    assert o["item_count"] == 1
+    assert o["use_soon"][0]["days_left"] == 1
+    places = client.get("/api/places").get_json()
+    assert places[0]["item_count"] == 1
+    assert places[0]["use_soon_count"] == 1
+
+
+def test_box_label_opens_box(client, fridge):
+    client.post(
+        "/api/places", json={"name": "Box C3", "kind": "box", "parent_id": fridge["id"], "label_code": "fdx-c3"}
+    )
+    r = client.get("/api/places/by-label/fdx-c3")
+    assert r.status_code == 200
+    assert r.get_json()["name"] == "Box C3"
+
+
+def test_validation_error_format(client):
+    r = client.post("/api/places", json={"name": ""})
+    assert r.status_code == 422
+    err = r.get_json()["error"]
+    assert err["code"] == "invalid"
+    assert err["details"][0]["field"] == "name"
+
+
+def test_known_barcode(client, milk):
+    r = client.get("/api/products/barcode/7610000000000")
+    assert r.get_json()["found"] == "local"
+
+
+def test_unknown_barcode_without_lookup(client):
+    r = client.get("/api/products/barcode/12345678")
+    assert r.status_code == 404
+
+
+def test_off_lookup_parses_product():
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={
+                "status": 1,
+                "product": {
+                    "product_name": "Vollmilch",
+                    "quantity": "1 l",
+                    "brands": "Brand A, Brand B",
+                    "categories_tags": ["en:beverages", "en:dairies"],
+                },
+            },
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    info = off.lookup("https://off.test", "7610000000000", client)
+    assert info["name"] == "Vollmilch 1 l"
+    assert info["brand"] == "Brand A"
+    assert info["category"] == "Dairy"
+
+
+def test_off_lookup_fails_quietly():
+    def handler(request):
+        raise httpx.ConnectError("offline")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    assert off.lookup("https://off.test", "7610000000000", client) is None
