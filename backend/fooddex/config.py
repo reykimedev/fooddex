@@ -27,3 +27,6 @@ class Settings(BaseSettings):
     open_prices_base_url: str = "https://prices.openfoodfacts.org"
     # Add the built-in Swiss chains (Migros, Coop, Denner, ...) to a household that never had them.
     builtin_stores: bool = True
+    # Address search for store branches (OpenStreetMap Nominatim). On unless switched off.
+    geocode_enabled: bool = True
+    geocode_base_url: str = "https://nominatim.openstreetmap.org"

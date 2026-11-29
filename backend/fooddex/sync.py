@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from fooddex import live
 from fooddex.models import (
     Aisle,
+    Brand,
     ItemPlacement,
     ItemType,
     ListEntry,
@@ -29,6 +30,7 @@ from fooddex.models import (
     StockItem,
     Store,
     StoreChain,
+    StoreRule,
     SyncAction,
     SyncAlias,
     Synced,
@@ -48,6 +50,8 @@ TABLES: dict[str, type[Synced]] = {
     "aisles": Aisle,
     "placements": ItemPlacement,
     "entries": ListEntry,
+    "brands": Brand,
+    "rules": StoreRule,
 }
 NAMES = {model: name for name, model in TABLES.items()}
 _BY_TABLE = {model.__tablename__: model for model in TABLES.values()}  # type: ignore[attr-defined]

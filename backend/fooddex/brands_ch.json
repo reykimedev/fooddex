@@ -1,0 +1,328 @@
+{
+ "_comment": "Brands sold only at some chains (chain keys from stores_ch.json). Draft: every entry still to be checked. Keys never change once shipped.",
+ "brands": [
+  {
+   "key": "m-budget",
+   "name": "M-Budget",
+   "off_tag": "m-budget",
+   "chains": [
+    "migros",
+    "migrolino",
+    "migros-online"
+   ]
+  },
+  {
+   "key": "m-classic",
+   "name": "M-Classic",
+   "off_tag": "m-classic",
+   "chains": [
+    "migros",
+    "migrolino",
+    "migros-online"
+   ]
+  },
+  {
+   "key": "migros-bio",
+   "name": "Migros Bio",
+   "off_tag": "migros-bio",
+   "chains": [
+    "migros",
+    "migrolino",
+    "migros-online"
+   ]
+  },
+  {
+   "key": "annas-best",
+   "name": "Anna's Best",
+   "off_tag": "annas-best",
+   "chains": [
+    "migros",
+    "migrolino",
+    "migros-online"
+   ]
+  },
+  {
+   "key": "heidi",
+   "name": "Heidi",
+   "off_tag": "heidi",
+   "chains": [
+    "migros",
+    "migrolino",
+    "migros-online"
+   ]
+  },
+  {
+   "key": "selection",
+   "name": "Sélection",
+   "off_tag": "selection",
+   "chains": [
+    "migros",
+    "migrolino",
+    "migros-online"
+   ]
+  },
+  {
+   "key": "v-love",
+   "name": "V-Love",
+   "off_tag": "v-love",
+   "chains": [
+    "migros",
+    "migrolino",
+    "migros-online"
+   ]
+  },
+  {
+   "key": "aproz",
+   "name": "Aproz",
+   "off_tag": "aproz",
+   "chains": [
+    "migros",
+    "migrolino",
+    "migros-online"
+   ]
+  },
+  {
+   "key": "frey",
+   "name": "Frey",
+   "off_tag": "frey",
+   "chains": [
+    "migros",
+    "migrolino",
+    "migros-online"
+   ]
+  },
+  {
+   "key": "elsa",
+   "name": "Elsa",
+   "off_tag": "elsa",
+   "chains": [
+    "migros",
+    "migrolino",
+    "migros-online"
+   ]
+  },
+  {
+   "key": "jowa",
+   "name": "Jowa",
+   "off_tag": "jowa",
+   "chains": [
+    "migros",
+    "migrolino",
+    "migros-online"
+   ]
+  },
+  {
+   "key": "coop",
+   "name": "Coop",
+   "off_tag": "coop",
+   "chains": [
+    "coop",
+    "coop-pronto",
+    "coop-online"
+   ]
+  },
+  {
+   "key": "naturaplan",
+   "name": "Naturaplan",
+   "off_tag": "naturaplan",
+   "chains": [
+    "coop",
+    "coop-pronto",
+    "coop-online"
+   ]
+  },
+  {
+   "key": "prix-garantie",
+   "name": "Prix Garantie",
+   "off_tag": "prix-garantie",
+   "chains": [
+    "coop",
+    "coop-pronto",
+    "coop-online"
+   ]
+  },
+  {
+   "key": "qualite-prix",
+   "name": "Qualité & Prix",
+   "off_tag": "qualite-prix",
+   "chains": [
+    "coop",
+    "coop-pronto",
+    "coop-online"
+   ]
+  },
+  {
+   "key": "fine-food",
+   "name": "Fine Food",
+   "off_tag": "fine-food",
+   "chains": [
+    "coop",
+    "coop-pronto",
+    "coop-online"
+   ]
+  },
+  {
+   "key": "karma",
+   "name": "Karma",
+   "off_tag": "karma",
+   "chains": [
+    "coop",
+    "coop-pronto",
+    "coop-online"
+   ]
+  },
+  {
+   "key": "betty-bossi",
+   "name": "Betty Bossi",
+   "off_tag": "betty-bossi",
+   "chains": [
+    "coop",
+    "coop-pronto",
+    "coop-online"
+   ]
+  },
+  {
+   "key": "naturafarm",
+   "name": "Naturafarm",
+   "off_tag": "naturafarm",
+   "chains": [
+    "coop",
+    "coop-pronto",
+    "coop-online"
+   ]
+  },
+  {
+   "key": "pro-montagna",
+   "name": "Pro Montagna",
+   "off_tag": "pro-montagna",
+   "chains": [
+    "coop",
+    "coop-pronto",
+    "coop-online"
+   ]
+  },
+  {
+   "key": "halba",
+   "name": "Halba",
+   "off_tag": "halba",
+   "chains": [
+    "coop",
+    "coop-pronto",
+    "coop-online"
+   ]
+  },
+  {
+   "key": "milbona",
+   "name": "Milbona",
+   "off_tag": "milbona",
+   "chains": [
+    "lidl"
+   ]
+  },
+  {
+   "key": "favorina",
+   "name": "Favorina",
+   "off_tag": "favorina",
+   "chains": [
+    "lidl"
+   ]
+  },
+  {
+   "key": "cien",
+   "name": "Cien",
+   "off_tag": "cien",
+   "chains": [
+    "lidl"
+   ]
+  },
+  {
+   "key": "deluxe",
+   "name": "Deluxe",
+   "off_tag": "deluxe",
+   "chains": [
+    "lidl"
+   ]
+  },
+  {
+   "key": "chef-select",
+   "name": "Chef Select",
+   "off_tag": "chef-select",
+   "chains": [
+    "lidl"
+   ]
+  },
+  {
+   "key": "solevita",
+   "name": "Solevita",
+   "off_tag": "solevita",
+   "chains": [
+    "lidl"
+   ]
+  },
+  {
+   "key": "freeway",
+   "name": "Freeway",
+   "off_tag": "freeway",
+   "chains": [
+    "lidl"
+   ]
+  },
+  {
+   "key": "crownfield",
+   "name": "Crownfield",
+   "off_tag": "crownfield",
+   "chains": [
+    "lidl"
+   ]
+  },
+  {
+   "key": "milfina",
+   "name": "Milfina",
+   "off_tag": "milfina",
+   "chains": [
+    "aldi"
+   ]
+  },
+  {
+   "key": "nature-suisse",
+   "name": "Nature Suisse",
+   "off_tag": "nature-suisse",
+   "chains": [
+    "aldi"
+   ]
+  },
+  {
+   "key": "gourmet",
+   "name": "Gourmet",
+   "off_tag": "gourmet",
+   "chains": [
+    "aldi"
+   ]
+  },
+  {
+   "key": "denner",
+   "name": "Denner",
+   "off_tag": "denner",
+   "chains": [
+    "denner",
+    "denner-online"
+   ]
+  },
+  {
+   "key": "spar",
+   "name": "Spar",
+   "off_tag": "spar",
+   "chains": [
+    "spar"
+   ]
+  },
+  {
+   "key": "spar-natur-pur",
+   "name": "Spar Natur pur",
+   "off_tag": "spar-natur-pur",
+   "chains": [
+    "spar"
+   ]
+  }
+ ]
+}

@@ -2,6 +2,7 @@ from datetime import date
 
 from fooddex.models import (
     Aisle,
+    Brand,
     ItemPlacement,
     ItemType,
     ListEntry,
@@ -11,6 +12,7 @@ from fooddex.models import (
     StockItem,
     Store,
     StoreChain,
+    StoreRule,
 )
 
 
@@ -61,6 +63,8 @@ def product(p: Product) -> dict:
         "nova": p.nova,
         "storage": p.storage,
         "form": p.form,
+        "brand_id": p.brand_id,
+        "sold_anywhere": p.sold_anywhere,
     }
 
 
@@ -119,6 +123,7 @@ def store(s: Store) -> dict:
         "latitude": s.latitude,
         "longitude": s.longitude,
         "label": f"{s.chain.name} {s.name}" if s.chain else s.name,
+        "address": s.address,
     }
 
 
@@ -145,6 +150,7 @@ def chain(c: StoreChain) -> dict:
         "stores": [store(s) for s in c.stores],
         "builtin_key": c.builtin_key,
         "kind": c.kind,
+        "website": c.website,
     }
 
 
@@ -176,4 +182,23 @@ def shopping_list(sl: ShoppingList) -> dict:
         "position": sl.position,
         "auto_store": sl.auto_store,
         "open_count": sum(1 for e in sl.entries if not e.done),
+    }
+
+
+def brand(b: Brand, chain_ids: list[int]) -> dict:
+    return {"id": b.id, "name": b.name, "off_tag": b.off_tag, "builtin_key": b.builtin_key, "chain_ids": chain_ids}
+
+
+def rule(r: StoreRule) -> dict:
+    return {
+        "id": r.id,
+        "chain_id": r.chain_id,
+        "store_id": r.store_id,
+        "kind": r.kind,
+        "brand_id": r.brand_id,
+        "product_id": r.product_id,
+        "type_id": r.type_id,
+        "item": r.item,
+        "off_tag": r.off_tag,
+        "created_at": r.created_at.isoformat(),
     }

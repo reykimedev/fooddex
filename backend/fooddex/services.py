@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from fooddex import availability as av
 from fooddex.models import Aisle, ItemPlacement, ItemType, ListEntry, Product, ShoppingList, StockItem, Store
 from fooddex.off import FORM_CATEGORY, SHOWN_LABELS
 
@@ -339,19 +340,35 @@ def sorted_entries(s: Session, entries: list[ListEntry], store: Store | None) ->
     An item placed in an aisle goes there; otherwise frozen and tinned items go to those aisles, and the
     rest follows its category. Entries whose
     category no aisle has come last, grouped by category, A to Z. Without a store: by category.
-    Items only sold at another chain come at the very end, one group per chain.
+    Items not to be had here come at the very end (fooddex.availability): first those sold only elsewhere,
+    one group per place ("Coop, Denner"), then those this branch never has, then those out of stock today.
+    Each group says why in `away` (elsewhere | never_here | out_today) and where in `where`.
     """
+    rules = av.all_rules(s) if store else []
     aisles = store_aisles(s, store) if store else []
     placements = store_placements(s, store) if store else {}
     by_name = {a.name.lower(): a for a in aisles}
     by_category = {c: a for a in aisles for c in a.categories}
     groups: dict[tuple[int, str], dict] = {}
-    here = store.chain_id if store else None
+    away_titles = {"never_here": "Not at this branch", "out_today": "Out of stock today"}
     for e in entries:
-        if store and e.chain_id and e.chain_id != here:
-            key = (10**7, e.chain.name.lower())
+        w = av.where(rules, av.Subject.of_entry(e)) if store else None
+        why = av.verdict(w, store) if w else None
+        if why == "elsewhere":
+            names = av.only_names(s, w)  # type: ignore[arg-type]
+            title = ", ".join(names)
+            key = (10**7, title.lower())
             g = groups.setdefault(
-                key, {"title": e.chain.name, "aisle_id": None, "only_at": e.chain.name, "entries": []}
+                key,
+                {"title": title, "aisle_id": None, "only_at": title, "away": why, "where": names, "entries": []},
+            )
+            g["entries"].append(e)
+            continue
+        if why:
+            key = (10**7 + (1 if why == "never_here" else 2), why)
+            g = groups.setdefault(
+                key,
+                {"title": away_titles[why], "aisle_id": None, "only_at": None, "away": why, "where": [], "entries": []},
             )
             g["entries"].append(e)
             continue
@@ -362,10 +379,16 @@ def sorted_entries(s: Session, entries: list[ListEntry], store: Store | None) ->
         aisle = aisle or by_category.get(category)
         if aisle:
             key = (aisle.position, aisle.name)
-            g = groups.setdefault(key, {"title": aisle.name, "aisle_id": aisle.id, "only_at": None, "entries": []})
+            g = groups.setdefault(
+                key,
+                {"title": aisle.name, "aisle_id": aisle.id, "only_at": None, "away": None, "where": [], "entries": []},
+            )
         else:
             key = (10**6, category.lower())
-            g = groups.setdefault(key, {"title": category, "aisle_id": None, "only_at": None, "entries": []})
+            g = groups.setdefault(
+                key,
+                {"title": category, "aisle_id": None, "only_at": None, "away": None, "where": [], "entries": []},
+            )
         g["entries"].append(e)
     return [groups[k] for k in sorted(groups)]
 

@@ -1,7 +1,7 @@
 from flask import jsonify, request
 from sqlalchemy import select
 
-from fooddex import schemas, serialize, services
+from fooddex import availability, schemas, serialize, services
 from fooddex.api import api, body, db
 from fooddex.api.inventory import _raise
 from fooddex.errors import not_found
@@ -66,6 +66,8 @@ def get_list(lid: int):
                         "title": g["title"],
                         "aisle_id": g["aisle_id"],
                         "only_at": g["only_at"],
+                        "away": g["away"],
+                        "where": g["where"],
                         "entries": [serialize.entry(e) for e in g["entries"]],
                     }
                     for g in groups
@@ -112,6 +114,9 @@ def update_entry(eid: int):
             s.get(Product, fields["product_id"]) or _raise(not_found("Product"))
         if "amount" in fields or "unit" in fields:
             services.apply_amount(e, fields.pop("amount", e.amount), fields.pop("unit", None))
+        store_id = fields.pop("store_id", None)
+        if fields.get("done") and not e.done and store_id is not None:
+            availability.record_purchase(s, e, s.get(Store, store_id) or _raise(not_found("Store")))
         for k, v in fields.items():
             setattr(e, k, v)
         s.flush()
