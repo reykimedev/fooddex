@@ -2,6 +2,8 @@ import { ApiError, type Client } from '../api.ts';
 import type {
   Aisle,
   Chain,
+  ItemType,
+  ItemTypeDetail,
   ListDetail,
   ListEntry,
   Overview,
@@ -16,7 +18,7 @@ import type {
 } from '../types.ts';
 import type { ActionData, ActionType } from './actions.ts';
 import type { SyncEngine } from './engine.ts';
-import type { AisleRow, EntryRow, ListRow, PlaceRow, PlacementRow, ProductRow, StockRow, StoreRow, TableName, Tables } from './rows.ts';
+import type { AisleRow, EntryRow, ListRow, PlaceRow, PlacementRow, ProductRow, StockRow, StoreRow, TableName, Tables, TypeRow } from './rows.ts';
 import { sortEntries, storeAisles } from './sorting.ts';
 
 /**
@@ -126,7 +128,48 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     auto_list: p.auto_list ?? true,
     source: p.source,
     in_stock: inStock(t, p.uid),
+    type_id: idOf(p.type_uid ? t.types[p.type_uid] : null),
+    type_name_de: (p.type_uid && t.types[p.type_uid]?.name_de) || null,
+    type_name_en: (p.type_uid && t.types[p.type_uid]?.name_en) || null,
+    package_amount: p.package_amount ?? null,
+    package_unit: p.package_unit ?? null,
+    off_categories: p.off_categories ?? [],
+    labels: p.labels ?? [],
+    allergens: p.allergens ?? [],
+    traces: p.traces ?? [],
+    nutrition: p.nutrition ?? {},
+    nutriscore: p.nutriscore ?? null,
+    nova: p.nova ?? null,
+    storage: p.storage ?? null,
+    form: p.form ?? null,
   });
+  const typeOut = (t: Tables, x: TypeRow): ItemType => {
+    const products = Object.values(t.products).filter((p) => p.type_uid === x.uid);
+    return {
+      id: idOf(x)!,
+      key: x.key,
+      name_de: x.name_de,
+      name_en: x.name_en,
+      category: x.category,
+      icon: x.icon,
+      colour: x.colour as ItemType['colour'],
+      off_tags: x.off_tags ?? [],
+      form: x.form,
+      min_stock: x.min_stock,
+      auto_list: x.auto_list,
+      list_id: idOf(x.list_uid ? t.lists[x.list_uid] : null),
+      preferred_product_id: idOf(x.preferred_product_uid ? t.products[x.preferred_product_uid] : null),
+      hidden: x.hidden,
+      product_count: products.length,
+      in_stock: products.reduce((n, p) => n + inStock(t, p.uid), 0),
+      unit: x.unit ?? null,
+    };
+  };
+  const typeDetail = (t: Tables, x: TypeRow): ItemTypeDetail => ({
+    ...typeOut(t, x),
+    products: Object.values(t.products).filter((p) => p.type_uid === x.uid).sort(byName).map((p) => productOut(t, p)),
+  });
+  const byType = (a: TypeRow, b: TypeRow) => a.category.localeCompare(b.category) || a.name_de.localeCompare(b.name_de);
   const stockOut = (t: Tables, s: StockRow): StockItem => {
     const product = t.products[s.product_uid];
     const place = t.places[s.place_uid];
@@ -159,6 +202,12 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       reason: e.reason,
       chain_id: idOf(chain),
       chain_name: chain?.name ?? null,
+      type_id: idOf(e.type_uid ? t.types[e.type_uid] : null),
+      product_name: (e.product_uid && t.products[e.product_uid]?.name) || null,
+      form: e.form ?? null,
+      labels: e.labels ?? [],
+      amount: e.amount ?? null,
+      unit: e.unit ?? null,
     };
   };
   const storeOut = (t: Tables, s: StoreRow): Store => {
@@ -273,7 +322,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       local(
         (t) =>
           Object.values(t.products)
-            .filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()))
+            .filter((p) => !q || `${p.name} ${p.brand ?? ''}`.toLowerCase().includes(q.toLowerCase()))
             .sort(byName)
             .slice(0, q ? 50 : 1000)
             .map((p) => productOut(t, p)),
@@ -281,7 +330,11 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       ),
     product: (id) => local((t) => productOut(t, t.products[uidFor(t, 'products', id)]), () => online.product(id)),
     updateProduct: async (id, patch) => {
-      const uid = await queue('product.update', patch, uidFor(engine.view, 'products', id));
+      const t = engine.view;
+      const { type_id, ...rest } = patch;
+      const data: ActionData['product.update'] = { ...rest };
+      if (type_id !== undefined) data.type_uid = type_id == null ? null : uidFor(t, 'types', type_id);
+      const uid = await queue('product.update', data, uidFor(t, 'products', id));
       return after((v) => productOut(v, v.products[uid]));
     },
     createProduct: async (p) => {
@@ -296,6 +349,11 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
         min_stock: p.min_stock,
         auto_list: p.auto_list,
         list_uid: p.list_id != null ? uidFor(t, 'lists', p.list_id) : null,
+        type_uid: p.type_id != null ? uidFor(t, 'types', p.type_id) : undefined,
+        form: p.form,
+        labels: p.labels,
+        package_amount: p.package_amount,
+        package_unit: p.package_unit,
       });
       return after((v) => productOut(v, v.products[uid]));
     },
@@ -389,14 +447,20 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
         category: e.category,
         product_uid: e.product_id != null ? uidFor(t, 'products', e.product_id) : null,
         chain_uid: e.chain_id != null ? uidFor(t, 'chains', e.chain_id) : null,
+        type_uid: e.type_id != null ? uidFor(t, 'types', e.type_id) : null,
+        form: e.form,
+        labels: e.labels,
+        amount: e.amount,
+        unit: e.unit,
       });
       return after((v) => entryOut(v, v.entries[engine.resolve(uid)]));
     },
     updateEntry: async (id, e) => {
       const t = engine.view;
-      const { chain_id, ...rest } = e;
+      const { chain_id, product_id, ...rest } = e;
       const data: ActionData['entry.update'] = { ...rest };
       if (chain_id !== undefined) data.chain_uid = chain_id == null ? null : uidFor(t, 'chains', chain_id);
+      if (product_id !== undefined) data.product_uid = product_id == null ? null : uidFor(t, 'products', product_id);
       const uid = await queue('entry.update', data, uidFor(t, 'entries', id));
       return after((v) => entryOut(v, v.entries[uid]));
     },
@@ -464,5 +528,50 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     orderAisles: thenSync(online.orderAisles),
     placeItem: thenSync(online.placeItem),
     unplaceItem: thenSync(online.unplaceItem),
+
+    // Item types: read and changed offline. Suggestions need the server's matching, so they stay online.
+    types: (q = '', withHidden = false) =>
+      local(
+        (t) => {
+          const n = q.toLowerCase();
+          return Object.values(t.types)
+            .filter((x) => (withHidden || !x.hidden) && (!n || x.name_de.toLowerCase().includes(n) || x.name_en.toLowerCase().includes(n)))
+            .sort(byType)
+            .map((x) => typeOut(t, x));
+        },
+        () => online.types(q, withHidden),
+      ),
+    itemType: (id) => local((t) => typeDetail(t, t.types[uidFor(t, 'types', id)]), () => online.itemType(id)),
+    createType: async (x) => {
+      const t = engine.view;
+      const { list_id, ...rest } = x;
+      const uid = await queue('type.create', { ...rest, list_uid: list_id != null ? uidFor(t, 'lists', list_id) : null });
+      return after((v) => typeOut(v, v.types[engine.resolve(uid)]));
+    },
+    updateType: async (id, x) => {
+      const t = engine.view;
+      const { list_id, preferred_product_id, ...rest } = x;
+      const data: ActionData['type.update'] = { ...rest };
+      if (list_id !== undefined) data.list_uid = list_id == null ? null : uidFor(t, 'lists', list_id);
+      if (preferred_product_id !== undefined)
+        data.preferred_product_uid = preferred_product_id == null ? null : uidFor(t, 'products', preferred_product_id);
+      const uid = await queue('type.update', data, uidFor(t, 'types', id));
+      return after((v) => typeDetail(v, v.types[uid]));
+    },
+    deleteType: async (id) => {
+      await queue('type.delete', {}, uidFor(engine.view, 'types', id));
+    },
+    typeProducts: (typeId) =>
+      local(
+        (t) => {
+          const uid = uidFor(t, 'types', typeId);
+          return Object.values(t.products).filter((p) => p.type_uid === uid).sort(byName).map((p) => productOut(t, p));
+        },
+        () => online.typeProducts(typeId),
+      ),
+    untypedProducts: () =>
+      local((t) => Object.values(t.products).filter((p) => !p.type_uid).sort(byName).map((p) => productOut(t, p)), online.untypedProducts),
+    typeSuggestions: online.typeSuggestions,
+    assignTypes: thenSync(online.assignTypes),
   };
 }

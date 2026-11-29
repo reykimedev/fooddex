@@ -1,4 +1,6 @@
-import { removeRow, type EntryRow, type ProductRow, type StockRow, type Tables } from './rows.ts';
+import { removeRow, type EntryRow, type ProductRow, type StockRow, type Tables, type TypeRow } from './rows.ts';
+import { itemKey } from './sorting.ts';
+import { shownLabels } from '../types.ts';
 
 /** The changes a phone can make offline, with the data each one carries (see backend/fooddex/api/sync.py). */
 export type ActionData = {
@@ -6,8 +8,24 @@ export type ActionData = {
   'list.update': { name?: string; auto_store?: boolean };
   'list.delete': Record<string, never>;
   'list.clear_done': { entry_uids: string[] };
-  'entry.create': { list_uid: string; name: string; note?: string; category?: string; product_uid?: string | null; chain_uid?: string | null };
-  'entry.update': { name?: string; note?: string; category?: string; done?: boolean; chain_uid?: string | null };
+  'entry.create': {
+    list_uid: string;
+    name: string;
+    note?: string;
+    category?: string;
+    product_uid?: string | null;
+    chain_uid?: string | null;
+    type_uid?: string | null;
+  } & EntryExtras;
+  'entry.update': {
+    name?: string;
+    note?: string;
+    category?: string;
+    done?: boolean;
+    chain_uid?: string | null;
+    /** Another product of the type, or null for any. */
+    product_uid?: string | null;
+  } & EntryExtras;
   'entry.delete': Record<string, never>;
   'product.create': {
     name: string;
@@ -19,7 +37,8 @@ export type ActionData = {
     min_stock?: number;
     auto_list?: boolean;
     list_uid?: string | null;
-  };
+    type_uid?: string | null;
+  } & ProductDetails;
   'product.update': {
     name?: string;
     category?: string;
@@ -28,7 +47,11 @@ export type ActionData = {
     min_stock?: number;
     auto_list?: boolean;
     list_uid?: string | null;
-  };
+    type_uid?: string | null;
+  } & ProductDetails;
+  'type.create': TypeFields & { name_de: string; list_uid?: string | null };
+  'type.update': TypeFields & { list_uid?: string | null; preferred_product_uid?: string | null; hidden?: boolean };
+  'type.delete': Record<string, never>;
   'place.create': {
     name: string;
     kind?: 'place' | 'box';
@@ -46,6 +69,32 @@ export type ActionData = {
   'stock.move': { place_uid: string };
 };
 export type ActionType = keyof ActionData;
+
+type EntryExtras = { form?: string | null; labels?: string[]; amount?: number | null; unit?: string | null };
+/** What Open Food Facts fills in on a product; all editable. */
+export type ProductDetails = {
+  package_amount?: number | null;
+  package_unit?: string | null;
+  labels?: string[];
+  allergens?: string[];
+  traces?: string[];
+  nutrition?: Record<string, number>;
+  nutriscore?: string | null;
+  nova?: number | null;
+  storage?: string | null;
+  form?: string | null;
+};
+type TypeFields = {
+  name_de?: string;
+  name_en?: string;
+  category?: string;
+  icon?: string | null;
+  colour?: string | null;
+  form?: string | null;
+  off_tags?: string[];
+  min_stock?: number;
+  auto_list?: boolean;
+};
 
 export type Action<T extends ActionType = ActionType> = {
   /** Made once on the phone; the server applies each id only once. */
@@ -91,6 +140,80 @@ function inStock(t: Tables, productUid: string): number {
     .reduce((sum, s) => sum + s.quantity, 0);
 }
 
+/** Every product of the type together: 1 whole milk and 1 UHT milk are 2 milk. */
+function typeInStock(t: Tables, typeUid: string): number {
+  return Object.values(t.stock)
+    .filter((s) => t.products[s.product_uid]?.type_uid === typeUid)
+    .reduce((sum, s) => sum + s.quantity, 0);
+}
+
+/** A typed "Milch" or "milk" names the Milk type (as services.type_by_name). */
+export function typeByName(t: Tables, name: string): TypeRow | undefined {
+  const key = itemKey(name);
+  return Object.values(t.types).find((x) => !x.hidden && (itemKey(x.name_de) === key || itemKey(x.name_en) === key));
+}
+
+const keepShown = (labels: string[] | undefined) => (labels ?? []).filter((l) => l in shownLabels);
+
+function rule(autoList: boolean | undefined, minStock: number, left: number): 'used_up' | 'restock' | null {
+  if (autoList === false) return null;
+  if (left <= 0) return 'used_up';
+  if (minStock && left <= minStock) return 'restock';
+  return null;
+}
+
+/** Putting a product into a type hands restocking to the type, unless the same change sets its own rule. */
+function handToType(p: ProductRow, typeUid: string | null, d: { auto_list?: boolean; min_stock?: number }): ProductRow {
+  if (!typeUid || p.type_uid) return { ...p, type_uid: typeUid };
+  const ownMinimum = (d.min_stock ?? 0) > 0;
+  return {
+    ...p,
+    type_uid: typeUid,
+    auto_list: d.auto_list !== undefined || ownMinimum ? p.auto_list : false,
+    min_stock: d.min_stock !== undefined ? p.min_stock : 0,
+  };
+}
+
+/** One open entry per type (as services.put_type_on_list); a wanted product is added to an open one. */
+function putTypeOnList(t: Tables, type: TypeRow, reason: 'used_up' | 'restock', product: ProductRow | null, entryUid: string | null): string | null {
+  const listUid = type.list_uid && t.lists[type.list_uid] ? type.list_uid : restockList(t, { list_uid: null } as ProductRow);
+  if (!listUid) return null;
+  const open = Object.values(t.entries).find((e) => e.list_uid === listUid && e.type_uid === type.uid && !e.done);
+  if (open) {
+    if (product && !open.product_uid) {
+      t.entries[open.uid] = { ...open, product_uid: product.uid, form: open.form ?? product.form ?? null, labels: open.labels?.length ? open.labels : keepShown(product.labels) };
+    }
+    return null;
+  }
+  if (!entryUid) return null;
+  const linked = product ?? (type.preferred_product_uid ? t.products[type.preferred_product_uid] : undefined) ?? null;
+  t.entries[entryUid] = {
+    uid: entryUid,
+    list_uid: listUid,
+    product_uid: linked?.uid ?? null,
+    type_uid: type.uid,
+    chain_uid: null,
+    name: type.name_de,
+    note: '',
+    category: type.category,
+    form: linked?.form ?? type.form ?? null,
+    labels: linked ? keepShown(linked.labels) : [],
+    done: false,
+    reason,
+  };
+  return entryUid;
+}
+
+/** Bringing a product home ticks off its own open entries and its type's that don't ask for another product. */
+function tickBought(t: Tables, p: ProductRow): void {
+  for (const e of Object.values(t.entries)) {
+    if (e.done) continue;
+    const own = e.product_uid === p.uid;
+    const ofType = !!p.type_uid && e.type_uid === p.type_uid && (!e.product_uid || e.product_uid === p.uid);
+    if (own || ofType) t.entries[e.uid] = { ...e, done: true };
+  }
+}
+
 /**
  * Applies a queued action to the phone's copy the way the server will, so the screen updates at once.
  * The server's answer wins at the next pull. Mutates `t`; `aliases` collects local merges.
@@ -122,11 +245,20 @@ export function applyLocal(t: Tables, a: Action, aliases: Record<string, string>
       const listUid = ref(d.list_uid);
       if (t.entries[uid] || !listUid || !t.lists[listUid]) return;
       const productUid = ref(d.product_uid);
+      const typeUid = ref(d.type_uid);
+      // An unknown name becomes the household's own item on the server; its uid comes with the next pull.
+      const type = (typeUid ? t.types[typeUid] : undefined) ?? typeByName(t, d.name);
       const dup = Object.values(t.entries).find(
-        (e) => e.list_uid === listUid && !e.done && (productUid ? e.product_uid === productUid : e.name.toLowerCase() === d.name.toLowerCase()),
+        (e) =>
+          e.list_uid === listUid &&
+          !e.done &&
+          (type ? e.type_uid === type.uid : productUid ? e.product_uid === productUid : e.name.toLowerCase() === d.name.toLowerCase()),
       );
       if (dup) {
-        if (d.note && !dup.note.includes(d.note)) t.entries[dup.uid] = { ...dup, note: dup.note ? `${dup.note}; ${d.note}` : d.note };
+        const merged = { ...dup };
+        if (d.note && !dup.note.includes(d.note)) merged.note = dup.note ? `${dup.note}; ${d.note}` : d.note;
+        if (productUid && !dup.product_uid) merged.product_uid = productUid;
+        t.entries[dup.uid] = merged;
         aliases[uid] = dup.uid;
         return;
       }
@@ -134,10 +266,15 @@ export function applyLocal(t: Tables, a: Action, aliases: Record<string, string>
         uid,
         list_uid: listUid,
         product_uid: productUid,
+        type_uid: type?.uid ?? null,
         chain_uid: ref(d.chain_uid),
         name: d.name,
         note: d.note ?? '',
-        category: d.category ?? 'Other',
+        category: d.category ?? type?.category ?? 'Other',
+        form: d.form ?? type?.form ?? null,
+        labels: d.labels ?? [],
+        amount: d.amount ?? null,
+        unit: d.unit ?? null,
         done: false,
         reason: 'manual',
       };
@@ -148,6 +285,7 @@ export function applyLocal(t: Tables, a: Action, aliases: Record<string, string>
       if (!e) return;
       const d = { ...(a.data as ActionData['entry.update']) };
       if ('chain_uid' in d) d.chain_uid = ref(d.chain_uid);
+      if ('product_uid' in d) d.product_uid = ref(d.product_uid);
       t.entries[uid] = setFields(e, d) as EntryRow;
       return;
     }
@@ -162,7 +300,9 @@ export function applyLocal(t: Tables, a: Action, aliases: Record<string, string>
         aliases[uid] = known.uid;
         return;
       }
-      t.products[uid] = {
+      const { list_uid: _list, type_uid: _type, ...details } = d;
+      const row: ProductRow = {
+        ...details,
         uid,
         name: d.name,
         barcode: d.barcode ?? null,
@@ -174,15 +314,67 @@ export function applyLocal(t: Tables, a: Action, aliases: Record<string, string>
         auto_list: d.auto_list ?? true,
         list_uid: ref(d.list_uid),
         source: 'manual',
+        type_uid: null,
       };
+      t.products[uid] = handToType(row, ref(d.type_uid) ?? null, d);
       return;
     }
     case 'product.update': {
       const p = t.products[uid];
       if (!p) return;
-      const d = { ...(a.data as ActionData['product.update']) };
+      const { type_uid: typeUid, ...d } = { ...(a.data as ActionData['product.update']) };
       if ('list_uid' in d) d.list_uid = ref(d.list_uid);
-      t.products[uid] = setFields(p, d) as ProductRow;
+      let next = setFields(p, d) as ProductRow;
+      if (typeUid !== undefined) next = handToType(next, ref(typeUid) ?? null, d);
+      t.products[uid] = next;
+      return;
+    }
+    case 'type.create': {
+      const d = a.data as ActionData['type.create'];
+      if (t.types[uid]) return;
+      const nameEn = d.name_en ?? d.name_de;
+      const known = typeByName(t, d.name_de) ?? typeByName(t, nameEn);
+      if (known) {
+        aliases[uid] = known.uid;
+        return;
+      }
+      t.types[uid] = {
+        uid,
+        key: null,
+        name_de: d.name_de,
+        name_en: nameEn,
+        category: d.category ?? 'Other',
+        icon: d.icon ?? null,
+        colour: d.colour ?? null,
+        off_tags: d.off_tags ?? [],
+        form: d.form ?? null,
+        min_stock: d.min_stock ?? 0,
+        auto_list: d.auto_list ?? true,
+        list_uid: ref(d.list_uid),
+        preferred_product_uid: null,
+        hidden: false,
+      };
+      return;
+    }
+    case 'type.update': {
+      const x = t.types[uid];
+      if (!x) return;
+      const d = { ...(a.data as ActionData['type.update']) };
+      if ('list_uid' in d) d.list_uid = ref(d.list_uid);
+      if ('preferred_product_uid' in d) d.preferred_product_uid = ref(d.preferred_product_uid);
+      t.types[uid] = { ...x, ...d } as TypeRow;
+      return;
+    }
+    case 'type.delete': {
+      const x = t.types[uid];
+      if (!x) return;
+      if (!x.key) {
+        removeRow(t, 'types', uid);
+        return;
+      }
+      // A starter item is hidden (an update would bring it back otherwise); its products lose the type.
+      t.types[uid] = { ...x, hidden: true };
+      for (const p of Object.values(t.products)) if (p.type_uid === uid) t.products[p.uid] = { ...p, type_uid: null };
       return;
     }
     case 'place.create': {
@@ -221,6 +413,7 @@ export function applyLocal(t: Tables, a: Action, aliases: Record<string, string>
       const batch = Object.values(t.stock).find(
         (s) => s.product_uid === productUid && s.place_uid === placeUid && s.unit === unit && s.expires_on === expires,
       );
+      tickBought(t, t.products[productUid]);
       if (batch) {
         t.stock[batch.uid] = { ...batch, quantity: batch.quantity + (d.quantity ?? 1) };
         aliases[uid] = batch.uid;
@@ -233,29 +426,41 @@ export function applyLocal(t: Tables, a: Action, aliases: Record<string, string>
       const d = a.data as ActionData['stock.use'];
       const item = t.stock[uid];
       if (!item) return;
-      const left = Math.round((item.quantity - Math.min(d.amount ?? 1, item.quantity)) * 1000) / 1000;
-      if (left <= 0) delete t.stock[uid];
-      else t.stock[uid] = { ...item, quantity: left } as StockRow;
+      const rest = Math.round((item.quantity - Math.min(d.amount ?? 1, item.quantity)) * 1000) / 1000;
+      if (rest <= 0) delete t.stock[uid];
+      else t.stock[uid] = { ...item, quantity: rest } as StockRow;
       const product = t.products[item.product_uid];
-      if (!product || !d.entry_uid || product.auto_list === false) return;
-      const total = inStock(t, product.uid);
-      const reason = total <= 0 ? 'used_up' : product.min_stock && total <= product.min_stock ? 'restock' : null;
-      const listUid = restockList(t, product);
-      if (!reason || !listUid) return;
-      const open = Object.values(t.entries).some((e) => e.list_uid === listUid && e.product_uid === product.uid && !e.done);
-      if (!open) {
-        t.entries[d.entry_uid] = {
-          uid: d.entry_uid,
-          list_uid: listUid,
-          product_uid: product.uid,
-          chain_uid: null,
-          name: product.name,
-          note: '',
-          category: product.category,
-          done: false,
-          reason,
-        };
+      if (!product) return;
+      const left = inStock(t, product.uid);
+      const type = product.type_uid ? t.types[product.type_uid] : undefined;
+      if (!type || type.hidden) {
+        const reason = rule(product.auto_list, product.min_stock, left);
+        const listUid = restockList(t, product);
+        if (!reason || !listUid || !d.entry_uid) return;
+        const open = Object.values(t.entries).some((e) => e.list_uid === listUid && e.product_uid === product.uid && !e.done);
+        if (!open) {
+          t.entries[d.entry_uid] = {
+            uid: d.entry_uid,
+            list_uid: listUid,
+            product_uid: product.uid,
+            chain_uid: null,
+            name: product.name,
+            note: '',
+            category: product.category,
+            form: product.form ?? null,
+            labels: keepShown(product.labels),
+            done: false,
+            reason,
+          };
+        }
+        return;
       }
+      // Two rules (as services.use): the type's, all its products counting, and the product's own.
+      const entryUid = d.entry_uid ?? null;
+      const typeReason = rule(type.auto_list, type.min_stock, typeInStock(t, type.uid));
+      const added = typeReason ? putTypeOnList(t, type, typeReason, null, entryUid) : null;
+      const ownReason = rule(product.auto_list, product.min_stock, left);
+      if (ownReason) putTypeOnList(t, type, ownReason, product, added ? null : entryUid);
       return;
     }
     case 'stock.move': {

@@ -253,3 +253,147 @@ test('the offline client answers the screens from the copy and queues their chan
   assert.equal(names(server.tables).join(), 'Bread,Milk 1 l');
   assert.equal((await api.list(1)).groups.find((g) => g.title === 'Bakery')?.entries[0].done, true);
 });
+
+// Item types
+
+const typeRow = (uid: string, name_de: string, name_en: string, extra: Partial<Tables['types'][string]> = {}): Tables['types'][string] => ({
+  uid,
+  key: name_en.toLowerCase(),
+  name_de,
+  name_en,
+  category: 'Dairy',
+  icon: 'milk',
+  colour: null,
+  off_tags: [],
+  form: null,
+  min_stock: 0,
+  auto_list: true,
+  list_uid: null,
+  preferred_product_uid: null,
+  hidden: false,
+  ...extra,
+});
+const productRow = (uid: string, name: string, type_uid: string | null, extra: Partial<Tables['products'][string]> = {}): Tables['products'][string] => ({
+  uid,
+  name,
+  barcode: null,
+  brand: null,
+  category: 'Dairy',
+  icon: null,
+  colour: null,
+  min_stock: 0,
+  auto_list: type_uid ? false : true,
+  list_uid: null,
+  source: 'manual',
+  type_uid,
+  ...extra,
+});
+const action = <T extends Action['type']>(type: T, u: string, data: Extract<Action, { type: T }>['data'] | Action['data']): Action =>
+  ({ id: uid(), type, uid: u, data, at: '2026-11-29T10:00:00Z' }) as Action;
+
+function kitchen(): Tables {
+  const t = emptyTables();
+  t.lists.l = { uid: 'l', name: 'Groceries', position: 0, auto_store: true, store_uids: [] };
+  t.places.p = { uid: 'p', name: 'Fridge', kind: 'place', parent_uid: null, icon: 'milk', colour: 'sky', label_code: null, check_every_days: null, last_checked_at: null, position: 0 };
+  t.types.milk = typeRow('milk', 'Milch', 'Milk');
+  t.types.mayo = typeRow('mayo', 'Mayonnaise', 'Mayonnaise', { category: 'Spices and sauces' });
+  t.products.whole = productRow('whole', 'Whole milk 1 l', 'milk');
+  t.products.uht = productRow('uht', 'UHT milk 1 l', 'milk');
+  t.products.thomy = productRow('thomy', 'Thomy Mayonnaise', 'mayo', { auto_list: true, labels: ['en:organic', 'en:eu-organic'] });
+  return t;
+}
+const stockRow = (u: string, product_uid: string, quantity = 1) => ({
+  uid: u,
+  product_uid,
+  place_uid: 'p',
+  quantity,
+  unit: 'pcs',
+  expires_on: null,
+  opened_on: null,
+});
+
+test('a typed "milk" is the Milk item and merges with "Milch"', () => {
+  const t = kitchen();
+  const aliases: Record<string, string> = {};
+  applyLocal(t, action('entry.create', 'e1', { list_uid: 'l', name: 'Milch' }), aliases);
+  applyLocal(t, action('entry.create', 'e2', { list_uid: 'l', name: 'milk', note: '2 l' }), aliases);
+  assert.equal(t.entries.e1.type_uid, 'milk');
+  assert.equal(t.entries.e1.category, 'Dairy');
+  assert.equal(t.entries.e1.note, '2 l');
+  assert.equal(aliases.e2, 'e1');
+});
+
+test('any milk counts: the type goes on the list only when none is left', () => {
+  const t = kitchen();
+  t.stock.a = stockRow('a', 'whole');
+  t.stock.b = stockRow('b', 'uht');
+  applyLocal(t, action('stock.use', 'a', { amount: 1, entry_uid: 'e1' }), {});
+  assert.equal(t.entries.e1, undefined);
+  applyLocal(t, action('stock.use', 'b', { amount: 1, entry_uid: 'e2' }), {});
+  assert.equal(t.entries.e2.type_uid, 'milk');
+  assert.equal(t.entries.e2.name, 'Milch');
+  assert.equal(t.entries.e2.product_uid, null);
+});
+
+test("a product's own rule links that exact product, with its shown labels", () => {
+  const t = kitchen();
+  t.products.light = productRow('light', 'Mayonnaise light', 'mayo');
+  t.stock.a = stockRow('a', 'thomy');
+  t.stock.b = stockRow('b', 'light');
+  applyLocal(t, action('stock.use', 'a', { amount: 1, entry_uid: 'e1' }), {});
+  assert.equal(t.entries.e1.type_uid, 'mayo');
+  assert.equal(t.entries.e1.product_uid, 'thomy');
+  assert.deepEqual(t.entries.e1.labels, ['en:organic']);
+});
+
+test('bringing any milk home ticks off Milk, but not an entry that wants another product', () => {
+  const t = kitchen();
+  t.entries.any = { uid: 'any', list_uid: 'l', product_uid: null, type_uid: 'milk', chain_uid: null, name: 'Milch', note: '', category: 'Dairy', done: false, reason: 'manual' };
+  t.entries.mayo = { uid: 'mayo', list_uid: 'l', product_uid: 'thomy', type_uid: 'mayo', chain_uid: null, name: 'Mayonnaise', note: '', category: 'Dairy', done: false, reason: 'manual' };
+  t.products.light = productRow('light', 'Mayonnaise light', 'mayo');
+  applyLocal(t, action('stock.add', 's1', { product_uid: 'uht', place_uid: 'p' }), {});
+  applyLocal(t, action('stock.add', 's2', { product_uid: 'light', place_uid: 'p' }), {});
+  assert.equal(t.entries.any.done, true);
+  assert.equal(t.entries.mayo.done, false);
+});
+
+test('putting a product into a type hands restocking to the type', () => {
+  const t = kitchen();
+  t.products.loose = productRow('loose', 'Milk from the farm', null);
+  applyLocal(t, action('product.update', 'loose', { type_uid: 'milk' }), {});
+  assert.equal(t.products.loose.type_uid, 'milk');
+  assert.equal(t.products.loose.auto_list, false);
+  applyLocal(t, action('product.create', 'kept', { name: 'Coffee', type_uid: 'milk', min_stock: 2 }), {});
+  assert.equal(t.products.kept.auto_list, true);
+});
+
+test('own items: created, merged by name, hidden or deleted', () => {
+  const t = kitchen();
+  const aliases: Record<string, string> = {};
+  applyLocal(t, action('type.create', 'r1', { name_de: 'Rivella' }), aliases);
+  applyLocal(t, action('type.create', 'r2', { name_de: 'rivella' }), aliases);
+  assert.equal(t.types.r1.name_en, 'Rivella');
+  assert.equal(aliases.r2, 'r1');
+  applyLocal(t, action('type.update', 'r1', { icon: 'bottle', form: 'chilled' }), aliases);
+  assert.equal(t.types.r1.icon, 'bottle');
+  applyLocal(t, action('type.delete', 'r1', {}), aliases);
+  assert.equal(t.types.r1, undefined);
+  applyLocal(t, action('type.delete', 'milk', {}), aliases);
+  assert.equal(t.types.milk.hidden, true);
+  assert.equal(t.products.whole.type_uid, null);
+});
+
+test('frozen entries sort into Frozen', () => {
+  const t = kitchen();
+  t.entries.peas = { uid: 'peas', list_uid: 'l', product_uid: null, chain_uid: null, name: 'Peas', note: '', category: 'Fruit and veg', form: 'frozen', done: false, reason: 'manual' };
+  assert.deepEqual(sortEntries(t, Object.values(t.entries), null).map((g) => g.title), ['Frozen']);
+});
+
+test('a copy saved before item types existed still loads', async () => {
+  const storage = memoryStorage();
+  const old = { cursor: 5, tables: { ...emptyTables(), types: undefined }, queue: [], sent: [], aliases: {}, problems: [], lastSync: null };
+  await storage.set('fooddex.sync.v1', JSON.stringify(old));
+  const engine = new SyncEngine({ storage, transport: fakeServer() });
+  await engine.load();
+  assert.deepEqual(engine.view.types, {});
+});
