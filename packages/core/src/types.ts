@@ -229,3 +229,83 @@ export type ItemTypeDetail = z.infer<typeof ItemTypeDetail>;
 
 /** A type's name in the app's language. */
 export const typeName = (t: { name_de: string; name_en: string }, locale: string) => (locale.startsWith('de') ? t.name_de : t.name_en);
+
+// Prices: always estimates, never fixed, and different per store.
+
+export const PriceSource = z.enum(['manual', 'receipt']);
+export type PriceSource = z.infer<typeof PriceSource>;
+
+/** One price the household saw. */
+export const Price = z.object({
+  id: z.number(),
+  product_id: z.number(),
+  store_id: z.number().nullable(),
+  chain_id: z.number().nullable(),
+  /** In Rappen. */
+  amount_cents: z.number(),
+  currency: z.string(),
+  seen_on: z.string(),
+  discounted: z.boolean(),
+  source: PriceSource,
+});
+export type Price = z.infer<typeof Price>;
+
+/** A cached price from Open Prices (Open Food Facts, ODbL). */
+export const OpenPrice = z.object({
+  id: z.number(),
+  amount_cents: z.number(),
+  currency: z.string(),
+  seen_on: z.string(),
+  discounted: z.boolean(),
+  shop: z.string().nullable(),
+  city: z.string().nullable(),
+});
+export type OpenPrice = z.infer<typeof OpenPrice>;
+
+/** The usual price at one store or chain. */
+export const PriceEstimate = z.object({
+  store_id: z.number().nullable(),
+  chain_id: z.number().nullable(),
+  label: z.string().nullable(),
+  amount_cents: z.number(),
+  currency: z.string(),
+  count: z.number(),
+  last_on: z.string(),
+  source: z.enum(['own', 'open_prices']),
+});
+export type PriceEstimate = z.infer<typeof PriceEstimate>;
+
+export const ProductPrices = z.object({
+  product_id: z.number(),
+  /** Across all stores; null when nothing is known. */
+  estimate: z.object({ amount_cents: z.number(), source: z.enum(['own', 'open_prices']) }).nullable(),
+  estimates: z.array(PriceEstimate),
+  prices: z.array(Price),
+  open_prices: z.array(OpenPrice),
+  /** Shown whenever Open Prices data is shown (ODbL). */
+  attribution: z.string().nullable(),
+});
+export type ProductPrices = z.infer<typeof ProductPrices>;
+
+export type PriceInput = {
+  amount_cents: number;
+  store_id?: number | null;
+  chain_id?: number | null;
+  seen_on?: string;
+  discounted?: boolean;
+  source?: PriceSource;
+};
+
+/** "CHF 1.95" in the app's language (de-CH writes "CHF 1.95" too). */
+export function formatPrice(cents: number, currency = 'CHF', locale = 'de-CH'): string {
+  const loc = locale.startsWith('de') ? 'de-CH' : 'en-CH';
+  return new Intl.NumberFormat(loc, { style: 'currency', currency, minimumFractionDigits: 2 }).format(cents / 100);
+}
+
+/** Typed "1.95", "1,95" or "2" as Rappen; null when it is not a price. */
+export function parsePrice(text: string): number | null {
+  const t = text.trim().replace(/^CHF\s*/i, '').replace(',', '.').replace(/\.[-–]$/, '');
+  if (!/^\d{1,6}(\.\d{1,2})?$/.test(t)) return null;
+  const cents = Math.round(parseFloat(t) * 100);
+  return cents > 0 ? cents : null;
+}
