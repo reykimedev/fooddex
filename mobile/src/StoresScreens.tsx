@@ -1,4 +1,4 @@
-import { accents, dark, radii, type Aisle, type Chain, type ChainKind, type Placement } from '@fooddex/core';
+import { accents, dark, radii, type Aisle, type Brand, type Chain, type ChainKind, type Placement, type StoreRule } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Location from 'expo-location';
 import { useState } from 'react';
@@ -46,6 +46,7 @@ export function StoresScreen() {
             ))}
           </Card>
         )}
+        <Button kind="outline" label={t('stores.manageBrands')} onPress={() => nav.go({ name: 'brands' })} />
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
           <Field value={chainName} onChange={setChainName} placeholder={t('stores.newChain')} />
           <Button label={t('list.add')} disabled={!chainName.trim()} onPress={() => { addChain.mutate(chainName.trim()); setChainName(''); }} />
@@ -133,6 +134,8 @@ export function ChainScreen({ id }: { id: number }) {
         <Text style={s.muted}>{t('stores.chainHint')}</Text>
         {aisles.data && <AislesEditor owner={{ chain_id: id }} aisles={aisles.data.aisles} />}
         {aisles.data && <Placements owner={{ chain_id: id }} aisles={aisles.data.aisles} placements={aisles.data.placements} inherited={[]} />}
+        {chain && <OnlyHereCard chainId={id} />}
+        {chain && <ChainSettings chain={chain} />}
       </ScrollView>
     </View>
   );
@@ -202,7 +205,10 @@ export function StoreScreen({ id }: { id: number }) {
               )}
             </Card>
             {locating === 'busy' && <Note>{t('stores.locating')}</Note>}
+            <AddressSearch storeId={id} address={st.address ?? null} />
             <Placements owner={{ store_id: id }} aisles={st.aisles} placements={st.placements} inherited={st.chain_placements} chainName={st.chain_name} />
+            <OnlyHereCard storeId={id} chainName={st.chain_name} />
+            <BranchRules storeId={id} chainName={st.chain_name} />
             <Button kind="danger" icon="trash" label={t('stores.delete')} onPress={() => remove.mutate()} />
           </>
         )}
@@ -316,5 +322,252 @@ function Placements({ owner, aisles, placements, inherited, chainName }: { owner
         </Card>
       ) : <Empty>{t('stores.noAisles')}</Empty>}
     </>
+  );
+}
+
+// Where items are sold (issue #21): only here, brands, categories not sold, never at a branch, address.
+
+const ALCOHOL = ['en:alcoholic-beverages', 'en:beers', 'en:wines', 'en:spirits', 'en:ciders'];
+
+/** "Alcohol" for en:alcoholic-beverages; the tag itself when there is no text for it. */
+function useTagName() {
+  const { t, i18n } = useTranslation();
+  return (tag: string) => {
+    const key = `stores.tag.${tag.replace(/^en:/, '')}`;
+    return i18n.exists(key) ? t(key) : tag.replace(/^en:/, '').replace(/-/g, ' ');
+  };
+}
+
+function ruleName(r: StoreRule, names: { brands: Map<number, string>; tag: (t: string) => string }): string {
+  if (r.brand_id != null) return names.brands.get(r.brand_id) ?? '…';
+  if (r.off_tag) return names.tag(r.off_tag);
+  return r.item ?? '…';
+}
+
+/** What only this chain or branch has (a branch also shows its chain's). */
+function OnlyHereCard({ chainId, storeId, chainName }: { chainId?: number; storeId?: number; chainName?: string | null }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const only = useQuery({
+    queryKey: ['only-here', chainId ?? null, storeId ?? null],
+    queryFn: () => (storeId != null ? api.storeOnly(storeId) : api.chainOnly(chainId!)),
+  });
+  const drop = useMutation({ mutationFn: (rid: number) => api.deleteRule(rid), onSuccess: () => qc.invalidateQueries() });
+  const rows = only.data ?? [];
+  return (
+    <>
+      <SectionTitle>{t('stores.onlyHere')}</SectionTitle>
+      <Text style={s.muted}>{t('stores.onlyHereHint')}</Text>
+      <Card style={{ gap: 0, paddingVertical: 4 }}>
+        {rows.map((o, n) => (
+          <View key={`${o.kind}-${o.id ?? o.name}-${o.rule_id}`} style={[s.row, { minHeight: 48, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.text}>{o.name}</Text>
+              <Text style={s.muted}>
+                {[o.kind === 'brand' ? t('stores.brand') : o.brand, storeId != null && o.at === 'chain' && chainName ? t('stores.fromChain', { chain: chainName }) : null]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+            </View>
+            {o.rule_id != null && (storeId == null || o.at === 'store') && (
+              <IconButton glyph="close" label={t('stores.remove')} size={32} onPress={() => drop.mutate(o.rule_id!)} />
+            )}
+          </View>
+        ))}
+        {only.isSuccess && rows.length === 0 && <Text style={[s.muted, { paddingVertical: 12 }]}>{t('stores.onlyHereEmpty')}</Text>}
+        {chainId != null && <BrandHereRow chainId={chainId} />}
+      </Card>
+    </>
+  );
+}
+
+/** Add a brand sold only at this chain (made if it is new). */
+function BrandHereRow({ chainId }: { chainId: number }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const brands = useQuery({ queryKey: ['brands'], queryFn: api.brands });
+  const add = useMutation({
+    mutationFn: async (name: string) => {
+      const b = brands.data?.find((x) => x.name.toLowerCase() === name.toLowerCase()) ?? (await api.createBrand(name));
+      return api.updateBrand(b.id, { chain_ids: [...new Set([...b.chain_ids, chainId])] });
+    },
+    onSuccess: () => qc.invalidateQueries(),
+  });
+  return <AddRow placeholder={t('stores.addBrandHere')} onAdd={(name) => add.mutate(name)} />;
+}
+
+/** The chain's website and the categories it doesn't sell; every branch follows them. */
+function ChainSettings({ chain }: { chain: Chain }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const tag = useTagName();
+  const [website, setWebsite] = useState(chain.website ?? '');
+  const rules = useQuery({ queryKey: ['rules', 'chain', chain.id], queryFn: () => api.rules({ chain_id: chain.id }) });
+  const refresh = () => qc.invalidateQueries();
+  const save = useMutation({ mutationFn: () => api.updateChain(chain.id, { website: website.trim() || null }), onSuccess: refresh });
+  const drop = useMutation({ mutationFn: (rid: number) => api.deleteRule(rid), onSuccess: refresh });
+  const noAlcohol = useMutation({
+    mutationFn: async () => {
+      for (const off_tag of ALCOHOL) await api.addRule({ chain_id: chain.id, kind: 'never', off_tag });
+    },
+    onSuccess: refresh,
+  });
+  const never = (rules.data ?? []).filter((r) => r.kind === 'never');
+  const hasAlcohol = never.some((r) => r.off_tag && ALCOHOL.includes(r.off_tag));
+  const valid = !website.trim() || website.trim().startsWith('https://');
+  return (
+    <>
+      <SectionTitle>{t('stores.notSold')}</SectionTitle>
+      <Text style={s.muted}>{t('stores.notSoldHint')}</Text>
+      <Card style={{ gap: 0, paddingVertical: 4 }}>
+        {never.map((r, n) => (
+          <View key={r.id} style={[s.row, { minHeight: 48, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
+            <Text style={[s.text, { flex: 1 }]}>{ruleName(r, { brands: new Map(), tag })}</Text>
+            <IconButton glyph="close" label={t('stores.remove')} size={32} onPress={() => drop.mutate(r.id)} />
+          </View>
+        ))}
+        {!hasAlcohol && (
+          <Pressable onPress={() => noAlcohol.mutate()} style={[s.row, { minHeight: 48, borderTopWidth: never.length ? 1 : 0, borderColor: dark.line }]}>
+            <Text style={{ color: accents.mint, fontWeight: '600' }}>{t('stores.addAlcohol')}</Text>
+          </Pressable>
+        )}
+      </Card>
+      <SectionTitle>{t('stores.website')}</SectionTitle>
+      <Field value={website} onChange={setWebsite} placeholder="https://" keyboard="url" hint={t('stores.websiteHint')} />
+      <Button kind="outline" label={t('common.save')} disabled={!valid || website.trim() === (chain.website ?? '')} onPress={() => save.mutate()} />
+    </>
+  );
+}
+
+/** A branch's own "never here" and "out of stock today", with what it follows from its chain greyed. */
+function BranchRules({ storeId, chainName }: { storeId: number; chainName?: string | null }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const tag = useTagName();
+  const rules = useQuery({ queryKey: ['rules', 'store', storeId], queryFn: () => api.storeRules(storeId) });
+  const brands = useQuery({ queryKey: ['brands'], queryFn: api.brands });
+  const drop = useMutation({ mutationFn: (rid: number) => api.deleteRule(rid), onSuccess: () => qc.invalidateQueries() });
+  const names = { brands: new Map((brands.data ?? []).map((b) => [b.id, b.name])), tag };
+  const rows = (rules.data ?? []).filter((r) => r.kind !== 'only');
+  if (!rows.length) return null;
+  return (
+    <>
+      <SectionTitle>{t('stores.neverHere')}</SectionTitle>
+      <Text style={s.muted}>{t('stores.neverHereHint')}</Text>
+      <Card style={{ gap: 0, paddingVertical: 4 }}>
+        {rows.map((r, n) => {
+          const inherited = r.from === 'chain';
+          return (
+            <View key={r.id} style={[s.row, { minHeight: 48, borderTopWidth: n ? 1 : 0, borderColor: dark.line, opacity: inherited ? 0.6 : 1 }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={s.text}>{ruleName(r, names)}</Text>
+                <Text style={s.muted}>
+                  {[r.kind === 'out_today' ? t('stores.outToday') : null, inherited && chainName ? t('stores.fromChain', { chain: chainName }) : null]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Text>
+              </View>
+              {!inherited && <IconButton glyph="close" label={t('stores.remove')} size={32} onPress={() => drop.mutate(r.id)} />}
+            </View>
+          );
+        })}
+      </Card>
+    </>
+  );
+}
+
+/** Set a branch's location from its address, without standing in the shop. */
+function AddressSearch({ storeId, address }: { storeId: number; address: string | null }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [q, setQ] = useState('');
+  const search = useMutation({ mutationFn: () => api.addressSearch(q.trim()) });
+  const pick = useMutation({
+    mutationFn: (r: { label: string; latitude: number; longitude: number }) =>
+      api.updateStore(storeId, { address: r.label, latitude: r.latitude, longitude: r.longitude }),
+    onSuccess: () => { search.reset(); setQ(''); qc.invalidateQueries(); },
+  });
+  const res = search.data;
+  return (
+    <>
+      <SectionTitle>{t('stores.address')}</SectionTitle>
+      {!!address && <Text style={s.text}>{address}</Text>}
+      <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
+        <Field value={q} onChange={setQ} placeholder={t('stores.addressSearch')} onSubmit={() => q.trim().length >= 3 && search.mutate()} />
+        <Button label={t('stores.search')} disabled={q.trim().length < 3 || search.isPending} onPress={() => search.mutate()} />
+      </View>
+      {res && !res.enabled && <Note tone="butter">{t('stores.addressOff')}</Note>}
+      {res?.enabled && res.results.length === 0 && <Text style={s.muted}>{t('stores.addressNone')}</Text>}
+      {!!res?.results.length && (
+        <Card style={{ gap: 0, paddingVertical: 4 }}>
+          {res.results.map((r, n) => (
+            <Pressable key={`${r.latitude},${r.longitude}`} onPress={() => pick.mutate(r)}
+              style={({ pressed }) => [s.row, { minHeight: 48, borderTopWidth: n ? 1 : 0, borderColor: dark.line, opacity: pressed ? 0.7 : 1 }]}>
+              <Glyph name="pin" size={16} color={accents.mint} />
+              <Text style={[s.text, { flex: 1 }]} numberOfLines={2}>{r.label}</Text>
+            </Pressable>
+          ))}
+        </Card>
+      )}
+      {pick.isSuccess && <Note>{t('stores.addressSet')}</Note>}
+    </>
+  );
+}
+
+/** Brands and the chains their products are sold at. */
+export function BrandsScreen() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const brands = useQuery({ queryKey: ['brands'], queryFn: api.brands });
+  const chains = useQuery({ queryKey: ['chains'], queryFn: api.chains });
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState<Brand | null>(null);
+  const refresh = () => qc.invalidateQueries();
+  const create = useMutation({ mutationFn: (name: string) => api.createBrand(name), onSuccess: refresh });
+  const update = useMutation({
+    mutationFn: ({ id, chain_ids }: { id: number; chain_ids: number[] }) => api.updateBrand(id, { chain_ids }),
+    onSuccess: (b) => { setOpen(b); refresh(); },
+  });
+  const remove = useMutation({ mutationFn: (id: number) => api.deleteBrand(id), onSuccess: () => { setOpen(null); refresh(); } });
+  const chainName = new Map((chains.data?.chains ?? []).map((c) => [c.id, c.name]));
+  const shown = (brands.data ?? []).filter((b) => b.name.toLowerCase().includes(q.trim().toLowerCase()));
+  shown.sort((a, b) => Number(!a.chain_ids.length) - Number(!b.chain_ids.length) || a.name.localeCompare(b.name));
+  return (
+    <View style={s.screen}>
+      <BackHeader title={t('stores.brands')} kicker={t('stores.brandsKicker')} />
+      <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+        <Text style={s.muted}>{t('stores.brandsHint')}</Text>
+        <Field value={q} onChange={setQ} placeholder={t('stores.brandsSearch')} />
+        <Card style={{ gap: 0, paddingVertical: 4 }}>
+          {shown.map((b, n) => (
+            <Row key={b.id} first={n === 0} title={b.name} onPress={() => setOpen(b)}
+              sub={b.chain_ids.length ? b.chain_ids.map((id) => chainName.get(id) ?? '…').join(', ') : t('stores.anywhere')} />
+          ))}
+          <AddRow placeholder={t('stores.newBrand')} onAdd={(name) => create.mutate(name)} />
+        </Card>
+      </ScrollView>
+      <Sheet open={!!open} onClose={() => setOpen(null)}>
+        {open && (
+          <>
+            <Text style={s.h2}>{open.name}</Text>
+            <Text style={s.muted}>{t('stores.soldAt')}</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {(chains.data?.chains ?? []).map((c) => {
+                const on = open.chain_ids.includes(c.id);
+                return (
+                  <Pressable key={c.id} accessibilityRole="checkbox" accessibilityState={{ checked: on }}
+                    onPress={() => update.mutate({ id: open.id, chain_ids: on ? open.chain_ids.filter((x) => x !== c.id) : [...open.chain_ids, c.id] })}
+                    style={{ height: 36, paddingHorizontal: 12, borderRadius: radii.chip, justifyContent: 'center', backgroundColor: on ? dark.text : dark.ground, borderWidth: 1, borderColor: on ? dark.text : dark.lineStrong }}>
+                    <Text style={{ color: on ? dark.ink : dark.text, fontWeight: '600', fontSize: 13 }}>{c.name}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {open.chain_ids.length === 0 && <Note>{t('stores.anywhere')}</Note>}
+            <Button kind="danger" icon="trash" label={t('stores.deleteBrand')} onPress={() => remove.mutate(open.id)} />
+          </>
+        )}
+      </Sheet>
+    </View>
   );
 }

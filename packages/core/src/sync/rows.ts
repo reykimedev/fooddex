@@ -96,6 +96,18 @@ export type TypeRow = Base & {
   hidden: boolean;
   unit?: string | null;
 };
+/** A category (fooddex.models.Category); other rows name it by `key`. */
+export type CategoryRow = Base & {
+  key: string;
+  name_de: string;
+  name_en: string;
+  icon: string | null;
+  colour: string | null;
+  position: number;
+  starter: boolean;
+  hidden: boolean;
+  customised?: boolean;
+};
 export type PlaceRow = Base & {
   name: string;
   kind: 'place' | 'box';
@@ -130,12 +142,13 @@ export type Tables = {
   types: Record<string, TypeRow>;
   brands: Record<string, BrandRow>;
   rules: Record<string, RuleRow>;
+  categories: Record<string, CategoryRow>;
 };
 export type TableName = keyof Tables;
-export const tableNames: TableName[] = ['lists', 'entries', 'chains', 'stores', 'aisles', 'placements', 'products', 'places', 'stock', 'types', 'brands', 'rules'];
+export const tableNames: TableName[] = ['lists', 'entries', 'chains', 'stores', 'aisles', 'placements', 'products', 'places', 'stock', 'types', 'brands', 'rules', 'categories'];
 
 export function emptyTables(): Tables {
-  return { lists: {}, entries: {}, chains: {}, stores: {}, aisles: {}, placements: {}, products: {}, places: {}, stock: {}, types: {}, brands: {}, rules: {} };
+  return { lists: {}, entries: {}, chains: {}, stores: {}, aisles: {}, placements: {}, products: {}, places: {}, stock: {}, types: {}, brands: {}, rules: {}, categories: {} };
 }
 
 export function cloneTables(t: Tables): Tables {
