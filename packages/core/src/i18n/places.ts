@@ -76,6 +76,10 @@ export const en = {
   'catalog.empty': 'No items yet. Scan something in or add it to a list.',
   'catalog.none': 'No item matches.',
   'catalog.atHome': '{{n}} at home',
+  'catalog.own': 'Your own items',
+  'catalog.hidden': 'Hidden',
+  'catalog.products': 'Products of this item',
+  'catalog.noProducts': 'No products yet. Scan a {{name}} in or pick this item on a product.',
 };
 
 export const de: Record<keyof typeof en, string> = {
@@ -155,4 +159,8 @@ export const de: Record<keyof typeof en, string> = {
   'catalog.empty': 'Noch keine Artikel. Scanne etwas ein oder setz es auf eine Liste.',
   'catalog.none': 'Kein Artikel passt.',
   'catalog.atHome': '{{n}} zuhause',
+  'catalog.own': 'Eigene Artikel',
+  'catalog.hidden': 'Ausgeblendet',
+  'catalog.products': 'Produkte dieses Artikels',
+  'catalog.noProducts': 'Noch keine Produkte. Scanne {{name}} ein oder wähle diesen Artikel bei einem Produkt.',
 };

@@ -15,7 +15,8 @@ export type Route =
   | { name: 'chain'; id: number }
   | { name: 'store'; id: number }
   | { name: 'check'; placeId: number }
-  | { name: 'catalog' };
+  | { name: 'catalog' }
+  | { name: 'type'; id: number };
 
 export const tabs = ['home', 'list', 'scan', 'homie', 'account'] as const;
 export type Tab = (typeof tabs)[number];
@@ -91,6 +92,7 @@ export function pathOf(r: Route): string {
     case 'item': return `/items/${r.id}`;
     case 'chain': return `/chains/${r.id}`;
     case 'store': return `/stores/${r.id}`;
+    case 'type': return `/types/${r.id}`;
     case 'check': return `/places/${r.placeId}/check`;
     default: return `/${r.name}`;
   }
@@ -106,6 +108,7 @@ export function routeOf(path: string, search = ''): Route {
   if ((id = m(/^\/items\/(\d+)$/))) return { name: 'item', id: +id };
   if ((id = m(/^\/chains\/(\d+)$/))) return { name: 'chain', id: +id };
   if ((id = m(/^\/stores\/(\d+)$/))) return { name: 'store', id: +id };
+  if ((id = m(/^\/types\/(\d+)$/))) return { name: 'type', id: +id };
   if (path === '/scan') {
     const mode = q.get('mode');
     return { name: 'scan', mode: mode === 'use' || mode === 'label' ? mode : 'add', placeId: q.get('place') ? Number(q.get('place')) : undefined };
