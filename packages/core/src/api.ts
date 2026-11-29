@@ -157,6 +157,7 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     updateStock: (id: number, patch: StockPatch) => call(StockItem, 'PATCH', `/stock/${id}`, patch),
     /** Pour the open package of `fromId` into the open one of `id` (same product or item type). */
     mergeStock: (id: number, fromId: number) => call(MergeResult, 'POST', `/stock/${id}/merge`, { from_id: fromId }),
+    deleteStock: (id: number) => call(none, 'DELETE', `/stock/${id}`),
 
     lists: () => call(z.array(ShoppingList), 'GET', '/lists'),
     list: (id: number, storeId?: number) => call(ListDetail, 'GET', `/lists/${id}${storeId ? `?store_id=${storeId}` : ''}`),

@@ -289,6 +289,7 @@ ACTION_TYPES = (
     "rule.delete",
     "stock.update",
     "stock.merge",
+    "stock.delete",
 )
 
 

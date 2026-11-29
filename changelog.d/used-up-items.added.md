@@ -1,0 +1,1 @@
+Used-up items stay in their place at 0 ("None left"). Taking the last one asks whether to put it on the shopping list, remove it from here, or just keep it. Items can be removed from a place (with an option to put them on the list), and Home shows what is used up and whether it is on the list.

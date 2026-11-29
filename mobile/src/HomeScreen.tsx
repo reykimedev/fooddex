@@ -1,11 +1,12 @@
-import { accents, brand, dark, expiryColour, expiryKey, radii, type Place } from '@fooddex/core';
-import { useQuery } from '@tanstack/react-query';
+import { accents, brand, dark, expiryColour, expiryKey, radii, type Place, type StockItem } from '@fooddex/core';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { api } from './api';
 import { useNav } from './nav';
 import { OpenTwice } from './StockSheet';
-import { Empty, Glyph, Header, Icon, IconButton, Pill, s, SectionTitle, Text, useWide } from './ui';
+import { putOnList } from './toList';
+import { Button, Empty, Glyph, Header, Icon, IconButton, Pill, s, SectionTitle, Text, useWide } from './ui';
 
 /** Days since a stock check, or null when the place has no check rhythm. */
 export function checkDue(p: Place): boolean {
@@ -80,6 +81,7 @@ export function HomeScreen() {
               })}
             </View>
             <OpenTwice groups={o.open_twice} />
+            {o.used_up.length > 0 && <UsedUp items={o.used_up} />}
             {o.item_count === 0 && <Empty>{t('home.empty')}</Empty>}
           </>
         )}
@@ -125,5 +127,34 @@ function Stat({ n, label, bg, onPress }: { n: number; label: string; bg: string;
       <Text style={{ color: dark.ink, fontSize: 24, fontWeight: '700' }}>{n}</Text>
       <Text style={{ color: dark.ink, fontSize: 12, fontWeight: '600' }}>{label}</Text>
     </Pressable>
+  );
+}
+
+/** Things used up but kept in their place at 0: on the list already, or one tap to put them there. */
+function UsedUp({ items }: { items: (StockItem & { on_list: boolean })[] }) {
+  const { t } = useTranslation();
+  const nav = useNav();
+  const qc = useQueryClient();
+  const add = useMutation({ mutationFn: putOnList, onSuccess: () => qc.invalidateQueries() });
+  return (
+    <>
+      <SectionTitle>{t('home.usedUp')}</SectionTitle>
+      <View>
+        {items.slice(0, 8).map((i) => (
+          <Pressable key={i.id} onPress={() => nav.go({ name: 'item', id: i.product_id })}
+            style={({ pressed }) => [s.row, { borderTopWidth: 1, borderColor: dark.line, paddingVertical: 10, opacity: pressed ? 0.7 : 1 }]}>
+            <View style={{ width: 42, height: 42, borderRadius: radii.button, borderWidth: 1.5, borderColor: dark.lineStrong, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name={i.icon} color={dark.muted} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={s.text} numberOfLines={1}>{i.product_name}</Text>
+              <Text style={s.muted} numberOfLines={1}>{i.place_name}</Text>
+            </View>
+            {i.on_list ? <Pill colour={accents.mint}>{t('home.isOnList')}</Pill>
+              : <Button small kind="quiet" icon="list" label={t('home.toList')} disabled={add.isPending} onPress={() => add.mutate(i.product_id)} />}
+          </Pressable>
+        ))}
+      </View>
+    </>
   );
 }

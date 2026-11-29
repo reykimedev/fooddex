@@ -225,12 +225,19 @@ def test_last_one_used_goes_on_the_list_with_the_phone_uid(client, stocked, groc
     e = uid()
     results = push(client, act("stock.use", stocked["stock"], amount=5, entry_uid=e))
     assert results[0]["status"] == "applied" and results[0]["left"] == 0 and results[0]["entry_uid"] == e
-    assert quantity(client, stocked["stock"]) is None
+    assert quantity(client, stocked["stock"]) == 0  # used up, but still in its place
     assert entry(client, e)["reason"] == "used_up"
-    # The other phone also used the last one: no second batch to use, no second entry.
+    # The other phone also used the last one: nothing left to take, no second entry.
     again = push(client, act("stock.use", stocked["stock"], amount=1, entry_uid=uid()))
-    assert again[0]["status"] == "skipped"
+    assert again[0]["left"] == 0 and again[0]["entry_uid"] is None
     assert [x["name"] for x in pull(client)["changes"]["entries"]].count("Milch") == 1
+
+
+def test_removing_a_batch_offline(client, stocked):
+    assert push(client, act("stock.delete", stocked["stock"]))[0]["status"] == "applied"
+    assert quantity(client, stocked["stock"]) is None
+    # The other phone removed it too: nothing to do.
+    assert push(client, act("stock.delete", stocked["stock"]))[0]["status"] == "applied"
 
 
 def test_adding_the_same_batch_offline_tops_it_up(client, stocked):

@@ -38,8 +38,10 @@ export function ItemScreen({ id }: { id: number }) {
   const batches = stock.data ?? [];
   const total = batches.reduce((n, b) => n + b.quantity, 0);
   const first = batches[0];
+  // Minus takes from a batch that still has some (rows used up stay at 0 in their place).
+  const usable = batches.find((b) => b.quantity > 0);
   const use = useMutation({
-    mutationFn: () => api.useStock(first!.id, 1),
+    mutationFn: () => api.useStock(usable!.id, 1),
     onSuccess: (r) => { setAdded(r.added_to_list); refresh(); },
   });
   const add = useMutation({
@@ -109,7 +111,7 @@ export function ItemScreen({ id }: { id: number }) {
             <Text style={s.muted}>{t('item.atHome')}</Text>
             <Text style={{ fontSize: 34, fontWeight: '700' }}>{Number.isInteger(total) ? total : total.toFixed(1)}</Text>
           </View>
-          <Stepper value={total} onMinus={() => first && use.mutate()} onPlus={() => add.mutate()} big hideValue />
+          <Stepper value={total} onMinus={() => usable && use.mutate()} onPlus={() => add.mutate()} big hideValue />
         </Card>
 
         {added && (

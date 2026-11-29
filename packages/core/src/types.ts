@@ -190,6 +190,8 @@ export const Overview = z.object({
   open_list_entries: z.number(),
   // The same thing open more than once (two open paprika jars), emptiest first, to merge.
   open_twice: z.array(z.array(StockItem)).default([]),
+  /** Used up but kept in their place at 0, and whether they are on a list yet. */
+  used_up: z.array(StockItem.extend({ on_list: z.boolean() })).default([]),
 });
 export type Overview = z.infer<typeof Overview>;
 

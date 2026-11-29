@@ -34,6 +34,34 @@ def test_using_the_last_one_adds_it_to_the_list(client, fridge, milk):
     assert lists[0]["open_count"] == 1
 
 
+def test_a_used_up_item_stays_at_zero_until_removed(client, fridge, milk):
+    soon = (date.today() + timedelta(days=1)).isoformat()
+    body = {"product_id": milk["id"], "place_id": fridge["id"], "expires_on": soon}
+    item = client.post("/api/stock", json=body).get_json()
+    client.post(f"/api/stock/{item['id']}/use", json={})
+    rows = client.get(f"/api/places/{fridge['id']}").get_json()["stock"]
+    assert [(r["id"], r["quantity"]) for r in rows] == [(item["id"], 0)]
+    assert client.get("/api/overview").get_json()["use_soon"] == []  # nothing left to use soon
+    # Buying it again fills the same row, with the new date.
+    later = (date.today() + timedelta(days=9)).isoformat()
+    again = client.post("/api/stock", json=body | {"expires_on": later, "quantity": 2}).get_json()
+    assert again["id"] == item["id"] and again["quantity"] == 2 and again["expires_on"] == later
+    assert client.delete(f"/api/stock/{item['id']}").status_code == 204
+    assert client.get(f"/api/places/{fridge['id']}").get_json()["stock"] == []
+
+
+def test_overview_shows_what_is_used_up_and_whether_it_is_listed(client, fridge, milk):
+    item = client.post("/api/stock", json={"product_id": milk["id"], "place_id": fridge["id"]}).get_json()
+    client.post(f"/api/stock/{item['id']}/use", json={})  # the last one: on the list by its own rule
+    used = client.get("/api/overview").get_json()["used_up"]
+    assert [(u["id"], u["on_list"]) for u in used] == [(item["id"], True)]
+    entry = client.get("/api/lists/1").get_json()["groups"][0]["entries"][0]
+    client.patch(f"/api/entries/{entry['id']}", json={"done": True})
+    assert client.get("/api/overview").get_json()["used_up"][0]["on_list"] is False
+    client.delete(f"/api/stock/{item['id']}")
+    assert client.get("/api/overview").get_json()["used_up"] == []
+
+
 def test_no_duplicate_list_entry(client, fridge, milk):
     for _ in range(2):
         item = client.post("/api/stock", json={"product_id": milk["id"], "place_id": fridge["id"]}).get_json()

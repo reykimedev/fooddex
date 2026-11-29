@@ -78,6 +78,8 @@ export type ActionData = {
   };
   'stock.use': { amount?: number; entry_uid?: string | null };
   'stock.move': { place_uid: string };
+  /** Removed from its place (thrown away, or a used-up row nobody wants to keep). */
+  'stock.delete': Record<string, never>;
   /** "Not here" in the shop: one place (chain or branch), one subject, one kind. */
   'rule.create': {
     chain_uid?: string | null;
@@ -527,6 +529,15 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
           (s.package_unit ?? null) === sizeUnit,
       );
       tickBought(t, t.products[productUid]);
+      // A used-up row of the same thing here (left at 0) is filled again, as services.add_stock does.
+      const empty = batch ? undefined : Object.values(t.stock).find(
+        (s) => s.product_uid === productUid && s.place_uid === placeUid && s.unit === unit && s.quantity <= 0,
+      );
+      if (empty) {
+        t.stock[empty.uid] = { ...empty, quantity: d.quantity ?? 1, expires_on: expires };
+        aliases[uid] = empty.uid;
+        return;
+      }
       if (batch) {
         t.stock[batch.uid] = { ...batch, quantity: batch.quantity + (d.quantity ?? 1) };
         aliases[uid] = batch.uid;
@@ -551,7 +562,8 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
       const item = t.stock[uid];
       if (!item) return;
       const rest = Math.round((item.quantity - Math.min(d.amount ?? 1, item.quantity)) * 1000) / 1000;
-      if (rest <= 0) delete t.stock[uid];
+      // Used up, it stays in its place at 0 until someone removes it.
+      if (rest <= 0) t.stock[uid] = { ...item, quantity: 0, opened_on: null, fill_percent: null } as StockRow;
       // The open one is used up, the next is full (as services.use).
       else t.stock[uid] = { ...item, quantity: rest, fill_percent: (d.amount ?? 1) >= 1 ? null : (item.fill_percent ?? null) } as StockRow;
       const product = t.products[item.product_uid];
@@ -595,6 +607,9 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
       if (item && placeUid && t.places[placeUid]) t.stock[uid] = { ...item, place_uid: placeUid };
       return;
     }
+    case 'stock.delete':
+      removeRow(t, 'stock', uid);
+      return;
     case 'rule.create': {
       const d = a.data as ActionData['rule.create'];
       if (t.rules[uid]) return;

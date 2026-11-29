@@ -71,6 +71,20 @@ def add_stock(
             StockItem.package_unit.is_(None) if package_unit is None else StockItem.package_unit == package_unit,
         )
     )
+    if item is None:
+        # A used-up row of the same thing here (left at 0) is filled again rather than kept beside the new one.
+        item = s.scalar(
+            select(StockItem).where(
+                StockItem.product_id == product_id,
+                StockItem.place_id == place_id,
+                StockItem.unit == unit,
+                StockItem.quantity <= 0,
+            )
+        )
+        if item is not None:
+            item.expires_on = expires_on
+            item.package_amount, item.package_unit = package_amount, package_unit
+            item.fill_percent = fill_percent
     if item:
         item.quantity += quantity
     else:
@@ -142,6 +156,9 @@ def merge_open(s: Session, into: StockItem, source: StockItem, entry_uid: str | 
             source.fill_percent = total - 100
             return None
     _, added = use(s, source, min(1, source.quantity), entry_uid)
+    if source.quantity <= 0:
+        s.delete(source)  # poured into the other one: nothing of it is left to keep
+        s.flush()
     return added
 
 
@@ -239,9 +256,11 @@ def use(s: Session, item: StockItem, amount: float, entry_uid: str | None = None
     ("this exact mayo"). Either one puts the type on the list; the product's own rule links that product.
     """
     product = item.product
-    item.quantity = round(item.quantity - amount, 3)
+    item.quantity = max(0, round(item.quantity - amount, 3))
     if item.quantity <= 0:
-        s.delete(item)
+        # Used up, but still where it lives: the row stays at 0 until someone removes it.
+        item.fill_percent = None
+        item.opened_on = None
     elif item.fill_percent is not None and amount >= 1:
         item.fill_percent = None  # the open one is used up, the next is full
     s.flush()
@@ -381,9 +400,31 @@ def entry_type(
     return t
 
 
+def used_up(s: Session) -> list[StockItem]:
+    """Rows left at 0 in their place, for things there is none of anywhere."""
+    rows = s.scalars(select(StockItem).where(StockItem.quantity <= 0).order_by(StockItem.id.desc()))
+    seen: set[int] = set()
+    out = []
+    for r in rows:
+        if r.product_id not in seen and in_stock(s, r.product_id) <= 0:
+            seen.add(r.product_id)
+            out.append(r)
+    return out
+
+
+def on_list(s: Session, product: Product) -> bool:
+    """An open list entry for this product, or for its item type."""
+    answers = ListEntry.product_id == product.id
+    if product.type_id:
+        answers = answers | (ListEntry.type_id == product.type_id)
+    return s.scalar(select(ListEntry.id).where(ListEntry.done.is_(False), answers).limit(1)) is not None
+
+
 def use_soon(s: Session, days: int, today: date | None = None) -> list[StockItem]:
     limit = (today or date.today()) + timedelta(days=days)
-    q = select(StockItem).where(StockItem.expires_on.is_not(None), StockItem.expires_on <= limit)
+    q = select(StockItem).where(
+        StockItem.expires_on.is_not(None), StockItem.expires_on <= limit, StockItem.quantity > 0
+    )
     return list(s.scalars(q.order_by(StockItem.expires_on)))
 
 

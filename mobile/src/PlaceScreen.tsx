@@ -1,4 +1,4 @@
-import { accents, categoryColour, categoryIcon, colourNames, dark, expiryColour, expiryKey, itemIcon, radii, type Colour, type StockItem } from '@fooddex/core';
+import { accents, categoryColour, categoryIcon, colourNames, dark, expiryColour, expiryKey, itemIcon, radii, type Colour, type ListEntry, type StockItem } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,6 +10,7 @@ import { itemColour, ItemSheetById } from './ItemScreen';
 import { useNav } from './nav';
 import { batchSize, FillBehind, StockSheet } from './StockSheet';
 import { storage } from './storage';
+import { putOnList } from './toList';
 import {
   BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Sheet, Stepper, Text,
 } from './ui';
@@ -63,7 +64,14 @@ export function PlaceScreen({ id }: { id: number }) {
   const place = useQuery({ queryKey: ['place', id], queryFn: () => api.place(id), enabled: id > 0 });
   const places = useQuery({ queryKey: ['places'], queryFn: api.places });
   const refresh = () => qc.invalidateQueries();
-  const use = useMutation({ mutationFn: (i: StockItem) => api.useStock(i.id, 1), onSuccess: refresh });
+  // Taking the last one leaves the row at 0 and asks: on the shopping list, or out of here?
+  const [usedUp, setUsedUp] = useState<{ item: StockItem; listed: ListEntry | null } | null>(null);
+  const use = useMutation({
+    mutationFn: (i: StockItem) => api.useStock(i.id, 1),
+    onSuccess: (r, i) => { refresh(); if (i.quantity <= 1) setUsedUp({ item: i, listed: r.added_to_list }); },
+  });
+  const minus = (i: StockItem) => (i.quantity > 0 ? use.mutate(i) : setUsedUp({ item: i, listed: null }));
+  const [removing, setRemoving] = useState(false);
   const add = useMutation({
     mutationFn: (i: StockItem) => api.addStock({ product_id: i.product_id, place_id: i.place_id, quantity: 1, unit: i.unit, expires_on: i.expires_on }),
     onSuccess: refresh,
@@ -89,7 +97,7 @@ export function PlaceScreen({ id }: { id: number }) {
 
   const parent = places.data?.find((x) => x.id === p.parent_id);
   const inside = places.data?.filter((x) => x.parent_id === p.id) ?? [];
-  const soon = p.stock.filter((i) => i.days_left !== null && i.days_left <= 3).length;
+  const soon = p.stock.filter((i) => i.quantity > 0 && i.days_left !== null && i.days_left <= 3).length;
   const checked = p.last_checked_at ? ago(p.last_checked_at, t) : null;
   const kicker = [p.label_code ? t('place.labelled') : null, parent?.name].filter(Boolean).join(' · ');
   const grouped = group === 'category';
@@ -128,15 +136,17 @@ export function PlaceScreen({ id }: { id: number }) {
           style={[s.row, { flex: 1 }]} accessibilityRole="button">
           <View style={{ flex: 1 }}>
             <Text style={s.text} numberOfLines={1}>{i.product_name}</Text>
-            {/* The line under the name opens size and fill level (long-press is for moving). */}
-            <Pressable onPress={() => setBatch(i)} hitSlop={6} accessibilityRole="button" accessibilityLabel={t('stock.edit')}>
-              <Text style={[s.muted, k && i.days_left !== null && i.days_left <= 3 ? { color: c } : null]} numberOfLines={1}>
-                {[k ? t(k.key, { count: k.count }) : t('place.noDate'), batchSize(i), i.fill_percent !== null ? t('stock.fillLeft', { percent: i.fill_percent }) : null, i.opened_on ? t('place.opened') : null].filter(Boolean).join(' · ')}
-              </Text>
-            </Pressable>
+            {i.quantity <= 0 ? <Text style={s.muted}>{t('place.noneLeft')}</Text> : (
+              /* The line under the name opens size and fill level (long-press is for moving). */
+              <Pressable onPress={() => setBatch(i)} hitSlop={6} accessibilityRole="button" accessibilityLabel={t('stock.edit')}>
+                <Text style={[s.muted, k && i.days_left !== null && i.days_left <= 3 ? { color: c } : null]} numberOfLines={1}>
+                  {[k ? t(k.key, { count: k.count }) : t('place.noDate'), batchSize(i), i.fill_percent !== null ? t('stock.fillLeft', { percent: i.fill_percent }) : null, i.opened_on ? t('place.opened') : null].filter(Boolean).join(' · ')}
+                </Text>
+              </Pressable>
+            )}
           </View>
         </Pressable>
-        <Stepper value={i.quantity} unit={i.unit} onMinus={() => use.mutate(i)} onPlus={() => add.mutate(i)} />
+        <Stepper value={i.quantity} unit={i.unit} onMinus={() => minus(i)} onPlus={() => add.mutate(i)} />
       </View>
     );
   };
@@ -161,11 +171,16 @@ export function PlaceScreen({ id }: { id: number }) {
         <SectionTitle action={t('catalog.title')} onAction={() => nav.go({ name: 'catalog' })}>{t('place.inHere')}</SectionTitle>
         {p.stock.length > 8 && <Field value={q} onChange={setQ} placeholder={t('place.search', { count: p.stock.length })} />}
         {p.stock.length > 0 && (picked ? (
-          <View style={[s.row, { gap: 8 }]}>
-            <Button small kind="quiet" label={t('common.cancel')} onPress={() => setPicked(null)} />
-            <Button small kind="quiet" label={picked.size === sorted.length ? t('labels.none') : t('labels.all')}
-              onPress={() => setPicked(picked.size === sorted.length ? new Set() : new Set(sorted.map((i) => i.id)))} />
-            <Button small label={t('place.moveN', { count: picked.size })} disabled={!picked.size} onPress={() => setMoving(true)} style={{ flex: 1 }} />
+          <View style={{ gap: 8 }}>
+            <View style={[s.row, { gap: 8 }]}>
+              <Button small kind="quiet" label={t('common.cancel')} onPress={() => setPicked(null)} style={{ flex: 1 }} />
+              <Button small kind="quiet" label={picked.size === sorted.length ? t('labels.none') : t('labels.all')} style={{ flex: 1 }}
+                onPress={() => setPicked(picked.size === sorted.length ? new Set() : new Set(sorted.map((i) => i.id)))} />
+            </View>
+            <View style={[s.row, { gap: 8 }]}>
+              <Button small kind="quiet" icon="trash" label={t('place.removeN', { count: picked.size })} disabled={!picked.size} onPress={() => setRemoving(true)} style={{ flex: 1 }} />
+              <Button small label={t('place.moveN', { count: picked.size })} disabled={!picked.size} onPress={() => setMoving(true)} style={{ flex: 1 }} />
+            </View>
           </View>
         ) : (
           <Button small kind="quiet" icon="next" label={t('place.moveItems')} onPress={() => setPicked(new Set())} />
@@ -226,6 +241,14 @@ export function PlaceScreen({ id }: { id: number }) {
         {moving && picked && <MoveForm from={p} stockIds={[...picked]} onDone={(to) => { setMoving(false); setPicked(null); refresh(); if (to) nav.go({ name: 'place', id: to }); }} />}
       </Sheet>
       <StockSheet item={batch} onClose={() => setBatch(null)} />
+      <Sheet open={removing} onClose={() => setRemoving(false)}>
+        {removing && picked && (
+          <RemoveForm place={p.name} items={p.stock.filter((i) => picked.has(i.id))} onDone={(gone) => { setRemoving(false); if (gone) { setPicked(null); refresh(); } }} />
+        )}
+      </Sheet>
+      <Sheet open={usedUp !== null} onClose={() => setUsedUp(null)}>
+        {usedUp && <UsedUpForm item={usedUp.item} listed={usedUp.listed} onDone={() => { setUsedUp(null); refresh(); }} />}
+      </Sheet>
       <Sheet open={newBox} onClose={() => setNewBox(false)}>
         {newBox && <NewBoxForm parent={p} onDone={(boxId) => { setNewBox(false); if (boxId) nav.go({ name: 'place', id: boxId }); }} />}
       </Sheet>
@@ -234,6 +257,48 @@ export function PlaceScreen({ id }: { id: number }) {
 }
 
 /** A box inside a place (Freezer drawer 2, Top shelf): name, icon, colour. Opens the new box, ready to scan into or label. */
+/** The last one is gone: put it on the shopping list, take it out of here, or keep it here at 0. */
+function UsedUpForm({ item, listed, onDone }: { item: StockItem; listed: ListEntry | null; onDone: () => void }) {
+  const { t } = useTranslation();
+  const toList = useMutation({ mutationFn: () => putOnList(item.product_id) });
+  const remove = useMutation({ mutationFn: () => api.deleteStock(item.id), onSuccess: onDone });
+  const onList = listed ?? toList.data ?? null;
+  return (
+    <>
+      <Text style={s.h2}>{t('place.usedUp', { name: item.product_name })}</Text>
+      <Text style={s.muted}>{onList ? t('place.usedUpListed', { name: onList.name }) : t('place.usedUpHint')}</Text>
+      {!onList && <Button icon="list" label={t('place.usedUpToList')} disabled={toList.isPending} onPress={() => toList.mutate()} />}
+      <Button kind={onList ? 'primary' : 'quiet'} icon="trash" label={t('place.usedUpRemove')} disabled={remove.isPending} onPress={() => remove.mutate()} />
+      <Button kind="quiet" label={t('place.usedUpKeep')} onPress={onDone} />
+      {(toList.isError || remove.isError) && <Text style={{ color: accents.rose }}>{t('common.error')}</Text>}
+    </>
+  );
+}
+
+/** Take the chosen items out of this place (eaten, thrown away, or a row at 0 nobody needs). */
+function RemoveForm({ place, items, onDone }: { place: string; items: StockItem[]; onDone: (gone: boolean) => void }) {
+  const { t } = useTranslation();
+  const [toList, setToList] = useState(false);
+  const remove = useMutation({
+    mutationFn: async () => {
+      for (const i of items) await api.deleteStock(i.id);
+      if (toList) for (const id of new Set(items.map((i) => i.product_id))) await putOnList(id);
+    },
+    onSuccess: () => onDone(true),
+  });
+  return (
+    <>
+      <Text style={s.h2}>{t('place.removeTitle', { count: items.length, place })}</Text>
+      <Text style={s.muted} numberOfLines={3}>{items.map((i) => i.product_name).join(', ')}</Text>
+      <Text style={s.muted}>{t('place.removeHint')}</Text>
+      <Check label={t('place.removeToList', { count: items.length })} value={toList} onChange={setToList} />
+      <Button kind="danger" icon="trash" label={t('place.removeN', { count: items.length })} disabled={remove.isPending} onPress={() => remove.mutate()} />
+      <Button kind="quiet" label={t('common.cancel')} onPress={() => onDone(false)} />
+      {remove.isError && <Text style={{ color: accents.rose }}>{t('common.error')}</Text>}
+    </>
+  );
+}
+
 /** Where to move some items: any place or box, or a new box in this place. */
 export function MoveForm({ from, stockIds, onDone }: { from: { id: number; name: string; parent_id: number | null; colour: Colour }; stockIds: number[]; onDone: (to?: number) => void }) {
   const { t } = useTranslation();
