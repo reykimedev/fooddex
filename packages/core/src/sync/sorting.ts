@@ -1,3 +1,4 @@
+import { formCategory, type Form } from '../types.ts';
 import type { AisleRow, EntryRow, StoreRow, Tables } from './rows.ts';
 
 export type EntryGroup = { title: string; aisle_uid: string | null; only_at: string | null; entries: EntryRow[] };
@@ -23,7 +24,8 @@ export function storePlacements(t: Tables, store: StoreRow): Map<string, string>
 
 /**
  * Groups entries by aisle in the store's walking order, the same way as services.sorted_entries on the server:
- * a placed item goes to its aisle, otherwise it follows its category; categories no aisle has come next, A to Z;
+ * a placed item goes to its aisle, frozen and tinned ones to those aisles, otherwise it follows its category;
+ * categories no aisle has come next, A to Z;
  * items only sold at another chain come last, one group per chain. Without a store: by category.
  */
 export function sortEntries(t: Tables, entries: EntryRow[], store: StoreRow | null): EntryGroup[] {
@@ -47,9 +49,11 @@ export function sortEntries(t: Tables, entries: EntryRow[], store: StoreRow | nu
       continue;
     }
     const placed = placements.get(itemKey(e.name));
-    const aisle = (placed ? byName.get(placed.toLowerCase()) : undefined) ?? byCategory.get(e.category);
+    // Frozen spinach goes to Frozen, tinned to Tins and jars; fresh, chilled and dried follow the category.
+    const category = formCategory[(e.form ?? '') as Form] ?? e.category;
+    const aisle = (placed ? byName.get(placed.toLowerCase()) : undefined) ?? byCategory.get(category);
     if (aisle) add([aisle.position, aisle.name], () => ({ title: aisle.name, aisle_uid: aisle.uid, only_at: null, entries: [] }), e);
-    else add([1e6, e.category.toLowerCase()], () => ({ title: e.category, aisle_uid: null, only_at: null, entries: [] }), e);
+    else add([1e6, category.toLowerCase()], () => ({ title: category, aisle_uid: null, only_at: null, entries: [] }), e);
   }
   return [...groups.values()]
     .sort((a, b) => a.key[0] - b.key[0] || (a.key[1] < b.key[1] ? -1 : a.key[1] > b.key[1] ? 1 : 0))

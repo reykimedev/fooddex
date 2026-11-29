@@ -4,7 +4,29 @@ import type { PullResponse } from './sync/engine.ts';
 import {
   Aisle, ApiErrorBody, Chain, ListDetail, Placement, SignedIn, StoreDetail, User, ListEntry, Overview, Place, Product, ShoppingList, StockItem, Store, UseResult,
 } from './types.ts';
-import { Device } from './types.ts';
+import { Device, ItemType, ItemTypeDetail } from './types.ts';
+
+/** What the item screen can change on a product (everything Open Food Facts filled in is editable). */
+type ProductPatch = Partial<
+  Pick<
+    Product,
+    | 'name' | 'category' | 'icon' | 'colour' | 'min_stock' | 'auto_list' | 'type_id' | 'package_amount' | 'package_unit'
+    | 'labels' | 'allergens' | 'traces' | 'nutrition' | 'nutriscore' | 'nova' | 'storage' | 'form'
+  >
+>;
+type EntryFields = { form?: string | null; labels?: string[]; amount?: number | null; unit?: string | null };
+type TypeFields = {
+  name_de?: string;
+  name_en?: string;
+  category?: string;
+  icon?: string | null;
+  colour?: ItemType['colour'];
+  form?: string | null;
+  off_tags?: string[];
+  min_stock?: number;
+  auto_list?: boolean;
+  list_id?: number | null;
+};
 
 const SyncPull = z.object({
   cursor: z.number(),
@@ -107,8 +129,7 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
 
     products: (q = '') => call(z.array(Product), 'GET', `/products?q=${encodeURIComponent(q)}`),
     product: (id: number) => call(Product, 'GET', `/products/${id}`),
-    updateProduct: (id: number, p: Partial<Pick<Product, 'name' | 'category' | 'icon' | 'colour' | 'min_stock' | 'auto_list'>>) =>
-      call(Product, 'PATCH', `/products/${id}`, p),
+    updateProduct: (id: number, p: ProductPatch) => call(Product, 'PATCH', `/products/${id}`, p),
     createProduct: (p: Partial<Product> & { name: string }) => call(Product, 'POST', '/products', p),
     byBarcode: (code: string) =>
       call(Product.extend({ found: z.enum(['local', 'open_food_facts']) }), 'GET', `/products/barcode/${code}`),
@@ -127,9 +148,11 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     list: (id: number, storeId?: number) => call(ListDetail, 'GET', `/lists/${id}${storeId ? `?store_id=${storeId}` : ''}`),
     createList: (name: string) => call(ShoppingList, 'POST', '/lists', { name }),
     updateList: (id: number, patch: { name?: string; auto_store?: boolean }) => call(ShoppingList, 'PATCH', `/lists/${id}`, patch),
-    addEntry: (listId: number, e: { name: string; note?: string; category?: string; product_id?: number; chain_id?: number | null }) =>
-      call(ListEntry, 'POST', `/lists/${listId}/entries`, e),
-    updateEntry: (id: number, e: Partial<Pick<ListEntry, 'name' | 'note' | 'category' | 'done' | 'chain_id'>>) =>
+    addEntry: (
+      listId: number,
+      e: { name: string; note?: string; category?: string; product_id?: number; type_id?: number; chain_id?: number | null } & EntryFields,
+    ) => call(ListEntry, 'POST', `/lists/${listId}/entries`, e),
+    updateEntry: (id: number, e: Partial<Pick<ListEntry, 'name' | 'note' | 'category' | 'done' | 'chain_id' | 'product_id'>> & EntryFields) =>
       call(ListEntry, 'PATCH', `/entries/${id}`, e),
     deleteEntry: (id: number) => call(none, 'DELETE', `/entries/${id}`),
     clearDone: (listId: number) => call(none, 'POST', `/lists/${listId}/clear-done`),
@@ -153,6 +176,21 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     orderAisles: (ids: number[]) => call(z.array(Aisle), 'PUT', '/aisles/order', { aisle_ids: ids }),
     placeItem: (p: { chain_id?: number; store_id?: number; item: string; aisle_name: string }) => call(Placement, 'PUT', '/placements', p),
     unplaceItem: (id: number) => call(none, 'DELETE', `/placements/${id}`),
+
+    // Item types: the catalog of generic items (Milk, Mustard) and the household's own.
+    types: (q = '', withHidden = false) =>
+      call(z.array(ItemType), 'GET', `/types?q=${encodeURIComponent(q)}${withHidden ? '&hidden=1' : ''}`),
+    itemType: (id: number) => call(ItemTypeDetail, 'GET', `/types/${id}`),
+    createType: (t: TypeFields & { name_de: string }) => call(ItemType, 'POST', '/types', t),
+    updateType: (id: number, t: TypeFields & { preferred_product_id?: number | null; hidden?: boolean }) =>
+      call(ItemTypeDetail, 'PATCH', `/types/${id}`, t),
+    /** A starter item is hidden, the household's own deleted; its products stay without a type. */
+    deleteType: (id: number) => call(none, 'DELETE', `/types/${id}`),
+    typeProducts: (typeId: number) => call(z.array(Product), 'GET', `/products?type_id=${typeId}`),
+    untypedProducts: () => call(z.array(Product), 'GET', '/products?untyped=1'),
+    typeSuggestions: () => call(z.array(z.object({ product: Product, type: ItemType })), 'GET', '/types/suggestions'),
+    assignTypes: (assignments: { product_id: number; type_id: number | null }[]) =>
+      call(z.array(Product), 'POST', '/types/assign', { assignments }),
   };
 }
 

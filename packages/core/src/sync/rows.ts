@@ -16,6 +16,12 @@ export type EntryRow = Base & {
   done: boolean;
   reason: 'manual' | 'used_up' | 'restock';
   created_at?: string;
+  // Optional: rows pulled from a server without item types lack them.
+  type_uid?: string | null;
+  form?: string | null;
+  labels?: string[];
+  amount?: number | null;
+  unit?: string | null;
 };
 export type ChainRow = Base & { name: string; colour: string };
 export type StoreRow = Base & {
@@ -39,6 +45,35 @@ export type ProductRow = Base & {
   auto_list?: boolean;
   list_uid: string | null;
   source: string;
+  type_uid?: string | null;
+  package_amount?: number | null;
+  package_unit?: string | null;
+  off_categories?: string[];
+  labels?: string[];
+  allergens?: string[];
+  traces?: string[];
+  nutrition?: Record<string, number>;
+  nutriscore?: string | null;
+  nova?: number | null;
+  storage?: string | null;
+  form?: string | null;
+};
+/** A generic item (fooddex.models.ItemType). */
+export type TypeRow = Base & {
+  key: string | null;
+  name_de: string;
+  name_en: string;
+  category: string;
+  icon: string | null;
+  colour: string | null;
+  off_tags: string[];
+  form: string | null;
+  min_stock: number;
+  auto_list: boolean;
+  list_uid: string | null;
+  preferred_product_uid: string | null;
+  hidden: boolean;
+  unit?: string | null;
 };
 export type PlaceRow = Base & {
   name: string;
@@ -71,12 +106,13 @@ export type Tables = {
   products: Record<string, ProductRow>;
   places: Record<string, PlaceRow>;
   stock: Record<string, StockRow>;
+  types: Record<string, TypeRow>;
 };
 export type TableName = keyof Tables;
-export const tableNames: TableName[] = ['lists', 'entries', 'chains', 'stores', 'aisles', 'placements', 'products', 'places', 'stock'];
+export const tableNames: TableName[] = ['lists', 'entries', 'chains', 'stores', 'aisles', 'placements', 'products', 'places', 'stock', 'types'];
 
 export function emptyTables(): Tables {
-  return { lists: {}, entries: {}, chains: {}, stores: {}, aisles: {}, placements: {}, products: {}, places: {}, stock: {} };
+  return { lists: {}, entries: {}, chains: {}, stores: {}, aisles: {}, placements: {}, products: {}, places: {}, stock: {}, types: {} };
 }
 
 export function cloneTables(t: Tables): Tables {
@@ -102,6 +138,10 @@ const refs: { table: TableName; column: string; target: TableName; cascade: bool
   { table: 'places', column: 'parent_uid', target: 'places', cascade: true },
   { table: 'stock', column: 'product_uid', target: 'products', cascade: true },
   { table: 'stock', column: 'place_uid', target: 'places', cascade: true },
+  { table: 'entries', column: 'type_uid', target: 'types', cascade: false },
+  { table: 'products', column: 'type_uid', target: 'types', cascade: false },
+  { table: 'types', column: 'list_uid', target: 'lists', cascade: false },
+  { table: 'types', column: 'preferred_product_uid', target: 'products', cascade: false },
 ];
 
 /** Removes a row and what depends on it. Mutates `t`. */

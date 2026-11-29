@@ -34,6 +34,21 @@ export const Product = z.object({
   auto_list: z.boolean(),
   source: z.string(),
   in_stock: z.number(),
+  // Item type and Open Food Facts details (all editable). Defaults keep older servers readable.
+  type_id: z.number().nullable().default(null),
+  type_name_de: z.string().nullable().default(null),
+  type_name_en: z.string().nullable().default(null),
+  package_amount: z.number().nullable().default(null),
+  package_unit: z.string().nullable().default(null),
+  off_categories: z.array(z.string()).default([]),
+  labels: z.array(z.string()).default([]),
+  allergens: z.array(z.string()).default([]),
+  traces: z.array(z.string()).default([]),
+  nutrition: z.record(z.string(), z.number()).default({}),
+  nutriscore: z.string().nullable().default(null),
+  nova: z.number().nullable().default(null),
+  storage: z.string().nullable().default(null),
+  form: z.string().nullable().default(null),
 });
 export type Product = z.infer<typeof Product>;
 
@@ -65,6 +80,13 @@ export const ListEntry = z.object({
   reason: z.enum(['manual', 'used_up', 'restock']),
   chain_id: z.number().nullable(),
   chain_name: z.string().nullable(),
+  // The generic item ("Milk"); product_id is then the optional exact one, null meaning any.
+  type_id: z.number().nullable().default(null),
+  product_name: z.string().nullable().default(null),
+  form: z.string().nullable().default(null),
+  labels: z.array(z.string()).default([]),
+  amount: z.number().nullable().default(null),
+  unit: z.string().nullable().default(null),
 });
 export type ListEntry = z.infer<typeof ListEntry>;
 
@@ -161,3 +183,49 @@ export type SignedIn = z.infer<typeof SignedIn>;
 /** A browser or phone signed in to your account. */
 export const Device = z.object({ id: z.number(), client: z.enum(['web', 'app']), created_at: z.string(), current: z.boolean() });
 export type Device = z.infer<typeof Device>;
+
+/** How a product is kept. Frozen and tinned sort into their own aisles (backend fooddex/off.py FORMS). */
+export const formNames = ['fresh', 'chilled', 'frozen', 'tinned', 'dried'] as const;
+export type Form = (typeof formNames)[number];
+export const formCategory: Partial<Record<Form, string>> = { frozen: 'Frozen', tinned: 'Tins and jars' };
+
+/** The labels shown as chips and filters, as Open Food Facts label tags. Other tags are kept, not shown. */
+export const shownLabels = {
+  'en:organic': 'organic',
+  'en:no-lactose': 'lactose_free',
+  'en:vegan': 'vegan',
+  'en:no-gluten': 'gluten_free',
+  'en:made-in-swiss': 'swiss',
+  'en:suisse-garantie': 'swiss',
+} as const;
+/** One tag per chip, for picking a label on a list entry. */
+export const labelTags = ['en:organic', 'en:no-lactose', 'en:vegan', 'en:no-gluten', 'en:made-in-swiss'] as const;
+
+/** A generic item: Milk, Mustard, or one of the household's own. Products group under it; list entries name it. */
+export const ItemType = z.object({
+  id: z.number(),
+  /** Stable key of a starter item; null for the household's own. */
+  key: z.string().nullable(),
+  name_de: z.string(),
+  name_en: z.string(),
+  category: z.string(),
+  /** Null: the app suggests one from the name (suggestIcon). */
+  icon: z.string().nullable(),
+  colour: Colour.nullable(),
+  off_tags: z.array(z.string()),
+  form: z.string().nullable(),
+  min_stock: z.number(),
+  auto_list: z.boolean(),
+  list_id: z.number().nullable(),
+  preferred_product_id: z.number().nullable(),
+  hidden: z.boolean(),
+  product_count: z.number(),
+  in_stock: z.number(),
+  unit: z.string().nullable().default(null),
+});
+export type ItemType = z.infer<typeof ItemType>;
+export const ItemTypeDetail = ItemType.extend({ products: z.array(Product) });
+export type ItemTypeDetail = z.infer<typeof ItemTypeDetail>;
+
+/** A type's name in the app's language. */
+export const typeName = (t: { name_de: string; name_en: string }, locale: string) => (locale.startsWith('de') ? t.name_de : t.name_en);
