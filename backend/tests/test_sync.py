@@ -230,7 +230,7 @@ def test_last_one_used_goes_on_the_list_with_the_phone_uid(client, stocked, groc
     # The other phone also used the last one: no second batch to use, no second entry.
     again = push(client, act("stock.use", stocked["stock"], amount=1, entry_uid=uid()))
     assert again[0]["status"] == "skipped"
-    assert [x["name"] for x in pull(client)["changes"]["entries"]].count("Milk 1 l") == 1
+    assert [x["name"] for x in pull(client)["changes"]["entries"]].count("Milch") == 1
 
 
 def test_adding_the_same_batch_offline_tops_it_up(client, stocked):
@@ -291,3 +291,70 @@ def test_place_delete_and_auto_list(client):
     assert used[0]["entry_uid"] is None  # the product stays off the list
     assert push(client, act("place.delete", box))[0]["status"] == "applied"
     assert all(p["uid"] != box for p in pull(client)["changes"]["places"])
+
+
+# Item types
+
+
+def test_types_come_with_the_pull(client):
+    types = pull(client)["changes"]["types"]
+    milk = next(t for t in types if t["key"] == "milk")
+    assert milk["name_de"] == "Milch" and "preferred_product_uid" in milk and "list_uid" in milk
+
+
+def test_two_phones_adding_the_same_type_get_one(client):
+    a, b = uid(), uid()
+    results = push(client, act("type.create", a, name_de="Rivella"), act("type.create", b, name_de="rivella"))
+    assert results[0]["status"] == "applied"
+    assert results[1] == results[1] | {"status": "merged", "into": a}
+
+
+def test_offline_product_in_an_offline_type(client, groceries):
+    t, p = uid(), uid()
+    results = push(
+        client,
+        act("type.create", t, name_de="Rivella", category="Drinks"),
+        act("product.create", p, name="Rivella rot 1.5 l", type_uid=t, labels=["en:swiss-made"]),
+        act("type.update", t, preferred_product_uid=p, min_stock=2),
+    )
+    assert [r["status"] for r in results] == ["applied"] * 3
+    data = pull(client)["changes"]
+    product = next(x for x in data["products"] if x["uid"] == p)
+    assert product["type_uid"] == t and product["auto_list"] is False and product["labels"] == ["en:swiss-made"]
+    assert next(x for x in data["types"] if x["uid"] == t)["preferred_product_uid"] == p
+
+
+def test_typed_entries_merge_by_type(client, groceries):
+    a, b = uid(), uid()
+    results = push(
+        client,
+        act("entry.create", a, list_uid=groceries, name="Milch"),
+        act("entry.create", b, list_uid=groceries, name="Milk", note="2 l"),
+    )
+    assert results[1]["status"] == "merged" and results[1]["into"] == a
+    e = entry(client, a)
+    assert e["type_uid"] is not None and e["note"] == "2 l" and e["category"] == "Dairy"
+
+
+def test_entry_product_set_and_cleared_offline(client, groceries, milk):
+    e = uid()
+    push(client, act("entry.create", e, list_uid=groceries, name="Milch"))
+    push(client, act("entry.update", e, product_uid=pull(client)["changes"]["products"][0]["uid"]))
+    assert entry(client, e)["product_id"] == milk["id"]
+    push(client, act("entry.update", e, product_uid=None))
+    assert entry(client, e)["product_id"] is None
+
+
+def test_hiding_a_starter_type_offline(client):
+    milk = next(t for t in pull(client)["changes"]["types"] if t["key"] == "milk")
+    assert push(client, act("type.delete", milk["uid"]))[0]["status"] == "applied"
+    assert next(t for t in pull(client)["changes"]["types"] if t["key"] == "milk")["hidden"] is True
+
+
+def test_offline_typed_unknown_name_becomes_an_own_item(client, groceries):
+    e = uid()
+    push(client, act("entry.create", e, list_uid=groceries, name="Rivella", form="chilled", labels=["en:vegan"]))
+    row = entry(client, e)
+    t = next(x for x in pull(client)["changes"]["types"] if x["uid"] == row["type_uid"])
+    assert t["name_de"] == "Rivella" and t["key"] is None
+    assert row["form"] == "chilled" and row["labels"] == ["en:vegan"]

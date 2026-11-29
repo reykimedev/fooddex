@@ -6,7 +6,7 @@ from sqlalchemy import case, func, select
 from fooddex import off, schemas, serialize, services
 from fooddex.api import api, body, db, settings
 from fooddex.errors import ApiError, not_found
-from fooddex.models import Place, Product, StockItem
+from fooddex.models import ItemType, Place, Product, StockItem
 
 
 def _place_counts(s) -> dict[int, tuple[int, int]]:
@@ -94,23 +94,41 @@ def delete_place(pid: int):
 
 @api.get("/products")
 def list_products():
+    """Search by name or brand. `type_id` lists one type's products; `untyped=1` the ones without a type."""
     q = (request.args.get("q") or "").strip()
     with db().session() as s:
         stmt = select(Product).order_by(Product.name)
         if q:
-            stmt = stmt.where(Product.name.ilike(f"%{q}%"))
+            stmt = stmt.where(Product.name.ilike(f"%{q}%") | Product.brand.ilike(f"%{q}%"))
+        if tid := request.args.get("type_id", type=int):
+            stmt = stmt.where(Product.type_id == tid)
+        if request.args.get("untyped"):
+            stmt = stmt.where(Product.type_id.is_(None))
         # A search answers the add bar (few); without one it is the whole catalog.
-        return jsonify([serialize.product(p) for p in s.scalars(stmt.limit(50 if q else 1000))])
+        return jsonify([serialize.product(p) for p in s.scalars(stmt.limit(200 if q else 1000))])
+
+
+def _check_type(s, type_id: int | None) -> None:
+    if type_id is not None and not s.get(ItemType, type_id):
+        raise not_found("Item type")
 
 
 @api.post("/products")
 def create_product():
+    """Without a type_id, the most likely type is filled in (see services.suggest_type); null keeps none."""
     data = body(schemas.ProductIn)
     with db().session() as s:
         if data.barcode and s.scalar(select(Product).where(Product.barcode == data.barcode)):
             raise ApiError(409, "exists", "A product with this barcode already exists")
-        p = Product(**data.model_dump())
+        _check_type(s, data.type_id)
+        fields = schemas.without_unset_details(data.model_dump(exclude={"type_id"}))
+        p = Product(**fields)
         s.add(p)
+        keep = data.model_fields_set
+        if "type_id" in keep:
+            services.set_type(p, data.type_id, keep)
+        elif t := services.suggest_type(s, [], p.name):
+            services.set_type(p, t.id, keep)
         s.flush()
         return jsonify(serialize.product(p)), 201
 
@@ -127,8 +145,14 @@ def update_product(pid: int):
     data = body(schemas.ProductPatch)
     with db().session() as s:
         p = s.get(Product, pid) or _raise(not_found("Product"))
-        for k, v in data.model_dump(exclude_unset=True).items():
+        fields = schemas.without_unset_details(data.model_dump(exclude_unset=True))
+        if "type_id" in fields:
+            _check_type(s, fields["type_id"])
+            services.set_type(p, fields.pop("type_id"), set(fields))
+        for k, v in fields.items():
             setattr(p, k, v)
+        s.flush()
+        s.refresh(p)
         return jsonify(serialize.product(p))
 
 
@@ -147,7 +171,11 @@ def product_by_barcode(code: str):
             return jsonify({"found": None, "barcode": code}), 404
         p = Product(barcode=code, source="off", **info)
         s.add(p)
+        if t := services.suggest_type(s, p.off_categories, p.name):
+            services.set_type(p, t.id)
+            p.category = t.category
         s.flush()
+        s.refresh(p)
         return jsonify(serialize.product(p) | {"found": "open_food_facts"})
 
 

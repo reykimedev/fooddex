@@ -1,6 +1,6 @@
 """python -m fooddex migrate | seed
 
-migrate: bring the database to the newest schema.
+migrate: bring the database to the newest schema and add new starter item types.
 seed:    add sample places, products and lists to an empty database (for trying it out).
 """
 
@@ -24,6 +24,10 @@ def migrate() -> None:
     cfg.set_main_option("script_location", str(root / "migrations"))
     cfg.set_main_option("sqlalchemy.url", Settings().database_url)
     command.upgrade(cfg, "head")
+    from fooddex.catalog import sync_catalog
+
+    with Database(Settings().database_url).session() as s:
+        sync_catalog(s)
 
 
 def seed() -> None:
