@@ -336,3 +336,14 @@ export const CustomTypeExport = z.object({
   hidden: z.boolean(),
 });
 export type CustomTypeExport = z.infer<typeof CustomTypeExport>;
+
+/** The price range across an item type's products (Milk: about CHF 1.20 to 2.40). */
+export const TypePrices = z.object({
+  type_id: z.number(),
+  min_cents: z.number().nullable(),
+  max_cents: z.number().nullable(),
+  currency: z.string(),
+  preferred_product_id: z.number().nullable(),
+  products: z.array(z.object({ product_id: z.number(), name: z.string(), amount_cents: z.number(), source: z.enum(['own', 'open_prices']) })),
+});
+export type TypePrices = z.infer<typeof TypePrices>;
