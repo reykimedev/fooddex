@@ -155,6 +155,7 @@ def assign_types():
             if a.type_id is not None:
                 s.get(ItemType, a.type_id) or _raise(not_found("Item type"))
             services.set_type(p, a.type_id)
+            services.follow_type_category(s, p, False)
             done.append(p)
         s.flush()
         return jsonify([serialize.product(p) for p in done])
