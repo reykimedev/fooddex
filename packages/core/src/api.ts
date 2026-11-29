@@ -7,6 +7,7 @@ import {
 import { Device, ItemType, ItemTypeDetail } from './types.ts';
 import { Price, ProductPrices, type PriceInput } from './types.ts';
 import { TypePrices } from './types.ts';
+import { ListTotal } from './types.ts';
 import { CustomTypeExport } from './types.ts';
 import { AddressResult, Brand, OnlyHere, StoreRule, WhereToGet, type RuleInput } from './types.ts';
 import { Category } from './types.ts';
@@ -203,6 +204,8 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     addPrice: (productId: number, p: PriceInput) => call(Price, 'POST', `/products/${productId}/prices`, p),
     deletePrice: (id: number) => call(none, 'DELETE', `/prices/${id}`),
     typePrices: (typeId: number) => call(TypePrices, 'GET', `/types/${typeId}/prices`),
+    listTotal: (listId: number, storeId?: number) =>
+      call(ListTotal, 'GET', `/lists/${listId}/total${storeId ? `?store_id=${storeId}` : ''}`),
     /** The household's own items in the starter catalog's format, to learn from (owner only). */
     exportCustomTypes: () => call(z.object({ items: z.array(CustomTypeExport) }), 'GET', '/types/custom/export'),
     /** Places and boxes to print labels for; the ones without a code get one. */

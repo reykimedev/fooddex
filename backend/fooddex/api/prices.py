@@ -14,7 +14,17 @@ from fooddex import open_prices, schemas
 from fooddex.api import api, body, db, settings
 from fooddex.api.inventory import _raise
 from fooddex.errors import not_found
-from fooddex.models import ItemType, OpenPrice, OpenPriceFetch, Price, Product, Store, StoreChain
+from fooddex.models import (
+    ItemType,
+    ListEntry,
+    OpenPrice,
+    OpenPriceFetch,
+    Price,
+    Product,
+    ShoppingList,
+    Store,
+    StoreChain,
+)
 
 # Own prices older than this still show in the history but no longer count for the usual price.
 USUAL_DAYS = 180
@@ -221,5 +231,68 @@ def type_prices(tid: int):
                 "currency": "CHF",
                 "preferred_product_id": t.preferred_product_id,
                 "products": rows,
+            }
+        )
+
+
+# Units where the amount counts packs, so the price is multiplied; for 500 g or 2 l the product is the pack.
+_COUNTED = {None, "pcs", "pack"}
+
+
+def _entry_cents(s, entry: ListEntry, store: Store | None, cache: dict) -> int | None:
+    """An estimate for one open list entry at the store the list is sorted for (else anywhere)."""
+
+    def product_cents(product: Product) -> int | None:
+        if product.id not in cache:
+            cache[product.id] = estimates(s, product)
+        est = cache[product.id]
+        if store is not None:
+            for e in est["estimates"]:
+                if e["store_id"] == store.id:
+                    return e["amount_cents"]
+            for e in est["estimates"]:
+                if e["store_id"] is None and store.chain_id and e["chain_id"] == store.chain_id:
+                    return e["amount_cents"]
+        return est["estimate"]["amount_cents"] if est["estimate"] else None
+
+    if entry.product is not None:
+        return product_cents(entry.product)
+    if entry.type is not None:
+        t = entry.type
+        if t.preferred_product_id and (preferred := s.get(Product, t.preferred_product_id)):
+            cents = product_cents(preferred)
+            if cents is not None:
+                return cents
+        known = [c for p in t.products if (c := product_cents(p)) is not None]
+        return round(median(known)) if known else None
+    return None
+
+
+@api.get("/lists/<int:lid>/total")
+def list_total(lid: int):
+    """A rough total for the open entries of a list: always an estimate, and entries without a price are counted."""
+    with db().session() as s:
+        s.get(ShoppingList, lid) or _raise(not_found("List"))
+        store_id = request.args.get("store_id", type=int)
+        store = s.get(Store, store_id) if store_id else None
+        entries = s.scalars(select(ListEntry).where(ListEntry.list_id == lid, ListEntry.done.is_(False)))
+        total = priced = missing = 0
+        cache: dict = {}
+        for e in entries:
+            cents = _entry_cents(s, e, store, cache)
+            if cents is None:
+                missing += 1
+                continue
+            times = max(1, round(e.amount)) if e.amount and e.unit in _COUNTED else 1
+            total += cents * times
+            priced += 1
+        return jsonify(
+            {
+                "list_id": lid,
+                "store_id": store.id if store else None,
+                "total_cents": total,
+                "currency": "CHF",
+                "priced": priced,
+                "missing": missing,
             }
         )

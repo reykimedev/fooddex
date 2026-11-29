@@ -10,6 +10,7 @@ import { Platform, Pressable, RefreshControl, ScrollView, TextInput, View } from
 import { api } from './api';
 import { useNav } from './nav';
 import { Button, Choice, Empty, Field, Glyph, Header, Icon, s, Sheet, Stepper, Text } from './ui';
+import { ListTotalLine } from './ListTotalLine';
 
 /** Tiles are at least this wide; a phone gets 4 per row, wider windows more. */
 const TILE = 96;
@@ -145,6 +146,7 @@ export function ListScreen() {
           {l && open.length > 0 && (
             <Text style={s.muted}>{l.store ? t('list.aisleOrder', { store: l.store.label }) : t('list.categoryOrder')}</Text>
           )}
+          {l && open.length > 0 && <ListTotalLine listId={l.id} storeId={l.store?.id} />}
           {l && open.length === 0 && <Empty>{t('list.empty')}</Empty>}
 
           {done.length > 0 && (

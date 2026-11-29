@@ -361,6 +361,18 @@ export const TypePrices = z.object({
   products: z.array(z.object({ product_id: z.number(), name: z.string(), amount_cents: z.number(), source: z.enum(['own', 'open_prices']) })),
 });
 export type TypePrices = z.infer<typeof TypePrices>;
+
+/** A rough total for a list's open entries at one store (or anywhere). Always an estimate. */
+export const ListTotal = z.object({
+  list_id: z.number(),
+  store_id: z.number().nullable(),
+  total_cents: z.number(),
+  currency: z.string(),
+  priced: z.number(),
+  missing: z.number(),
+});
+export type ListTotal = z.infer<typeof ListTotal>;
+
 // Where items are sold (backend fooddex/availability.py)
 
 export const Brand = z.object({
