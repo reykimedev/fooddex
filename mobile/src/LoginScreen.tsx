@@ -1,24 +1,68 @@
 import { accents, ApiError, brand, createClient, dark, radii } from '@fooddex/core';
-import { useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { saveSession, serverUrl } from './api';
-import { Icon, s } from './ui';
+import { Icon } from './ui';
+
+/** Fooddex Cloud's address, once it exists; until then the cloud choice says it isn't open yet. */
+const CLOUD_URL = process.env.EXPO_PUBLIC_FOODDEX_CLOUD_URL ?? '';
+
+type Where = 'cloud' | 'own';
+type Probe = 'idle' | 'checking' | 'ready' | 'setup' | 'none';
+
+/** Accepts a whole invite link (…/invite/<token>) or just the token. */
+const inviteToken = (v: string) => v.trim().split('/invite/').pop()!.replace(/[/?#].*$/, '');
+const clean = (v: string) => {
+  const t = v.trim().replace(/\/+$/, '');
+  return !t || /^https?:\/\//.test(t) ? t : `https://${t}`;
+};
 
 export function LoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
   const { t } = useTranslation();
-  const [server, setServer] = useState(serverUrl());
+  const [where, setWhere] = useState<Where>(CLOUD_URL ? 'cloud' : 'own');
+  const [server, setServer] = useState(CLOUD_URL && serverUrl() === CLOUD_URL ? '' : serverUrl());
+  const [probe, setProbe] = useState<Probe>('idle');
+  const [mode, setMode] = useState<'signin' | 'join'>('signin');
+  const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [invite, setInvite] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const address = where === 'cloud' ? CLOUD_URL : clean(server);
+  const cloudClosed = where === 'cloud' && !CLOUD_URL;
+
+  // Look for a Fooddex server at the address while the person types.
+  useEffect(() => {
+    if (!address) { setProbe('idle'); return; }
+    setProbe('checking');
+    let live = true;
+    const timer = setTimeout(() => {
+      createClient(address).authStatus()
+        .then((r) => live && setProbe(r.setup_needed ? 'setup' : 'ready'))
+        .catch(() => live && setProbe('none'));
+    }, 500);
+    return () => { live = false; clearTimeout(timer); };
+  }, [address]);
+
+  const setup = probe === 'setup';
+  const creating = setup || mode === 'join';
+  const ready = !cloudClosed && (probe === 'ready' || probe === 'setup') && !!username && !!password
+    && (!creating || !!name) && (mode !== 'join' || setup || !!invite);
 
   const submit = async () => {
     setBusy(true);
     setError(null);
     try {
-      const r = await createClient(server.replace(/\/+$/, '')).login({ username, password, client: 'app' });
-      await saveSession(server, r.token);
+      const c = createClient(address);
+      const r = setup
+        ? await c.setup({ username, display_name: name, password, client: 'app' })
+        : mode === 'join'
+          ? await c.acceptInvite({ token: inviteToken(invite), username, display_name: name, password, client: 'app' })
+          : await c.login({ username, password, client: 'app' });
+      await saveSession(address, r.token);
       onSignedIn();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : t('common.error'));
@@ -27,21 +71,127 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
     }
   };
 
-  const input = { height: 44, borderRadius: radii.button, borderWidth: 1, borderColor: dark.lineStrong, color: dark.text, paddingHorizontal: 12 };
   return (
-    <View style={[s.screen, { padding: 24, paddingTop: 96, gap: 12 }]}>
-      <View style={{ width: 56, height: 56, borderRadius: radii.button, backgroundColor: brand.green, alignItems: 'center', justifyContent: 'center' }}>
-        <Icon name="jar" size={30} color={accents.mint} />
-      </View>
-      <Text style={s.title}>{t('auth.signIn')}</Text>
-      <TextInput style={input} value={server} onChangeText={setServer} placeholder={t('auth.server')} placeholderTextColor={dark.faint} autoCapitalize="none" keyboardType="url" />
-      <TextInput style={input} value={username} onChangeText={setUsername} placeholder={t('auth.username')} placeholderTextColor={dark.faint} autoCapitalize="none" autoComplete="username" />
-      <TextInput style={input} value={password} onChangeText={setPassword} placeholder={t('auth.password')} placeholderTextColor={dark.faint} secureTextEntry autoComplete="password" />
-      {error && <Text style={{ color: accents.rose }}>{error}</Text>}
-      <Pressable disabled={busy || !username || !password} onPress={submit}
-        style={{ height: 44, borderRadius: radii.button, backgroundColor: accents.mint, alignItems: 'center', justifyContent: 'center', opacity: busy ? 0.6 : 1 }}>
-        <Text style={{ color: brand.greenDeep, fontWeight: '700' }}>{t('auth.signIn')}</Text>
-      </Pressable>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: dark.ground }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+        {/* Hero: edge to edge, rounded towards the content like the header. */}
+        <View style={{ backgroundColor: brand.green, paddingTop: 72, paddingHorizontal: 24, paddingBottom: 28, borderBottomLeftRadius: radii.bar, borderBottomRightRadius: radii.bar, overflow: 'hidden' }}>
+          <View style={{ position: 'absolute', right: -50, bottom: -70, width: 190, height: 190, borderRadius: 95, borderWidth: 24, borderColor: brand.greenPressed }} />
+          <View style={{ position: 'absolute', right: 70, top: 40, width: 14, height: 14, borderRadius: 7, backgroundColor: accents.butter }} />
+          <View style={{ width: 60, height: 60, borderRadius: radii.hero, backgroundColor: accents.mint, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name="jar" size={34} color={brand.greenDeep} />
+          </View>
+          <Text style={{ color: dark.text, fontSize: 38, fontWeight: '700', letterSpacing: -1.5, marginTop: 18 }}>
+            Food<Text style={{ color: accents.mint }}>dex</Text>
+          </Text>
+          <Text style={{ color: brand.greenLight, fontSize: 15, marginTop: 4 }}>{t('auth.tagline')}</Text>
+        </View>
+
+        <View style={{ padding: 16, gap: 18 }}>
+          <Section label={t('auth.where')}>
+            <Segmented value={where} onChange={setWhere} options={[['cloud', t('auth.cloud')], ['own', t('auth.ownServer')]]} />
+            {where === 'cloud' ? (
+              <Note tone={CLOUD_URL ? 'mint' : 'butter'}>
+                {CLOUD_URL ? t('auth.cloudBlurb', { host: CLOUD_URL.replace(/^https?:\/\//, '') }) : t('auth.cloudSoon')}
+              </Note>
+            ) : (
+              <>
+                <Field label={t('auth.server')} value={server} onChange={setServer} placeholder="fooddex.example.ch" url />
+                {probe !== 'idle' && <ProbeLine probe={probe} />}
+              </>
+            )}
+          </Section>
+
+          {!cloudClosed && (
+            <Section label={t('auth.account')}>
+              {!setup && <Segmented value={mode} onChange={setMode} options={[['signin', t('auth.signIn')], ['join', t('auth.newAccount')]]} />}
+              {creating && <Field label={t('auth.displayName')} value={name} onChange={setName} autoComplete="name" />}
+              <Field label={t('auth.username')} value={username} onChange={setUsername} autoComplete="username" />
+              <Field label={t('auth.password')} value={password} onChange={setPassword} secret hint={creating ? t('auth.passwordHint') : undefined}
+                autoComplete={creating ? 'new-password' : 'current-password'} />
+              {mode === 'join' && !setup && (
+                <Field label={t('auth.inviteCode')} value={invite} onChange={setInvite} hint={t('auth.inviteHint')} />
+              )}
+              {error && <Note tone="rose">{error}</Note>}
+              <Pressable disabled={!ready || busy} onPress={submit}
+                style={({ pressed }) => ({ height: 52, borderRadius: radii.button, backgroundColor: accents.mint, alignItems: 'center', justifyContent: 'center',
+                  opacity: !ready || busy ? 0.45 : pressed ? 0.85 : 1, marginTop: 4 })}>
+                <Text style={{ color: brand.greenDeep, fontWeight: '700', fontSize: 16 }}>{creating ? t('auth.create') : t('auth.signIn')}</Text>
+              </Pressable>
+            </Section>
+          )}
+
+          <Text style={{ color: dark.faint, fontSize: 12, textAlign: 'center', paddingHorizontal: 24 }}>{t('auth.privacy')}</Text>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+function Section({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <View style={{ backgroundColor: dark.surface, borderRadius: radii.card, padding: 14, gap: 12 }}>
+      <Text style={{ color: dark.muted, fontSize: 12, fontWeight: '700', letterSpacing: 1 }}>{label.toUpperCase()}</Text>
+      {children}
+    </View>
+  );
+}
+
+function Segmented<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: [T, string][] }) {
+  return (
+    <View style={{ flexDirection: 'row', gap: 4, padding: 4, borderRadius: radii.button, backgroundColor: dark.ground }}>
+      {options.map(([key, label]) => {
+        const on = key === value;
+        return (
+          <Pressable key={key} onPress={() => onChange(key)} accessibilityRole="tab" accessibilityState={{ selected: on }}
+            style={{ flex: 1, height: 38, borderRadius: radii.chip, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? dark.text : 'transparent' }}>
+            <Text style={{ color: on ? dark.ink : dark.muted, fontWeight: '700', fontSize: 14 }}>{label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+function Field({ label, value, onChange, placeholder, hint, secret, url, autoComplete }: {
+  label: string; value: string; onChange: (v: string) => void; placeholder?: string; hint?: string; secret?: boolean; url?: boolean;
+  autoComplete?: 'name' | 'username' | 'current-password' | 'new-password';
+}) {
+  const [focus, setFocus] = useState(false);
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={{ color: dark.text, fontSize: 13, fontWeight: '600' }}>{label}</Text>
+      <TextInput value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={dark.faint}
+        secureTextEntry={secret} autoCapitalize="none" autoCorrect={false} keyboardType={url ? 'url' : 'default'} autoComplete={autoComplete}
+        onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
+        style={{ height: 48, borderRadius: radii.button, borderWidth: 1.5, borderColor: focus ? accents.mint : dark.lineStrong, backgroundColor: dark.ground,
+          color: dark.text, paddingHorizontal: 14, fontSize: 16 }} />
+      {hint && <Text style={{ color: dark.muted, fontSize: 12 }}>{hint}</Text>}
+    </View>
+  );
+}
+
+function ProbeLine({ probe }: { probe: Probe }) {
+  const { t } = useTranslation();
+  const [colour, text] = {
+    idle: [dark.faint, ''],
+    checking: [dark.faint, t('auth.checking')],
+    ready: [accents.mint, t('auth.found')],
+    setup: [accents.butter, t('auth.foundSetup')],
+    none: [accents.rose, t('auth.notFound')],
+  }[probe];
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colour }} />
+      <Text style={{ color: probe === 'checking' ? dark.muted : colour, fontSize: 13, fontWeight: '600' }}>{text}</Text>
+    </View>
+  );
+}
+
+function Note({ tone, children }: { tone: 'mint' | 'butter' | 'rose'; children: ReactNode }) {
+  return (
+    <View style={{ borderRadius: radii.chip, borderLeftWidth: 3, borderLeftColor: accents[tone], backgroundColor: dark.ground, padding: 12 }}>
+      <Text style={{ color: dark.text, fontSize: 13, lineHeight: 18 }}>{children}</Text>
     </View>
   );
 }

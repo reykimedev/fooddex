@@ -27,6 +27,16 @@ def create_list():
         return jsonify(serialize.shopping_list(sl)), 201
 
 
+@api.patch("/lists/<int:lid>")
+def update_list(lid: int):
+    data = body(schemas.ListPatch)
+    with db().session() as s:
+        sl = s.get(ShoppingList, lid) or _raise(not_found("List"))
+        for k, v in data.model_dump(exclude_unset=True, exclude_none=True).items():
+            setattr(sl, k, v)
+        return jsonify(serialize.shopping_list(sl))
+
+
 @api.delete("/lists/<int:lid>")
 def delete_list(lid: int):
     with db().session() as s:
@@ -42,14 +52,23 @@ def get_list(lid: int):
         sl = s.get(ShoppingList, lid) or _raise(not_found("List"))
         store_id = request.args.get("store_id", type=int)
         store = next((st for st in sl.stores if st.id == store_id), sl.stores[0] if sl.stores else None)
-        groups = services.sorted_entries(list(sl.entries), store)
+        if store_id and (not store or store.id != store_id):
+            # A store not linked to this list can still be picked (shopping somewhere new).
+            store = s.get(Store, store_id) or store
+        groups = services.sorted_entries(s, list(sl.entries), store)
         return jsonify(
             serialize.shopping_list(sl)
             | {
                 "store": serialize.store(store) if store else None,
                 "stores": [serialize.store(st) for st in sl.stores],
                 "groups": [
-                    {"category": g["category"], "entries": [serialize.entry(e) for e in g["entries"]]} for g in groups
+                    {
+                        "title": g["title"],
+                        "aisle_id": g["aisle_id"],
+                        "only_at": g["only_at"],
+                        "entries": [serialize.entry(e) for e in g["entries"]],
+                    }
+                    for g in groups
                 ],
             }
         )
@@ -93,23 +112,13 @@ def clear_done(lid: int):
         return "", 204
 
 
-@api.post("/lists/<int:lid>/stores")
-def add_store(lid: int):
-    data = body(schemas.StoreIn)
+@api.put("/lists/<int:lid>/stores")
+def set_list_stores(lid: int):
+    """The stores this list is shopped at (Groceries: Migros and Coop branches; IKEA: IKEA)."""
+    data = body(schemas.ListStoresIn)
     with db().session() as s:
-        s.get(ShoppingList, lid) or _raise(not_found("List"))
-        st = Store(list_id=lid, **data.model_dump())
-        s.add(st)
+        sl = s.get(ShoppingList, lid) or _raise(not_found("List"))
+        stores = [s.get(Store, i) or _raise(not_found("Store")) for i in dict.fromkeys(data.store_ids)]
+        sl.stores = stores
         s.flush()
-        return jsonify(serialize.store(st)), 201
-
-
-@api.put("/stores/<int:sid>/order")
-def set_order(sid: int):
-    """Drag-and-drop aisle order for one store branch."""
-    data = body(schemas.StoreOrder)
-    with db().session() as s:
-        st = s.get(Store, sid) or _raise(not_found("Store"))
-        seen: set[str] = set()
-        st.category_order = [c for c in data.category_order if not (c in seen or seen.add(c))]
-        return jsonify(serialize.store(st))
+        return jsonify([serialize.store(st) for st in sl.stores])

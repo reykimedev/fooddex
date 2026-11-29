@@ -164,22 +164,7 @@ def add_stock():
     with db().session() as s:
         s.get(Product, data.product_id) or _raise(not_found("Product"))
         s.get(Place, data.place_id) or _raise(not_found("Place"))
-        item = s.scalar(
-            select(StockItem).where(
-                StockItem.product_id == data.product_id,
-                StockItem.place_id == data.place_id,
-                StockItem.expires_on.is_(data.expires_on)
-                if data.expires_on is None
-                else StockItem.expires_on == data.expires_on,
-                StockItem.unit == data.unit,
-            )
-        )
-        if item:
-            item.quantity += data.quantity
-        else:
-            item = StockItem(**data.model_dump())
-            s.add(item)
-        s.flush()
+        item, _ = services.add_stock(s, **data.model_dump())
         s.refresh(item)
         return jsonify(serialize.stock(item)), 201
 

@@ -1,0 +1,57 @@
+import type { AisleRow, EntryRow, StoreRow, Tables } from './rows.ts';
+
+export type EntryGroup = { title: string; aisle_uid: string | null; only_at: string | null; entries: EntryRow[] };
+
+export const itemKey = (name: string) => name.toLowerCase().split(/\s+/).filter(Boolean).join(' ');
+
+/** The aisles a branch walks: its own when it has them, otherwise its chain's (as services.store_aisles). */
+export function storeAisles(t: Tables, store: StoreRow): AisleRow[] {
+  const own = store.own_aisles || store.chain_uid == null;
+  return Object.values(t.aisles)
+    .filter((a) => (own ? a.store_uid === store.uid : a.chain_uid === store.chain_uid))
+    .sort((a, b) => a.position - b.position || (a.id ?? 1e9) - (b.id ?? 1e9));
+}
+
+/** Item key -> aisle name; the branch's own placements win over its chain's. */
+export function storePlacements(t: Tables, store: StoreRow): Map<string, string> {
+  const out = new Map<string, string>();
+  const all = Object.values(t.placements);
+  if (store.chain_uid != null) for (const p of all.filter((p) => p.chain_uid === store.chain_uid)) out.set(p.item, p.aisle_name);
+  for (const p of all.filter((p) => p.store_uid === store.uid)) out.set(p.item, p.aisle_name);
+  return out;
+}
+
+/**
+ * Groups entries by aisle in the store's walking order, the same way as services.sorted_entries on the server:
+ * a placed item goes to its aisle, otherwise it follows its category; categories no aisle has come next, A to Z;
+ * items only sold at another chain come last, one group per chain. Without a store: by category.
+ */
+export function sortEntries(t: Tables, entries: EntryRow[], store: StoreRow | null): EntryGroup[] {
+  const aisles = store ? storeAisles(t, store) : [];
+  const placements = store ? storePlacements(t, store) : new Map<string, string>();
+  const byName = new Map(aisles.map((a) => [a.name.toLowerCase(), a]));
+  const byCategory = new Map<string, AisleRow>();
+  for (const a of aisles) for (const c of a.categories) if (!byCategory.has(c)) byCategory.set(c, a);
+  const groups = new Map<string, { key: [number, string]; group: EntryGroup }>();
+  const add = (key: [number, string], make: () => EntryGroup, e: EntryRow) => {
+    const k = `${key[0]}\u0000${key[1]}`;
+    if (!groups.has(k)) groups.set(k, { key, group: make() });
+    groups.get(k)!.group.entries.push(e);
+  };
+  const here = store?.chain_uid ?? null;
+  const sorted = [...entries].sort((a, b) => (a.id ?? 1e12) - (b.id ?? 1e12));
+  for (const e of sorted) {
+    const chain = e.chain_uid ? t.chains[e.chain_uid] : undefined;
+    if (store && chain && e.chain_uid !== here) {
+      add([1e7, chain.name.toLowerCase()], () => ({ title: chain.name, aisle_uid: null, only_at: chain.name, entries: [] }), e);
+      continue;
+    }
+    const placed = placements.get(itemKey(e.name));
+    const aisle = (placed ? byName.get(placed.toLowerCase()) : undefined) ?? byCategory.get(e.category);
+    if (aisle) add([aisle.position, aisle.name], () => ({ title: aisle.name, aisle_uid: aisle.uid, only_at: null, entries: [] }), e);
+    else add([1e6, e.category.toLowerCase()], () => ({ title: e.category, aisle_uid: null, only_at: null, entries: [] }), e);
+  }
+  return [...groups.values()]
+    .sort((a, b) => a.key[0] - b.key[0] || (a.key[1] < b.key[1] ? -1 : a.key[1] > b.key[1] ? 1 : 0))
+    .map((g) => g.group);
+}

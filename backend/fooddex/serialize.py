@@ -1,6 +1,6 @@
 from datetime import date
 
-from fooddex.models import ListEntry, Place, Product, ShoppingList, StockItem, Store
+from fooddex.models import Aisle, ItemPlacement, ListEntry, Place, Product, ShoppingList, StockItem, Store, StoreChain
 
 
 def place(p: Place, counts: dict[int, tuple[int, int]] | None = None) -> dict:
@@ -59,13 +59,33 @@ def stock(s: StockItem, today: date | None = None) -> dict:
 def store(s: Store) -> dict:
     return {
         "id": s.id,
-        "list_id": s.list_id,
+        "chain_id": s.chain_id,
+        "chain_name": s.chain.name if s.chain else None,
         "name": s.name,
-        "branch": s.branch,
-        "category_order": list(s.category_order or []),
+        "own_aisles": s.own_aisles,
         "latitude": s.latitude,
         "longitude": s.longitude,
+        "label": f"{s.chain.name} {s.name}" if s.chain else s.name,
     }
+
+
+def aisle(a: Aisle) -> dict:
+    return {
+        "id": a.id,
+        "chain_id": a.chain_id,
+        "store_id": a.store_id,
+        "name": a.name,
+        "position": a.position,
+        "categories": list(a.categories or []),
+    }
+
+
+def placement(p: ItemPlacement) -> dict:
+    return {"id": p.id, "chain_id": p.chain_id, "store_id": p.store_id, "item": p.item, "aisle_name": p.aisle_name}
+
+
+def chain(c: StoreChain) -> dict:
+    return {"id": c.id, "name": c.name, "colour": c.colour, "stores": [store(s) for s in c.stores]}
 
 
 def entry(e: ListEntry) -> dict:
@@ -78,6 +98,8 @@ def entry(e: ListEntry) -> dict:
         "category": e.category,
         "done": e.done,
         "reason": e.reason,
+        "chain_id": e.chain_id,
+        "chain_name": e.chain.name if e.chain else None,
     }
 
 
@@ -86,5 +108,6 @@ def shopping_list(sl: ShoppingList) -> dict:
         "id": sl.id,
         "name": sl.name,
         "position": sl.position,
+        "auto_store": sl.auto_store,
         "open_count": sum(1 for e in sl.entries if not e.done),
     }

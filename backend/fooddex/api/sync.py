@@ -1,0 +1,296 @@
+"""Sync endpoints for the offline apps. The rules live next to each action below; see fooddex.sync for the counter.
+
+Each action ends as one of:
+- applied: done as asked (also when it was already done, such as deleting a deleted entry)
+- merged: folded into an existing row (`into` names that row): two people added "Milk", or a batch was topped up
+- skipped: the row it changes was deleted on the server; the delete wins
+- rejected: not possible (`code` says why): invalid data, or the list it adds to is gone
+"""
+
+from collections.abc import Callable
+from datetime import UTC, datetime
+
+from flask import g, jsonify, request
+from pydantic import ValidationError
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from fooddex import schemas as sc
+from fooddex import services, sync
+from fooddex.api import api, body, db
+from fooddex.errors import ApiError
+from fooddex.models import ListEntry, Place, Product, ShoppingList, StockItem, StoreChain, SyncAction, Synced
+
+MAX_PUSH_BYTES = 256 * 1024
+
+Result = dict
+
+
+@api.get("/sync/pull")
+def sync_pull():
+    since = request.args.get("since", default=0, type=int)
+    with db().session() as s:
+        return jsonify(sync.pull(s, since))
+
+
+@api.post("/sync/push")
+def sync_push():
+    if (request.content_length or 0) > MAX_PUSH_BYTES:
+        raise ApiError(413, "too_large", "Send at most 256 KB of changes at once")
+    data = body(sc.SyncPush)
+    results = [_apply(a) for a in data.actions]
+    with db().session() as s:
+        sync.purge(s)
+        rev, _ = sync.cursor(s)
+    return jsonify({"results": results, "cursor": rev})
+
+
+def _apply(a: sc.SyncActionIn) -> Result:
+    """One action in its own transaction, recorded with its result so a resend gets the same answer."""
+    with db().session() as s:
+        if (before := sync.done_before(s, a.id)) is not None:
+            return before
+    try:
+        with db().session() as s:
+            result = {"id": a.id, "uid": a.uid} | HANDLERS[a.type](s, a.uid, a.data)
+            s.add(SyncAction(id=a.id, user_id=g.user["id"], type=a.type, result=result))
+            return result
+    except sync.Gone as e:
+        status = "rejected" if a.type.endswith((".create", ".add")) else "skipped"
+        result = {"id": a.id, "uid": a.uid, "status": status, "code": "deleted", "message": str(e)}
+    except ValidationError as e:
+        msg = "; ".join(f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}" for err in e.errors())
+        result = {"id": a.id, "uid": a.uid, "status": "rejected", "code": "invalid", "message": msg}
+    except ApiError as e:
+        result = {"id": a.id, "uid": a.uid, "status": "rejected", "code": e.code, "message": e.message}
+    with db().session() as s:
+        s.add(SyncAction(id=a.id, user_id=g.user["id"], type=a.type, result=result))
+    return result
+
+
+def _need[T: Synced](s: Session, model: type[T], uid: str) -> T:
+    obj = sync.find(s, model, uid)
+    if obj is None:
+        raise ApiError(404, "not_found", f"{sync.NAMES[model]} {uid} not found")
+    return obj
+
+
+def _opt_id(s: Session, model: type[Synced], uid: str | None) -> int | None:
+    return _need(s, model, uid).id if uid else None  # type: ignore[attr-defined]
+
+
+def _exists(s: Session, model: type[Synced], uid: str) -> Synced | None:
+    """A create sent again (or its uid already used) is a no-op."""
+    return sync.find(s, model, uid)
+
+
+APPLIED = {"status": "applied"}
+
+
+# Lists
+
+
+def list_create(s: Session, uid: str, data: dict) -> Result:
+    d = sc.SyncListCreate.model_validate(data)
+    if _exists(s, ShoppingList, uid):
+        return APPLIED
+    n = s.scalar(select(func.count(ShoppingList.id))) or 0
+    s.add(ShoppingList(uid=uid, name=d.name, position=n))
+    return APPLIED
+
+
+def list_update(s: Session, uid: str, data: dict) -> Result:
+    d = sc.ListPatch.model_validate(data)
+    sl = _need(s, ShoppingList, uid)
+    for k, v in d.model_dump(exclude_unset=True, exclude_none=True).items():
+        setattr(sl, k, v)
+    return APPLIED
+
+
+def list_delete(s: Session, uid: str, data: dict) -> Result:
+    try:
+        sl = sync.find(s, ShoppingList, uid)
+    except sync.Gone:
+        return APPLIED
+    if sl:
+        s.delete(sl)
+    return APPLIED
+
+
+def list_clear_done(s: Session, uid: str, data: dict) -> Result:
+    """Removes only the entries the phone saw ticked and that are still ticked here (someone may have unticked)."""
+    d = sc.SyncClearDone.model_validate(data)
+    sl = _need(s, ShoppingList, uid)
+    for euid in d.entry_uids:
+        try:
+            e = sync.find(s, ListEntry, euid)
+        except sync.Gone:
+            continue
+        if e and e.list_id == sl.id and e.done:
+            s.delete(e)
+    return APPLIED
+
+
+# Entries
+
+
+def entry_create(s: Session, uid: str, data: dict) -> Result:
+    """Adding what is already open on the list (same product, or same name) merges into it; notes are joined."""
+    d = sc.SyncEntryCreate.model_validate(data)
+    if _exists(s, ListEntry, uid):
+        return APPLIED
+    sl = _need(s, ShoppingList, d.list_uid)
+    product_id = _opt_id(s, Product, d.product_uid)
+    chain_id = _opt_id(s, StoreChain, d.chain_uid)
+    same = ListEntry.product_id == product_id if product_id else func.lower(ListEntry.name) == d.name.lower()
+    dup = s.scalar(select(ListEntry).where(ListEntry.list_id == sl.id, ListEntry.done.is_(False), same))
+    if dup:
+        if d.note and d.note not in dup.note:
+            dup.note = f"{dup.note}; {d.note}" if dup.note else d.note
+        sync.merged(s, uid, dup)
+        return {"status": "merged", "into": dup.uid}
+    s.add(
+        ListEntry(
+            uid=uid,
+            list_id=sl.id,
+            name=d.name,
+            note=d.note,
+            category=d.category,
+            product_id=product_id,
+            chain_id=chain_id,
+        )
+    )
+    return APPLIED
+
+
+def entry_update(s: Session, uid: str, data: dict) -> Result:
+    """Only the fields sent are written, so one person's tick and another's note both stay."""
+    d = sc.SyncEntryUpdate.model_validate(data)
+    e = _need(s, ListEntry, uid)
+    fields = d.model_dump(exclude_unset=True)
+    if "chain_uid" in fields:
+        e.chain_id = _opt_id(s, StoreChain, fields.pop("chain_uid"))
+    for k, v in fields.items():
+        if v is not None:
+            setattr(e, k, v)
+    return APPLIED
+
+
+def entry_delete(s: Session, uid: str, data: dict) -> Result:
+    try:
+        e = sync.find(s, ListEntry, uid)
+    except sync.Gone:
+        return APPLIED
+    if e:
+        s.delete(e)
+    return APPLIED
+
+
+# Products and places
+
+
+def product_create(s: Session, uid: str, data: dict) -> Result:
+    """A barcode the server already knows merges into that product."""
+    d = sc.SyncProductCreate.model_validate(data)
+    if _exists(s, Product, uid):
+        return APPLIED
+    if d.barcode and (known := s.scalar(select(Product).where(Product.barcode == d.barcode))):
+        sync.merged(s, uid, known)
+        return {"status": "merged", "into": known.uid}
+    fields = d.model_dump(exclude={"list_uid"})
+    s.add(Product(uid=uid, list_id=_opt_id(s, ShoppingList, d.list_uid), **fields))
+    return APPLIED
+
+
+def product_update(s: Session, uid: str, data: dict) -> Result:
+    d = sc.SyncProductUpdate.model_validate(data)
+    p = _need(s, Product, uid)
+    fields = d.model_dump(exclude_unset=True)
+    if "list_uid" in fields:
+        p.list_id = _opt_id(s, ShoppingList, fields.pop("list_uid"))
+    for k, v in fields.items():
+        if v is not None:
+            setattr(p, k, v)
+    return APPLIED
+
+
+def _label_free(s: Session, code: str | None, uid: str) -> None:
+    if code and s.scalar(select(Place).where(Place.label_code == code, Place.uid != uid)):
+        raise ApiError(409, "exists", "Another box already has this label")
+
+
+def place_create(s: Session, uid: str, data: dict) -> Result:
+    d = sc.SyncPlaceCreate.model_validate(data)
+    if _exists(s, Place, uid):
+        return APPLIED
+    _label_free(s, d.label_code, uid)
+    fields = d.model_dump(exclude={"parent_uid"})
+    s.add(Place(uid=uid, parent_id=_opt_id(s, Place, d.parent_uid), **fields))
+    return APPLIED
+
+
+def place_update(s: Session, uid: str, data: dict) -> Result:
+    d = sc.PlacePatch.model_validate(data)
+    p = _need(s, Place, uid)
+    fields = d.model_dump(exclude_unset=True)
+    if "label_code" in fields:
+        _label_free(s, fields["label_code"], uid)
+    for k, v in fields.items():
+        setattr(p, k, v)
+    return APPLIED
+
+
+def place_checked(s: Session, uid: str, data: dict) -> Result:
+    _need(s, Place, uid).last_checked_at = datetime.now(UTC)
+    return APPLIED
+
+
+# Stock: amounts are added and taken away, never overwritten, so two people's changes add up.
+
+
+def stock_add(s: Session, uid: str, data: dict) -> Result:
+    d = sc.SyncStockAdd.model_validate(data)
+    if _exists(s, StockItem, uid):
+        return APPLIED
+    product = _need(s, Product, d.product_uid)
+    place = _need(s, Place, d.place_uid)
+    item, topped_up = services.add_stock(s, product.id, place.id, d.quantity, d.unit, d.expires_on, uid=uid)
+    if topped_up:
+        sync.merged(s, uid, item)
+        return {"status": "merged", "into": item.uid}
+    return APPLIED
+
+
+def stock_use(s: Session, uid: str, data: dict) -> Result:
+    """Takes the amount away (at most what is left). Running out puts the product on its list, once."""
+    d = sc.SyncStockUse.model_validate(data)
+    item = _need(s, StockItem, uid)
+    left, added = services.use(s, item, min(d.amount, item.quantity), d.entry_uid)
+    return APPLIED | {"left": left, "entry_uid": added.uid if added else None}
+
+
+def stock_move(s: Session, uid: str, data: dict) -> Result:
+    d = sc.SyncStockMove.model_validate(data)
+    item = _need(s, StockItem, uid)
+    item.place_id = _need(s, Place, d.place_uid).id
+    return APPLIED
+
+
+HANDLERS: dict[str, Callable[[Session, str, dict], Result]] = {
+    "list.create": list_create,
+    "list.update": list_update,
+    "list.delete": list_delete,
+    "list.clear_done": list_clear_done,
+    "entry.create": entry_create,
+    "entry.update": entry_update,
+    "entry.delete": entry_delete,
+    "product.create": product_create,
+    "product.update": product_update,
+    "place.create": place_create,
+    "place.update": place_update,
+    "place.checked": place_checked,
+    "stock.add": stock_add,
+    "stock.use": stock_use,
+    "stock.move": stock_move,
+}
+assert set(HANDLERS) == set(sc.ACTION_TYPES)
