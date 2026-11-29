@@ -81,10 +81,14 @@ def add_entry(lid: int):
         s.get(ShoppingList, lid) or _raise(not_found("List"))
         fields = data.model_dump()
         # A typed "Milch" is the Milk item: it takes the type's category, and its aisle placement.
-        if t := services.entry_type(s, data.name, data.type_id):
+        if data.product_id is not None:
+            s.get(Product, data.product_id) or _raise(not_found("Product"))
+        create = data.product_id is None  # an exact product is not a new item; it may have its own type
+        if t := services.entry_type(s, data.name, data.type_id, data.category, create):
             fields["type_id"] = t.id
             if "category" not in data.model_fields_set:
                 fields["category"] = t.category
+            fields["form"] = data.form or t.form
         elif data.type_id is not None:
             raise not_found("Item type")
         e = ListEntry(list_id=lid, **fields)
@@ -99,6 +103,8 @@ def update_entry(eid: int):
     with db().session() as s:
         e = s.get(ListEntry, eid) or _raise(not_found("Entry"))
         fields = data.model_dump(exclude_unset=True)
+        if fields.get("labels", []) is None:
+            fields.pop("labels")
         if fields.get("product_id") is not None:
             s.get(Product, fields["product_id"]) or _raise(not_found("Product"))
         for k, v in fields.items():

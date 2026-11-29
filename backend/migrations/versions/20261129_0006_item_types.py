@@ -28,6 +28,7 @@ def upgrade() -> None:
         sa.Column("auto_list", sa.Boolean(), server_default=sa.true(), nullable=False),
         sa.Column("list_id", sa.Integer(), nullable=True),
         sa.Column("preferred_product_id", sa.Integer(), nullable=True),
+        sa.Column("form", sa.String(length=10), nullable=True),
         sa.Column("hidden", sa.Boolean(), server_default=sa.false(), nullable=False),
         sa.Column("uid", sa.String(length=36), nullable=False),
         sa.Column("rev", sa.Integer(), server_default="0", nullable=False),
@@ -52,6 +53,7 @@ def upgrade() -> None:
         batch_op.add_column(sa.Column("nutriscore", sa.String(length=1), nullable=True))
         batch_op.add_column(sa.Column("nova", sa.Integer(), nullable=True))
         batch_op.add_column(sa.Column("storage", sa.Text(), nullable=True))
+        batch_op.add_column(sa.Column("form", sa.String(length=10), nullable=True))
         batch_op.create_index(batch_op.f("ix_products_type_id"), ["type_id"], unique=False)
         batch_op.create_foreign_key("fk_products_type_id", "item_types", ["type_id"], ["id"], ondelete="SET NULL")
     # The defaults only filled existing rows; new rows get theirs from the model.
@@ -61,19 +63,26 @@ def upgrade() -> None:
 
     with op.batch_alter_table("list_entries", schema=None) as batch_op:
         batch_op.add_column(sa.Column("type_id", sa.Integer(), nullable=True))
+        batch_op.add_column(sa.Column("form", sa.String(length=10), nullable=True))
+        batch_op.add_column(sa.Column("labels", sa.JSON(), server_default="[]", nullable=False))
         batch_op.create_index(batch_op.f("ix_list_entries_type_id"), ["type_id"], unique=False)
         batch_op.create_foreign_key("fk_list_entries_type_id", "item_types", ["type_id"], ["id"], ondelete="SET NULL")
+    with op.batch_alter_table("list_entries", schema=None) as batch_op:
+        batch_op.alter_column("labels", existing_type=sa.JSON(), server_default=None)
 
 
 def downgrade() -> None:
     with op.batch_alter_table("list_entries", schema=None) as batch_op:
         batch_op.drop_constraint("fk_list_entries_type_id", type_="foreignkey")
         batch_op.drop_index(batch_op.f("ix_list_entries_type_id"))
+        batch_op.drop_column("labels")
+        batch_op.drop_column("form")
         batch_op.drop_column("type_id")
     with op.batch_alter_table("products", schema=None) as batch_op:
         batch_op.drop_constraint("fk_products_type_id", type_="foreignkey")
         batch_op.drop_index(batch_op.f("ix_products_type_id"))
         for col in (
+            "form",
             "storage",
             "nova",
             "nutriscore",

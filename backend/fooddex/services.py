@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from fooddex.models import Aisle, ItemPlacement, ItemType, ListEntry, Product, ShoppingList, StockItem, Store
+from fooddex.off import FORM_CATEGORY, SHOWN_LABELS
 
 
 def default_list(s: Session) -> ShoppingList:
@@ -93,7 +94,15 @@ def put_on_list(s: Session, product: Product, reason: str, uid: str | None = Non
     )
     if open_entry:
         return None
-    e = ListEntry(list_id=list_id, product_id=product.id, name=product.name, category=product.category, reason=reason)
+    e = ListEntry(
+        list_id=list_id,
+        product_id=product.id,
+        name=product.name,
+        category=product.category,
+        form=product.form,
+        labels=shown_labels(product.labels),
+        reason=reason,
+    )
     if uid:
         e.uid = uid
     s.add(e)
@@ -115,13 +124,18 @@ def put_type_on_list(
     if open_entry:
         if product and open_entry.product_id is None:
             open_entry.product_id = product.id
+            open_entry.form = open_entry.form or product.form
+            open_entry.labels = open_entry.labels or shown_labels(product.labels)
         return None
+    linked = product or (s.get(Product, t.preferred_product_id) if t.preferred_product_id else None)
     e = ListEntry(
         list_id=list_id,
         type_id=t.id,
-        product_id=product.id if product else t.preferred_product_id,
+        product_id=linked.id if linked else None,
         name=type_name(t),
         category=t.category,
+        form=(linked.form if linked else None) or t.form,
+        labels=shown_labels(linked.labels) if linked else [],
         reason=reason,
     )
     if uid:
@@ -241,11 +255,31 @@ def set_type(p: Product, type_id: int | None, keep: set[str] | frozenset[str] = 
     p.type_id = type_id
 
 
-def entry_type(s: Session, name: str, type_id: int | None) -> ItemType | None:
-    """The type a new list entry names: the one asked for, or the one its name matches ("Milch")."""
+def shown_labels(labels: list[str] | None) -> list[str]:
+    """The labels a list entry carries over from its product: the ones the apps show (organic, vegan, ...)."""
+    return [t for t in labels or [] if t in SHOWN_LABELS]
+
+
+def entry_type(
+    s: Session, name: str, type_id: int | None, category: str = "Other", create: bool = True, uid: str | None = None
+) -> ItemType | None:
+    """The type a new list entry names: the one asked for, or the one its name matches ("Milch").
+
+    A name no type has yet becomes the household's own item (`create`), so it can be picked again later.
+    """
     if type_id is not None:
         return s.get(ItemType, type_id)
-    return type_by_name(s, name)
+    if t := type_by_name(s, name):
+        return t
+    if not create:
+        return None
+    name = " ".join(name.split())[:80]
+    t = ItemType(name_de=name, name_en=name, category=category)
+    if uid:
+        t.uid = uid
+    s.add(t)
+    s.flush()
+    return t
 
 
 def use_soon(s: Session, days: int, today: date | None = None) -> list[StockItem]:
@@ -281,7 +315,8 @@ def item_key(name: str) -> str:
 def sorted_entries(s: Session, entries: list[ListEntry], store: Store | None) -> list[dict]:
     """Group entries by aisle in the store's walking order.
 
-    An item placed in an aisle goes there; otherwise it follows its category. Entries whose
+    An item placed in an aisle goes there; otherwise frozen and tinned items go to those aisles, and the
+    rest follows its category. Entries whose
     category no aisle has come last, grouped by category, A to Z. Without a store: by category.
     Items only sold at another chain come at the very end, one group per chain.
     """
@@ -301,12 +336,14 @@ def sorted_entries(s: Session, entries: list[ListEntry], store: Store | None) ->
             continue
         placed = placements.get(item_key(e.name))
         aisle = by_name.get(placed.lower()) if placed else None
-        aisle = aisle or by_category.get(e.category)
+        # Frozen spinach goes to Frozen, tinned to Tins and jars; fresh, chilled and dried follow the category.
+        category = FORM_CATEGORY.get(e.form or "", e.category)
+        aisle = aisle or by_category.get(category)
         if aisle:
             key = (aisle.position, aisle.name)
             g = groups.setdefault(key, {"title": aisle.name, "aisle_id": aisle.id, "only_at": None, "entries": []})
         else:
-            key = (10**6, e.category.lower())
-            g = groups.setdefault(key, {"title": e.category, "aisle_id": None, "only_at": None, "entries": []})
+            key = (10**6, category.lower())
+            g = groups.setdefault(key, {"title": category, "aisle_id": None, "only_at": None, "entries": []})
         g["entries"].append(e)
     return [groups[k] for k in sorted(groups)]

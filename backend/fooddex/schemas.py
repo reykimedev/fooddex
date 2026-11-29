@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 Colour = Literal["mint", "lilac", "butter", "sky", "rose", "aqua", "green", "grey"]
+Form = Literal["fresh", "chilled", "frozen", "tinned", "dried"]
 
 
 class In(BaseModel):
@@ -48,6 +49,7 @@ class ProductDetails(In):
     nutriscore: Literal["a", "b", "c", "d", "e"] | None = None
     nova: int | None = Field(default=None, ge=1, le=4)
     storage: str | None = Field(default=None, max_length=1000)
+    form: Form | None = None
 
 
 # Columns that hold a list or a dict: left out (not None) when not sent.
@@ -87,6 +89,7 @@ class TypeIn(In):
     category: str = Field(default="Other", max_length=60)
     icon: str | None = Field(default=None, max_length=40)
     colour: Colour | None = None
+    form: Form | None = None
     off_tags: list[Tag] = Field(default_factory=list, max_length=50)
     min_stock: float = Field(default=0, ge=0)
     auto_list: bool = True
@@ -99,6 +102,7 @@ class TypePatch(In):
     category: str | None = Field(default=None, max_length=60)
     icon: str | None = Field(default=None, max_length=40)
     colour: Colour | None = None
+    form: Form | None = None
     off_tags: list[Tag] | None = Field(default=None, max_length=50)
     min_stock: float | None = Field(default=None, ge=0)
     auto_list: bool | None = None
@@ -199,6 +203,8 @@ class EntryIn(In):
     name: str = Field(min_length=1, max_length=160)
     note: str = Field(default="", max_length=500)
     category: str = Field(default="Other", max_length=60)
+    form: Form | None = None
+    labels: list[Tag] = Field(default_factory=list, max_length=20)
     product_id: int | None = None
     type_id: int | None = None
     chain_id: int | None = None
@@ -208,6 +214,8 @@ class EntryPatch(In):
     name: str | None = Field(default=None, min_length=1, max_length=160)
     note: str | None = Field(default=None, max_length=500)
     category: str | None = Field(default=None, max_length=60)
+    form: Form | None = None
+    labels: list[Tag] | None = Field(default=None, max_length=20)
     done: bool | None = None
     chain_id: int | None = None
     # Pick another product of the type, or None for "any".
@@ -265,6 +273,8 @@ class SyncEntryCreate(In):
     name: str = Field(min_length=1, max_length=160)
     note: str = Field(default="", max_length=500)
     category: str = Field(default="Other", max_length=60)
+    form: Form | None = None
+    labels: list[Tag] = Field(default_factory=list, max_length=20)
     product_uid: Uid | None = None
     type_uid: Uid | None = None
     chain_uid: Uid | None = None
@@ -274,6 +284,8 @@ class SyncEntryUpdate(In):
     name: str | None = Field(default=None, min_length=1, max_length=160)
     note: str | None = Field(default=None, max_length=500)
     category: str | None = Field(default=None, max_length=60)
+    form: Form | None = None
+    labels: list[Tag] | None = Field(default=None, max_length=20)
     done: bool | None = None
     chain_uid: Uid | None = None
     product_uid: Uid | None = None
@@ -309,6 +321,7 @@ class SyncTypeCreate(In):
     category: str = Field(default="Other", max_length=60)
     icon: str | None = Field(default=None, max_length=40)
     colour: Colour | None = None
+    form: Form | None = None
     off_tags: list[Tag] = Field(default_factory=list, max_length=50)
     min_stock: float = Field(default=0, ge=0)
     auto_list: bool = True
@@ -321,6 +334,7 @@ class SyncTypeUpdate(In):
     category: str | None = Field(default=None, max_length=60)
     icon: str | None = Field(default=None, max_length=40)
     colour: Colour | None = None
+    form: Form | None = None
     off_tags: list[Tag] | None = Field(default=None, max_length=50)
     min_stock: float | None = Field(default=None, ge=0)
     auto_list: bool | None = None

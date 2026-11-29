@@ -72,7 +72,7 @@ def update_type(tid: int):
             if p.type_id != t.id:
                 raise ApiError(422, "invalid", "The usual product must belong to this item")
         for k, v in fields.items():
-            if v is not None or k in ("list_id", "preferred_product_id", "icon", "colour"):
+            if v is not None or k in ("list_id", "preferred_product_id", "icon", "colour", "form"):
                 setattr(t, k, v)
         s.flush()
         return jsonify(serialize.item_type(t, products=True))

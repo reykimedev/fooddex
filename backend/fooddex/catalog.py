@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from fooddex.models import ItemType
+from fooddex.off import form_from_key
 
 ITEMS: list[dict] = json.loads((Path(__file__).parent / "catalog.json").read_text(encoding="utf-8"))
 
@@ -33,6 +34,7 @@ def sync_catalog(s: Session) -> int:
                 icon=item.get("icon"),
                 colour=item.get("colour"),
                 off_tags=item.get("off_tags", []),
+                form=item.get("form") or form_from_key(item["key"]),
             )
         )
         added += 1

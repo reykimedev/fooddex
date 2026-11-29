@@ -60,6 +60,7 @@ def product(p: Product) -> dict:
         "nutriscore": p.nutriscore,
         "nova": p.nova,
         "storage": p.storage,
+        "form": p.form,
     }
 
 
@@ -73,6 +74,7 @@ def item_type(t: ItemType, in_stock: float | None = None, products: bool = False
         "icon": t.icon,
         "colour": t.colour,
         "off_tags": list(t.off_tags or []),
+        "form": t.form,
         "min_stock": t.min_stock,
         "auto_list": t.auto_list,
         "list_id": t.list_id,
@@ -144,6 +146,8 @@ def entry(e: ListEntry) -> dict:
         "product_name": e.product.name if e.product else None,
         "type_id": e.type_id,
         "name": e.name,
+        "form": e.form,
+        "labels": list(e.labels or []),
         "note": e.note,
         "category": e.category,
         "done": e.done,

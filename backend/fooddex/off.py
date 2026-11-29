@@ -129,6 +129,7 @@ def lookup(base_url: str, barcode: str, client: httpx.Client | None = None) -> d
         "nutriscore": grade if grade in ("a", "b", "c", "d", "e") else None,
         "nova": int(nova) if isinstance(nova, int | float) and 1 <= nova <= 4 else None,
         "storage": str(storage).strip()[:1000] if storage else None,
+        "form": form_from_tags(tags),
         "off_data": {k: v for k, v in p.items() if k not in _TAKEN and v not in (None, "", [], {})},
     }
 
@@ -153,6 +154,42 @@ def package_size(p: dict) -> tuple[float | None, str | None]:
     if m:
         return float(m.group(1).replace(",", ".")), UNITS[m.group(2)]
     return None, None
+
+
+# How a product is kept, from its categories, first match wins. Frozen and tinned have their own aisle.
+FORMS = [
+    ("frozen", ("en:frozen-foods",)),
+    ("tinned", ("en:canned-foods", "en:semi-preserved-foods")),
+    ("dried", ("en:dried-products",)),
+    ("chilled", ("en:refrigerated-foods",)),
+    ("fresh", ("en:fresh-foods",)),
+]
+FORM_CATEGORY = {"frozen": "Frozen", "tinned": "Tins and jars"}
+
+# The labels the apps show as chips and filter by (Open Food Facts labels taxonomy). Others are kept, not shown.
+SHOWN_LABELS = {
+    "en:organic": "organic",
+    "en:no-lactose": "lactose_free",
+    "en:vegan": "vegan",
+    "en:no-gluten": "gluten_free",
+    "en:made-in-swiss": "swiss",
+    "en:suisse-garantie": "swiss",
+}
+
+
+def form_from_tags(tags: list[str]) -> str | None:
+    for form, wanted in FORMS:
+        if any(t in tags for t in wanted):
+            return form
+    return None
+
+
+def form_from_key(key: str) -> str | None:
+    """Starter items name their form: frozen_peas, canned_lentils, dried_beans."""
+    for prefix, form in (("frozen_", "frozen"), ("canned_", "tinned"), ("tinned_", "tinned"), ("dried_", "dried")):
+        if key.startswith(prefix):
+            return form
+    return None
 
 
 # Open Food Facts category tags mapped to the aisles a store is sorted by.

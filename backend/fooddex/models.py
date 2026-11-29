@@ -68,6 +68,8 @@ class ItemType(Synced, Base):
     preferred_product_id: Mapped[int | None] = mapped_column(
         ForeignKey("products.id", ondelete="SET NULL", use_alter=True, name="fk_item_types_preferred_product")
     )
+    # Frozen peas are frozen: frozen and tinned items sort into those aisles (see FORMS in fooddex.off).
+    form: Mapped[str | None] = mapped_column(String(10))
     # Starter types are hidden instead of deleted, so an update does not bring them back.
     hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
@@ -106,7 +108,10 @@ class Product(Synced, Base):
     nutrition: Mapped[dict] = mapped_column(JSON, default=dict)
     nutriscore: Mapped[str | None] = mapped_column(String(1))
     nova: Mapped[int | None] = mapped_column(Integer)
-    storage: Mapped[str | None] = mapped_column(Text)  # "Keep refrigerated. Use within 3 days of opening."
+    storage: Mapped[str | None] = mapped_column(Text)
+    form: Mapped[str | None] = mapped_column(
+        String(10)
+    )  # fresh | chilled | frozen | tinned | dried  # "Keep refrigerated. Use within 3 days of opening."
     # Everything else Open Food Facts sent, kept for later use.
     off_data: Mapped[dict] = mapped_column(JSON, default=dict)
 
@@ -208,6 +213,10 @@ class ListEntry(Synced, Base):
     product_id: Mapped[int | None] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"))
     type_id: Mapped[int | None] = mapped_column(ForeignKey("item_types.id", ondelete="SET NULL"), index=True)
     name: Mapped[str] = mapped_column(String(160))
+    # Frozen or tinned spinach: decides the aisle before the category does.
+    form: Mapped[str | None] = mapped_column(String(10))
+    # Wanted labels, as Open Food Facts tags: en:organic, en:no-lactose, ...
+    labels: Mapped[list[str]] = mapped_column(JSON, default=list)
     note: Mapped[str] = mapped_column(Text, default="")
     category: Mapped[str] = mapped_column(String(60), default="Other")
     done: Mapped[bool] = mapped_column(Boolean, default=False)

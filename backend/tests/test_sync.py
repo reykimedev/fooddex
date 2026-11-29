@@ -349,3 +349,12 @@ def test_hiding_a_starter_type_offline(client):
     milk = next(t for t in pull(client)["changes"]["types"] if t["key"] == "milk")
     assert push(client, act("type.delete", milk["uid"]))[0]["status"] == "applied"
     assert next(t for t in pull(client)["changes"]["types"] if t["key"] == "milk")["hidden"] is True
+
+
+def test_offline_typed_unknown_name_becomes_an_own_item(client, groceries):
+    e = uid()
+    push(client, act("entry.create", e, list_uid=groceries, name="Rivella", form="chilled", labels=["en:vegan"]))
+    row = entry(client, e)
+    t = next(x for x in pull(client)["changes"]["types"] if x["uid"] == row["type_uid"])
+    assert t["name_de"] == "Rivella" and t["key"] is None
+    assert row["form"] == "chilled" and row["labels"] == ["en:vegan"]

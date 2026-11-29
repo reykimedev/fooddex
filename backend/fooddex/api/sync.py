@@ -155,7 +155,7 @@ def entry_create(s: Session, uid: str, data: dict) -> Result:
     sl = _need(s, ShoppingList, d.list_uid)
     product_id = _opt_id(s, Product, d.product_uid)
     chain_id = _opt_id(s, StoreChain, d.chain_uid)
-    t = services.entry_type(s, d.name, _opt_id(s, ItemType, d.type_uid))
+    t = services.entry_type(s, d.name, _opt_id(s, ItemType, d.type_uid), d.category, create=product_id is None)
     if t:
         same = ListEntry.type_id == t.id
     elif product_id:
@@ -180,6 +180,8 @@ def entry_create(s: Session, uid: str, data: dict) -> Result:
             product_id=product_id,
             type_id=t.id if t else None,
             chain_id=chain_id,
+            form=d.form or (t.form if t else None),
+            labels=d.labels,
         )
     )
     return APPLIED
@@ -271,7 +273,7 @@ def type_update(s: Session, uid: str, data: dict) -> Result:
             raise ApiError(422, "invalid", "The usual product must belong to this item")
         t.preferred_product_id = pid
     for k, v in fields.items():
-        if v is not None or k in ("icon", "colour"):
+        if v is not None or k in ("icon", "colour", "form"):
             setattr(t, k, v)
     return APPLIED
 

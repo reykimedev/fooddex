@@ -119,7 +119,7 @@ def test_off_lookup_fails_quietly():
 
 def test_auto_list_can_be_turned_off(client):
     place = client.post("/api/places", json={"name": "Fridge"}).get_json()
-    p = client.post("/api/products", json={"name": "Saffron"}).get_json()
+    p = client.post("/api/products", json={"name": "Saffron", "type_id": None}).get_json()
     assert client.get(f"/api/products/{p['id']}").get_json()["auto_list"] is True
     client.patch(f"/api/products/{p['id']}", json={"auto_list": False})
     item = client.post("/api/stock", json={"product_id": p["id"], "place_id": place["id"]}).get_json()

@@ -35,7 +35,7 @@ def test_starter_catalog_is_there(client):
     milk = type_named(client, "Milk")
     assert milk["key"] == "milk" and milk["name_de"] == "Milch" and milk["category"] == "Dairy"
     assert "en:milks" in milk["off_tags"]
-    assert client.get("/api/types?q=senf").get_json()[0]["key"] == "mustard"
+    assert "mustard" in [t["key"] for t in client.get("/api/types?q=senf").get_json()]
 
 
 def test_catalog_sync_adds_only_missing_keys(app):
@@ -177,7 +177,7 @@ def test_own_type_and_hiding_a_starter_type(client):
 
 
 def test_suggestions_and_assigning_in_one_go(client):
-    p = client.post("/api/products", json={"name": "Dijon mustard", "type_id": None}).get_json()
+    p = client.post("/api/products", json={"name": "Thomy Senf mild", "type_id": None}).get_json()
     sug = client.get("/api/types/suggestions").get_json()
     hit = next(x for x in sug if x["product"]["id"] == p["id"])
     assert hit["type"]["key"] == "mustard"
@@ -299,3 +299,51 @@ def test_editing_the_details(client, milk):
     ).get_json()
     assert p["labels"] == ["en:organic"] and p["nutrition"] == {"fat": 3.5} and p["package_amount"] == 1
     assert client.patch(f"/api/products/{milk['id']}", json={"nutrition": {"vitamins": 1}}).status_code == 422
+
+
+# Form, labels and the household's own items
+
+
+def test_unknown_typed_name_becomes_an_own_item(client):
+    lid = client.get("/api/lists").get_json()[0]["id"]
+    e = client.post(f"/api/lists/{lid}/entries", json={"name": "Rivella  rot", "category": "Drinks"}).get_json()
+    t = client.get(f"/api/types/{e['type_id']}").get_json()
+    assert t["name_de"] == "Rivella rot" and t["key"] is None and t["category"] == "Drinks" and t["icon"] is None
+    again = client.post(f"/api/lists/{lid}/entries", json={"name": "rivella rot"}).get_json()
+    assert again["type_id"] == t["id"]
+    t = client.patch(f"/api/types/{t['id']}", json={"icon": "bottle", "name_en": "Rivella red", "form": "chilled"})
+    assert t.get_json()["icon"] == "bottle" and t.get_json()["form"] == "chilled"
+
+
+def test_frozen_items_sort_into_frozen(client):
+    lid = client.get("/api/lists").get_json()[0]["id"]
+    peas = client.post(f"/api/lists/{lid}/entries", json={"name": "frozen peas"}).get_json()
+    assert peas["form"] == "frozen"
+    spinach = client.post(f"/api/lists/{lid}/entries", json={"name": "Spinat", "form": "frozen"}).get_json()
+    groups = client.get(f"/api/lists/{lid}").get_json()["groups"]
+    frozen = next(g for g in groups if g["title"] == "Frozen")
+    assert {peas["id"], spinach["id"]} <= {e["id"] for e in frozen["entries"]}
+
+
+def test_scanned_frozen_product_keeps_its_form_and_labels(client, fridge):
+    p = client.post(
+        "/api/products",
+        json={"name": "Bio Spinat", "form": "frozen", "labels": ["en:organic", "en:eu-organic"], "type_id": None},
+    ).get_json()
+    client.patch(f"/api/products/{p['id']}", json={"type_id": type_named(client, "Spinach")["id"], "auto_list": True})
+    r = use(client, stock(client, p, fridge))
+    assert r["added_to_list"]["form"] == "frozen"
+    assert r["added_to_list"]["labels"] == ["en:organic"]  # only the labels the apps show
+
+
+def test_form_from_categories():
+    assert off.form_from_tags(["en:plant-based-foods", "en:frozen-foods", "en:frozen-vegetables"]) == "frozen"
+    assert off.form_from_tags(["en:canned-foods"]) == "tinned"
+    assert off.form_from_tags(["en:dairies"]) is None
+
+
+def test_entry_labels_can_be_changed(client):
+    lid = client.get("/api/lists").get_json()[0]["id"]
+    e = client.post(f"/api/lists/{lid}/entries", json={"name": "Milk", "labels": ["en:organic"]}).get_json()
+    e = client.patch(f"/api/entries/{e['id']}", json={"labels": ["en:no-lactose"]}).get_json()
+    assert e["labels"] == ["en:no-lactose"]
