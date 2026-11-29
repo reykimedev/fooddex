@@ -1,0 +1,15 @@
+# Self-hosting at home: docker compose up -d, then open http://<host>:8000
+services:
+  fooddex:
+    build: .
+    image: ghcr.io/reykimedev/fooddex:dev
+    ports:
+      - "8000:8000"
+    volumes:
+      - fooddex-data:/data
+    environment:
+      FOODDEX_OFF_ENABLED: "true"
+    restart: unless-stopped
+
+volumes:
+  fooddex-data:
