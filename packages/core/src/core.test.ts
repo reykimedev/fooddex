@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { icons, suggestIcon } from './icons.ts';
 import { categoryColour, cssVariables, expiryColour } from './tokens.ts';
 import { expiryKey, resources } from './i18n.ts';
+import { Product, offDetails } from './types.ts';
 
 test('icon suggestions', () => {
   assert.equal(suggestIcon('Vollmilch 1 l'), 'milk');
@@ -68,4 +69,15 @@ test('category icons and colours', async () => {
     assert.ok(icons[categoryIcon(c)], c);
     assert.notEqual(categoryColour(c), 'grey', c);
   }
+});
+
+test('product details from Open Food Facts data, and older servers without them', () => {
+  const d = offDetails({ brands: 'Emmi, Migros', ingredients_text: 'Lait', ingredients_text_de: 'Milch &quot;UHT&quot; &#252;', ecoscore_grade: 'B', image_front_url: 'https://x/front.jpg', nova_group: 1 });
+  assert.deepEqual(d.brands, ['Emmi', 'Migros']);
+  assert.equal(d.ingredients, 'Milch "UHT" ü');
+  assert.equal(d.ecoscore, 'b');
+  assert.equal(d.image_front, 'https://x/front.jpg');
+  assert.equal(offDetails(null).generic_name, null);
+  const old = Product.parse({ id: 1, name: 'Milch', barcode: null, brand: null, category: 'Dairy', icon: null, colour: null, image_url: null, min_stock: 0, list_id: null, auto_list: true, source: 'manual', in_stock: 0 });
+  assert.deepEqual(old.details, offDetails({}));
 });

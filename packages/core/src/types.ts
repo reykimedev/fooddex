@@ -52,6 +52,8 @@ export const Product = z.object({
   // Its brand, and whether it is sold anywhere whatever its brand's store rules say.
   brand_id: z.number().nullable().default(null),
   sold_anywhere: z.boolean().default(false),
+  // Read-only Open Food Facts details (ingredients, all brands, photos, Eco-Score). Empty on hand-made products.
+  details: z.lazy(() => OffDetails).default(() => OffDetails.parse({})),
 });
 export type Product = z.infer<typeof Product>;
 
@@ -424,4 +426,52 @@ export type AddressResult = z.infer<typeof AddressResult>;
 /** A chain's or a product's link to its shop on the web ({q} becomes the item). */
 export function shopLink(website: string, item: string): string {
   return website.includes('{q}') ? website.replace('{q}', encodeURIComponent(item)) : website;
+}
+
+/** Open Food Facts details of a product that are shown but not edited (fooddex.off.details). */
+export const OffDetails = z.object({
+  generic_name: z.string().nullable().default(null),
+  brands: z.array(z.string()).default([]),
+  brand_owner: z.string().nullable().default(null),
+  ingredients: z.string().nullable().default(null),
+  origins: z.string().nullable().default(null),
+  serving_size: z.string().nullable().default(null),
+  ecoscore: z.string().nullable().default(null),
+  stores: z.string().nullable().default(null),
+  image_front: z.string().nullable().default(null),
+  image_ingredients: z.string().nullable().default(null),
+  image_nutrition: z.string().nullable().default(null),
+});
+export type OffDetails = z.infer<typeof OffDetails>;
+
+const entities: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ' };
+/** Some Open Food Facts texts carry &quot; and the like (Python: html.unescape). */
+const unescapeHtml = (v: string) =>
+  v.replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, (m, e: string) =>
+    e[0] === '#' ? String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : +e.slice(1)) : (entities[e.toLowerCase()] ?? m));
+
+/** The same details from a product's stored off_data, for the offline view (mirrors fooddex.off.details). */
+export function offDetails(offData: Record<string, unknown> | null | undefined): OffDetails {
+  const d = offData ?? {};
+  const text = (limit: number, ...keys: string[]) => {
+    for (const k of keys) {
+      const v = d[k];
+      if (typeof v === 'string' && v.trim()) return unescapeHtml(v).trim().slice(0, limit);
+    }
+    return null;
+  };
+  const grade = (text(1, 'ecoscore_grade') ?? '').toLowerCase();
+  return {
+    generic_name: text(200, 'generic_name_de', 'generic_name'),
+    brands: (text(2000, 'brands') ?? '').split(',').map((b) => b.trim()).filter(Boolean),
+    brand_owner: text(200, 'brand_owner'),
+    ingredients: text(2000, 'ingredients_text_de', 'ingredients_text'),
+    origins: text(300, 'origins'),
+    serving_size: text(60, 'serving_size'),
+    ecoscore: ['a', 'b', 'c', 'd', 'e'].includes(grade) ? grade : null,
+    stores: text(300, 'stores'),
+    image_front: text(500, 'image_front_url'),
+    image_ingredients: text(500, 'image_ingredients_url'),
+    image_nutrition: text(500, 'image_nutrition_url'),
+  };
 }

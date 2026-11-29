@@ -17,6 +17,7 @@ import type {
   StoreRule,
   UseResult,
 } from '../types.ts';
+import { offDetails } from '../types.ts';
 import type { ActionData, ActionType } from './actions.ts';
 import type { SyncEngine } from './engine.ts';
 import type { AisleRow, EntryRow, ListRow, PlaceRow, PlacementRow, ProductRow, RuleRow, StockRow, StoreRow, TableName, Tables, TypeRow } from './rows.ts';
@@ -145,6 +146,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     form: p.form ?? null,
     brand_id: idOf(p.brand_uid ? t.brands[p.brand_uid] : null),
     sold_anywhere: p.sold_anywhere ?? false,
+    details: offDetails(p.off_data),
   });
   const ruleOut = (t: Tables, r: RuleRow): StoreRule => ({
     id: idOf(r) ?? -1,
