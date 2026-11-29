@@ -60,6 +60,37 @@ def test_wrong_password_and_rate_limit(anon, client):
     assert r.status_code == 429
 
 
+def test_rate_limit_follows_the_account_across_addresses(anon, client):
+    client.post("/api/auth/logout")
+    for i in range(5):
+        r = client.post(
+            "/api/auth/login",
+            json={"username": "owner", "password": "nope"},
+            environ_base={"REMOTE_ADDR": f"203.0.113.{i}", "HTTP_X_FOODDEX": "1"},
+        )
+        assert r.status_code == 401
+    r = client.post("/api/auth/login", json={"username": "owner", "password": OWNER["password"]})
+    assert r.status_code == 429
+
+
+def test_proxy_hops_read_the_client_address():
+    from flask import request
+
+    from fooddex.app import create_app
+    from fooddex.config import Settings
+
+    app = create_app(Settings(database_url="sqlite://", proxy_hops=1), create_tables=True)
+    seen = {}
+
+    @app.get("/whoami")
+    def whoami():
+        seen["addr"] = request.remote_addr
+        return ""
+
+    app.test_client().get("/whoami", environ_base={"REMOTE_ADDR": "10.0.0.1", "HTTP_X_FORWARDED_FOR": "198.51.100.7"})
+    assert seen["addr"] == "198.51.100.7"
+
+
 def test_expired_session(client, app):
     db = app.extensions["fooddex_db"]
     with db.session() as s:

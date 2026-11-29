@@ -3,6 +3,7 @@ import logging
 import os
 
 from flask import Flask, jsonify, send_from_directory
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from fooddex import errors
 from fooddex.config import Settings
@@ -12,6 +13,9 @@ from fooddex.db import Base, Database
 def create_app(settings: Settings | None = None, create_tables: bool = False) -> Flask:
     cfg = settings or Settings()
     app = Flask(__name__, static_folder=None)
+    if cfg.proxy_hops:
+        hops = cfg.proxy_hops
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=hops, x_proto=hops, x_host=hops)  # type: ignore[method-assign]
     app.extensions["fooddex_settings"] = cfg
     app.extensions["fooddex_db"] = database = Database(cfg.database_url)
     if create_tables:

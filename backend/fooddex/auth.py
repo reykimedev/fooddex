@@ -128,15 +128,17 @@ def setup():
 @api.post("/auth/login")
 def login():
     data = body(LoginIn)
-    addr = request.remote_addr or "?"
-    if _limited(addr):
+    # Counted per address and per account, so changing addresses doesn't help guess one password.
+    keys = [f"ip:{request.remote_addr or '?'}", f"user:{data.username.lower()}"]
+    if any(_limited(k) for k in keys):
         raise ApiError(429, "too_many_attempts", "Too many failed sign-ins. Wait 15 minutes.")
     with db().session() as s:
         u = s.scalar(select(User).where(User.username == data.username.lower()))
         if not u or not check_password_hash(u.password_hash, data.password):
-            _failures[addr].append(time.monotonic())
+            for k in keys:
+                _failures[k].append(time.monotonic())
             raise ApiError(401, "wrong_credentials", "Wrong username or password")
-        _failures.pop(addr, None)
+        _failures.pop(keys[0], None)
         return _start_session(s, u, data.client)
 
 

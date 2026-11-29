@@ -20,3 +20,5 @@ class Settings(BaseSettings):
     secure_cookies: bool = False
     # Failed sign-ins allowed per address in 15 minutes.
     login_attempts: int = 5
+    # Reverse proxies (Caddy, Traefik) in front of Fooddex: trust that many X-Forwarded-* hops.
+    proxy_hops: int = 0
