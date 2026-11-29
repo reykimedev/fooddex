@@ -118,3 +118,32 @@ button { font: inherit; }
   border: 1.5px solid; background: var(--fdx-ground); color: var(--fdx-text); font-size: 12px; font-weight: 600; cursor: pointer; }
 .fdx-chip-add { height: 28px; border-radius: var(--fdx-radius-chip); border: 1px dashed var(--fdx-line-strong); background: transparent;
   color: var(--fdx-muted); font: inherit; font-size: 12px; padding: 0 6px; }
+
+/* Sign-in: green hero edge to edge, rounded towards the form like the header. */
+.fdx-auth { min-height: 100vh; display: flex; flex-direction: column; }
+.fdx-auth-hero { position: relative; overflow: hidden; background: var(--fdx-green);
+  padding: calc(64px + env(safe-area-inset-top)) max(24px, calc((100% - 420px) / 2)) 28px;
+  border-radius: 0 0 var(--fdx-radius-bar) var(--fdx-radius-bar); }
+.fdx-auth-hero::after { content: ''; position: absolute; right: -50px; bottom: -70px; width: 190px; height: 190px; border-radius: 50%;
+  border: 24px solid var(--fdx-green-pressed); }
+.fdx-auth-hero > * { position: relative; z-index: 1; }
+.fdx-auth-dot { position: absolute !important; right: 30%; top: 40px; width: 14px; height: 14px; border-radius: 50%; background: var(--fdx-butter); }
+.fdx-auth-mark { display: flex; align-items: center; justify-content: center; width: 60px; height: 60px;
+  border-radius: var(--fdx-radius-hero); background: var(--fdx-mint); color: var(--fdx-green-deep); }
+.fdx-auth-hero h1 { font-size: 40px; letter-spacing: -0.04em; margin: 18px 0 2px; }
+.fdx-auth-hero h1 b { color: var(--fdx-mint); }
+.fdx-auth-hero p { margin: 0; color: var(--fdx-green-light); font-size: 15px; }
+.fdx-auth-body { width: 100%; max-width: 452px; margin: 0 auto; padding: 16px; box-sizing: border-box; display: flex; flex-direction: column; gap: 18px; }
+.fdx-auth-card { background: var(--fdx-surface); border-radius: var(--fdx-radius-card); padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.fdx-auth-label { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--fdx-muted); }
+.fdx-auth-note { margin: 0; padding: 12px; border-radius: var(--fdx-radius-chip); background: var(--fdx-ground);
+  border-left: 3px solid var(--fdx-mint); font-size: 13px; line-height: 1.4; }
+.fdx-auth-note.error { border-left-color: var(--fdx-rose); }
+.fdx-field { display: flex; flex-direction: column; gap: 6px; }
+.fdx-field > span { font-size: 13px; font-weight: 600; }
+.fdx-field small { font-size: 12px; color: var(--fdx-muted); }
+.fdx-field .fdx-input { height: 48px; background: var(--fdx-ground); border-width: 1.5px; font-size: 16px; }
+.fdx-field .fdx-input:focus { outline: none; border-color: var(--fdx-mint); }
+.fdx-auth-submit { height: 52px; font-size: 16px; margin-top: 4px; }
+.fdx-auth-submit:disabled { opacity: 0.45; }
+.fdx-auth-foot { margin: 0; text-align: center; font-size: 12px; color: var(--fdx-faint); padding: 0 24px; }

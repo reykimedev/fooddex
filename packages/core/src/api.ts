@@ -45,12 +45,12 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
 
   return {
     authStatus: () => call(z.object({ setup_needed: z.boolean() }), 'GET', '/auth/status'),
-    setup: (a: { username: string; display_name: string; password: string }) => call(SignedIn, 'POST', '/auth/setup', a),
+    setup: (a: { username: string; display_name: string; password: string; client?: 'web' | 'app' }) => call(SignedIn, 'POST', '/auth/setup', a),
     login: (a: { username: string; password: string; client?: 'web' | 'app' }) => call(SignedIn, 'POST', '/auth/login', a),
     logout: () => call(z.object({ ok: z.boolean() }), 'POST', '/auth/logout'),
     me: () => call(z.object({ user: User }), 'GET', '/auth/me'),
     createInvite: () => call(z.object({ token: z.string(), path: z.string() }), 'POST', '/auth/invites'),
-    acceptInvite: (a: { token: string; username: string; display_name: string; password: string }) =>
+    acceptInvite: (a: { token: string; username: string; display_name: string; password: string; client?: 'web' | 'app' }) =>
       call(SignedIn, 'POST', '/auth/accept', a),
 
     overview: () => call(Overview, 'GET', '/overview'),

@@ -32,6 +32,7 @@ class SetupIn(In):
     username: str = Field(min_length=2, max_length=40, pattern=r"^[a-zA-Z0-9._-]+$")
     display_name: str = Field(min_length=1, max_length=60)
     password: str = Field(min_length=10, max_length=200)
+    client: str = Field(default="web", pattern=r"^(web|app)$")
 
 
 class LoginIn(In):
@@ -122,7 +123,7 @@ def setup():
         s.add(u)
         s.flush()
         audit.info("setup owner", extra={"audit": True, "user": u.id})
-        return _start_session(s, u, "web"), 201
+        return _start_session(s, u, data.client), 201
 
 
 @api.post("/auth/login")
@@ -194,7 +195,7 @@ def accept_invite():
         inv.used_at = _now()
         s.flush()
         audit.info("invite accepted", extra={"audit": True, "user": u.id})
-        return _start_session(s, u, "web"), 201
+        return _start_session(s, u, data.client), 201
 
 
 def register(app: Flask) -> None:
