@@ -23,7 +23,8 @@ export function HomeScreen() {
   const top = places.data?.filter((p) => p.kind === 'place') ?? [];
   const boxes = (id: number) => places.data?.filter((p) => p.parent_id === id).length ?? 0;
   const due = top.find(checkDue);
-  const refresh = () => { overview.refetch(); places.refetch(); };
+  const refreshing = overview.isRefetching || places.isRefetching;
+  const refresh = () => { void overview.refetch(); void places.refetch(); };
   const wide = useWide(); // the side menu already shows the name
 
   return (
@@ -35,7 +36,7 @@ export function HomeScreen() {
           <IconButton glyph="search" label={t('search.title')} onPress={() => nav.go({ name: 'search' })} />
         </View>
       </Header>
-      <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={false} onRefresh={refresh} tintColor={accents.mint} />}>
+      <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={accents.mint} />}>
         {overview.isError && <Empty>{t('common.error')}</Empty>}
         {o && (
           <>

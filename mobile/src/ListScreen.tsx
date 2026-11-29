@@ -85,7 +85,8 @@ export function ListScreen() {
     return () => { live = false; };
   }, [listId, current?.auto_store, linked]);
 
-  const refresh = () => qc.invalidateQueries();
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = () => { setRefreshing(true); void qc.invalidateQueries().finally(() => setRefreshing(false)); };
   const toggle = useMutation({ mutationFn: (e: ListEntry) => api.updateEntry(e.id, { done: !e.done }), onSuccess: refresh });
   const clear = useMutation({ mutationFn: () => api.clearDone(listId!), onSuccess: refresh });
   const l = list.data;
@@ -140,7 +141,7 @@ export function ListScreen() {
         </AddPanel>
       ) : (
         <ScrollView contentContainerStyle={[s.content, { paddingBottom: 24 }]}
-          refreshControl={<RefreshControl refreshing={false} onRefresh={refresh} tintColor={accents.mint} />}>
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={accents.mint} />}>
           {l && open.length > 0 && openGrid}
           {l && open.length > 0 && (
             <Text style={s.muted}>{l.store ? t('list.aisleOrder', { store: l.store.label }) : t('list.categoryOrder')}</Text>
