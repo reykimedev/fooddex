@@ -15,7 +15,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from fooddex import availability, categories, live, services, sync
+from fooddex import availability, categories, history, live, services, sync
 from fooddex import schemas as sc
 from fooddex.api import api, body, db
 from fooddex.errors import ApiError
@@ -256,7 +256,8 @@ def entry_update(s: Session, uid: str, data: dict) -> Result:
     if "product_uid" in fields:
         e.product_id = _opt_id(s, Product, fields.pop("product_uid"))
     store_id = _opt_id(s, Store, fields.pop("store_uid", None))
-    if fields.get("done") and not e.done and store_id:
+    ticked = bool(fields.get("done")) and not e.done
+    if ticked and store_id:
         availability.record_purchase(s, e, s.get(Store, store_id))  # type: ignore[arg-type]
     if "amount" in fields or "unit" in fields:
         # Sent as null, the amount is cleared ("some").
@@ -264,6 +265,8 @@ def entry_update(s: Session, uid: str, data: dict) -> Result:
     for k, v in fields.items():
         if v is not None:
             setattr(e, k, v)
+    if ticked:
+        history.bought(s, e)
     return APPLIED
 
 
