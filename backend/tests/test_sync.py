@@ -1,0 +1,279 @@
+"""Offline sync: pull what changed, push queued actions, and the merge rule for each conflict."""
+
+from uuid import uuid4
+
+import pytest
+
+
+def uid() -> str:
+    return str(uuid4())
+
+
+def pull(client, since=0):
+    res = client.get(f"/api/sync/pull?since={since}")
+    assert res.status_code == 200
+    return res.get_json()
+
+
+def push(client, *actions):
+    res = client.post("/api/sync/push", json={"actions": list(actions)})
+    assert res.status_code == 200, res.get_json()
+    return res.get_json()["results"]
+
+
+def act(type_, row_uid, **data):
+    return {"id": uid(), "type": type_, "uid": row_uid, "data": data}
+
+
+@pytest.fixture()
+def groceries(client):
+    lists = pull(client)["changes"]["lists"]
+    if not lists:
+        client.get("/api/lists")  # makes the default list
+        lists = pull(client)["changes"]["lists"]
+    return lists[0]["uid"]
+
+
+def entry(client, entry_uid):
+    rows = [e for e in pull(client)["changes"]["entries"] if e["uid"] == entry_uid]
+    return rows[0] if rows else None
+
+
+# Pull
+
+
+def test_first_pull_gets_everything_with_uids(client, fridge, milk):
+    data = pull(client)
+    assert data["reset"] is True
+    assert data["cursor"] > 0
+    place = data["changes"]["places"][0]
+    assert place["name"] == "Fridge" and len(place["uid"]) == 36
+    assert data["changes"]["products"][0]["barcode"] == "7610000000000"
+
+
+def test_pull_since_gets_only_changes_and_deletes(client, groceries):
+    first = pull(client)
+    lid = first["changes"]["lists"][0]["id"]
+    e = client.post(f"/api/lists/{lid}/entries", json={"name": "Bread"}).get_json()
+    data = pull(client, first["cursor"])
+    assert data["reset"] is False
+    assert [x["name"] for x in data["changes"]["entries"]] == ["Bread"]
+    assert data["changes"]["lists"] == []
+    bread_uid = data["changes"]["entries"][0]["uid"]
+    assert data["changes"]["entries"][0]["list_uid"] == groceries
+
+    client.delete(f"/api/entries/{e['id']}")
+    after = pull(client, data["cursor"])
+    assert after["deleted"] == [{"table": "entries", "uid": bread_uid}]
+    assert after["changes"]["entries"] == []
+
+
+def test_pull_from_the_future_reloads(client, groceries):
+    assert pull(client, 10_000)["reset"] is True
+
+
+def test_list_carries_its_store_uids(client, groceries):
+    store = client.post("/api/stores", json={"name": "Bakery"}).get_json()
+    lid = pull(client)["changes"]["lists"][0]["id"]
+    assert client.put(f"/api/lists/{lid}/stores", json={"store_ids": [store["id"]]}).status_code == 200
+    data = pull(client)
+    store_uid = data["changes"]["stores"][0]["uid"]
+    assert data["changes"]["lists"][0]["store_uids"] == [store_uid]
+
+
+# Push
+
+
+def test_offline_add_then_tick_uses_the_phone_uid(client, groceries):
+    e = uid()
+    results = push(
+        client,
+        act("entry.create", e, list_uid=groceries, name="Milk", category="Dairy"),
+        act("entry.update", e, done=True),
+    )
+    assert [r["status"] for r in results] == ["applied", "applied"]
+    row = entry(client, e)
+    assert row["name"] == "Milk" and row["done"] is True
+
+
+def test_resending_an_action_applies_it_once(client, groceries):
+    a = act("entry.create", uid(), list_uid=groceries, name="Eggs")
+    push(client, a)
+    again = push(client, a)
+    assert again[0]["status"] == "applied"
+    names = [x["name"] for x in pull(client)["changes"]["entries"]]
+    assert names.count("Eggs") == 1
+
+
+def test_different_fields_both_stay(client, groceries):
+    e = uid()
+    push(client, act("entry.create", e, list_uid=groceries, name="Apples"))
+    push(client, act("entry.update", e, done=True))  # Mike ticks
+    push(client, act("entry.update", e, note="the red ones"))  # someone else adds a note
+    row = entry(client, e)
+    assert row["done"] is True and row["note"] == "the red ones"
+
+
+def test_same_field_later_wins(client, groceries):
+    e = uid()
+    push(client, act("entry.create", e, list_uid=groceries, name="Apples"))
+    push(client, act("entry.update", e, note="green"), act("entry.update", e, note="red"))
+    assert entry(client, e)["note"] == "red"
+
+
+def test_two_people_add_the_same_item(client, groceries):
+    first, second = uid(), uid()
+    push(client, act("entry.create", first, list_uid=groceries, name="Milch", note="1 l"))
+    results = push(
+        client,
+        act("entry.create", second, list_uid=groceries, name="milch", note="lactose free"),
+        act("entry.update", second, done=True),  # the second phone ticks its own copy
+    )
+    assert results[0] == {"id": results[0]["id"], "uid": second, "status": "merged", "into": first}
+    assert results[1]["status"] == "applied"
+    rows = [x for x in pull(client)["changes"]["entries"] if x["name"].lower() == "milch"]
+    assert len(rows) == 1
+    assert rows[0]["note"] == "1 l; lactose free" and rows[0]["done"] is True
+
+
+def test_delete_wins_over_edit(client, groceries):
+    e = uid()
+    push(client, act("entry.create", e, list_uid=groceries, name="Butter"))
+    push(client, act("entry.delete", e))
+    results = push(client, act("entry.update", e, done=True), act("entry.delete", e))
+    assert results[0]["status"] == "skipped" and results[0]["code"] == "deleted"
+    assert results[1]["status"] == "applied"
+    assert entry(client, e) is None
+
+
+def test_clear_done_keeps_entries_someone_unticked(client, groceries):
+    a, b = uid(), uid()
+    push(
+        client,
+        act("entry.create", a, list_uid=groceries, name="Rice"),
+        act("entry.create", b, list_uid=groceries, name="Salt"),
+        act("entry.update", a, done=True),
+        act("entry.update", b, done=True),
+    )
+    push(client, act("entry.update", b, done=False))  # unticked on another phone
+    push(client, act("list.clear_done", groceries, entry_uids=[a, b]))
+    assert entry(client, a) is None
+    assert entry(client, b)["done"] is False
+
+
+def test_adding_to_a_deleted_list_is_rejected(client, groceries):
+    hardware = uid()
+    push(client, act("list.create", hardware, name="Hardware"))
+    push(client, act("list.delete", hardware))
+    results = push(client, act("entry.create", uid(), list_uid=hardware, name="Screws"))
+    assert results[0]["status"] == "rejected" and results[0]["code"] == "deleted"
+
+
+def test_invalid_action_is_rejected_and_the_rest_goes_on(client, groceries):
+    results = push(
+        client,
+        act("entry.create", uid(), list_uid=groceries, name=""),
+        act("entry.create", uid(), list_uid=groceries, name="Tea"),
+    )
+    assert results[0]["status"] == "rejected" and results[0]["code"] == "invalid"
+    assert results[1]["status"] == "applied"
+
+
+def test_unknown_action_type_is_refused(client):
+    res = client.post("/api/sync/push", json={"actions": [act("user.delete", uid())]})
+    assert res.status_code == 422
+
+
+def test_push_has_limits(client, groceries):
+    too_many = [act("entry.create", uid(), list_uid=groceries, name="x") for _ in range(201)]
+    assert client.post("/api/sync/push", json={"actions": too_many}).status_code == 422
+    res = client.post("/api/sync/push", data="x" * (257 * 1024), content_type="application/json")
+    assert res.status_code == 413
+
+
+def test_sync_needs_sign_in(anon):
+    assert anon.get("/api/sync/pull").status_code == 401
+    assert anon.post("/api/sync/push", json={"actions": []}).status_code == 401
+
+
+# Stock
+
+
+@pytest.fixture()
+def stocked(client, fridge, milk):
+    client.post("/api/stock", json={"product_id": milk["id"], "place_id": fridge["id"], "quantity": 3})
+    data = pull(client)
+    return {
+        "stock": data["changes"]["stock"][0]["uid"],
+        "product": data["changes"]["products"][0]["uid"],
+        "place": data["changes"]["places"][0]["uid"],
+    }
+
+
+def quantity(client, stock_uid):
+    rows = [x for x in pull(client)["changes"]["stock"] if x["uid"] == stock_uid]
+    return rows[0]["quantity"] if rows else None
+
+
+def test_two_people_using_stock_add_up(client, stocked):
+    push(client, act("stock.use", stocked["stock"], amount=1))
+    push(client, act("stock.use", stocked["stock"], amount=1))
+    assert quantity(client, stocked["stock"]) == 1
+
+
+def test_last_one_used_goes_on_the_list_with_the_phone_uid(client, stocked, groceries):
+    e = uid()
+    results = push(client, act("stock.use", stocked["stock"], amount=5, entry_uid=e))
+    assert results[0]["status"] == "applied" and results[0]["left"] == 0 and results[0]["entry_uid"] == e
+    assert quantity(client, stocked["stock"]) is None
+    assert entry(client, e)["reason"] == "used_up"
+    # The other phone also used the last one: no second batch to use, no second entry.
+    again = push(client, act("stock.use", stocked["stock"], amount=1, entry_uid=uid()))
+    assert again[0]["status"] == "skipped"
+    assert [x["name"] for x in pull(client)["changes"]["entries"]].count("Milk 1 l") == 1
+
+
+def test_adding_the_same_batch_offline_tops_it_up(client, stocked):
+    add = act("stock.add", uid(), product_uid=stocked["product"], place_uid=stocked["place"], quantity=2)
+    results = push(client, add)
+    assert results[0]["status"] == "merged" and results[0]["into"] == stocked["stock"]
+    assert quantity(client, stocked["stock"]) == 5
+
+
+def test_new_place_product_and_batch_offline(client):
+    box, oats, batch = uid(), uid(), uid()
+    results = push(
+        client,
+        act("place.create", box, name="Pantry box", kind="box"),
+        act("product.create", oats, name="Oats", category="Breakfast"),
+        act("stock.add", batch, product_uid=oats, place_uid=box, quantity=2, expires_on="2027-03-01"),
+        act("stock.use", batch, amount=1),
+    )
+    assert [r["status"] for r in results] == ["applied"] * 4
+    row = next(x for x in pull(client)["changes"]["stock"] if x["uid"] == batch)
+    assert row["product_uid"] == oats and row["place_uid"] == box and row["quantity"] == 1
+
+
+def test_known_barcode_merges_into_the_product(client, milk):
+    results = push(client, act("product.create", uid(), name="Milch", barcode="7610000000000"))
+    assert results[0]["status"] == "merged"
+
+
+def test_box_label_must_be_free(client):
+    push(client, act("place.create", uid(), name="Box A", kind="box", label_code="FDX-1"))
+    results = push(client, act("place.create", uid(), name="Box B", kind="box", label_code="FDX-1"))
+    assert results[0]["status"] == "rejected" and results[0]["code"] == "exists"
+
+
+def test_old_tombstones_are_purged_and_old_phones_reload(app, client, groceries):
+    from datetime import UTC, datetime, timedelta
+
+    from fooddex import sync
+
+    e = uid()
+    push(client, act("entry.create", e, list_uid=groceries, name="Jam"))
+    old = pull(client)["cursor"]
+    push(client, act("entry.delete", e))
+    with app.extensions["fooddex_db"].session() as s:
+        sync.purge(s, today=datetime.now(UTC) + timedelta(days=sync.KEEP_DAYS + 1))
+    assert pull(client, old)["reset"] is True

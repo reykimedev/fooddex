@@ -1,4 +1,5 @@
 from datetime import UTC, date, datetime
+from uuid import uuid4
 
 from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -10,7 +11,22 @@ def now() -> datetime:
     return datetime.now(UTC)
 
 
-class Place(Base):
+def new_uid() -> str:
+    return str(uuid4())
+
+
+class Synced:
+    """A row the apps keep a copy of for offline use (fooddex.sync).
+
+    `uid` names the row everywhere, also before the server has seen it (the phone makes it when offline).
+    `rev` is the household change counter at the row's last write.
+    """
+
+    uid: Mapped[str] = mapped_column(String(36), unique=True, default=new_uid)
+    rev: Mapped[int] = mapped_column(Integer, default=0, server_default="0", index=True)
+
+
+class Place(Synced, Base):
     """A fridge, a shelf or a labelled box. Boxes sit inside a place (parent)."""
 
     __tablename__ = "places"
@@ -27,7 +43,7 @@ class Place(Base):
     position: Mapped[int] = mapped_column(Integer, default=0)
 
 
-class Product(Base):
+class Product(Synced, Base):
     __tablename__ = "products"
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(160))
@@ -46,7 +62,7 @@ class Product(Base):
     stock: Mapped[list["StockItem"]] = relationship(back_populates="product", cascade="all, delete-orphan")
 
 
-class StockItem(Base):
+class StockItem(Synced, Base):
     """One batch of a product in one place (own expiry date)."""
 
     __tablename__ = "stock_items"
@@ -63,7 +79,7 @@ class StockItem(Base):
     place: Mapped[Place] = relationship()
 
 
-class ShoppingList(Base):
+class ShoppingList(Synced, Base):
     """Groceries, Hardware, IKEA: each list has the stores it is shopped at."""
 
     __tablename__ = "shopping_lists"
@@ -77,7 +93,7 @@ class ShoppingList(Base):
     entries: Mapped[list["ListEntry"]] = relationship(cascade="all, delete-orphan", order_by="ListEntry.id")
 
 
-class StoreChain(Base):
+class StoreChain(Synced, Base):
     """Migros, Coop, IKEA: the aisles every branch starts from."""
 
     __tablename__ = "store_chains"
@@ -88,7 +104,7 @@ class StoreChain(Base):
     stores: Mapped[list["Store"]] = relationship(back_populates="chain", order_by="Store.name")
 
 
-class Store(Base):
+class Store(Synced, Base):
     """One branch (or a store without a chain). Uses its chain's aisles unless it has its own."""
 
     __tablename__ = "stores"
@@ -108,7 +124,7 @@ class ListStore(Base):
     store_id: Mapped[int] = mapped_column(ForeignKey("stores.id", ondelete="CASCADE"), primary_key=True)
 
 
-class Aisle(Base):
+class Aisle(Synced, Base):
     """An aisle in walking order, owned by a chain or by one branch, with the categories found there."""
 
     __tablename__ = "aisles"
@@ -120,7 +136,7 @@ class Aisle(Base):
     categories: Mapped[list[str]] = mapped_column(JSON, default=list)
 
 
-class ItemPlacement(Base):
+class ItemPlacement(Synced, Base):
     """One item that sits somewhere else than its category, in a chain or in one branch."""
 
     __tablename__ = "item_placements"
@@ -132,7 +148,7 @@ class ItemPlacement(Base):
     aisle_name: Mapped[str] = mapped_column(String(60))
 
 
-class ListEntry(Base):
+class ListEntry(Synced, Base):
     __tablename__ = "list_entries"
     id: Mapped[int] = mapped_column(primary_key=True)
     list_id: Mapped[int] = mapped_column(ForeignKey("shopping_lists.id", ondelete="CASCADE"), index=True)
@@ -182,3 +198,43 @@ class Invite(Base):
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SyncState(Base):
+    """One row: the household change counter. Writers lock it, so revs become visible in order."""
+
+    __tablename__ = "sync_state"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    rev: Mapped[int] = mapped_column(Integer, default=0)
+    # Tombstones up to this rev are gone; a phone that last synced before it reloads everything.
+    purged_rev: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class SyncTombstone(Base):
+    """A deleted synced row, kept for a while so every phone learns about the delete."""
+
+    __tablename__ = "sync_tombstones"
+    uid: Mapped[str] = mapped_column(String(36), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(40))  # the sync name: entries, stock, ...
+    rev: Mapped[int] = mapped_column(Integer, index=True)
+    deleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class SyncAlias(Base):
+    """A uid a phone made that the server merged into an existing row (two people added "Milk")."""
+
+    __tablename__ = "sync_aliases"
+    uid: Mapped[str] = mapped_column(String(36), primary_key=True)
+    target_uid: Mapped[str] = mapped_column(String(36))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class SyncAction(Base):
+    """A queued change a phone sent, kept so a resend after a lost answer is not applied twice."""
+
+    __tablename__ = "sync_actions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    type: Mapped[str] = mapped_column(String(40))
+    result: Mapped[dict] = mapped_column(JSON)
+    applied_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
