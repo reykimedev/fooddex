@@ -22,3 +22,6 @@ class Settings(BaseSettings):
     login_attempts: int = 5
     # Reverse proxies (Caddy, Traefik) in front of Fooddex: trust that many X-Forwarded-* hops.
     proxy_hops: int = 0
+    # Price estimates from Open Prices (Open Food Facts) when the household has none of its own.
+    open_prices_enabled: bool = True
+    open_prices_base_url: str = "https://prices.openfoodfacts.org"

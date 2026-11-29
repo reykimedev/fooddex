@@ -1,7 +1,6 @@
 from datetime import date, timedelta
 
 import httpx
-
 from fooddex import off
 
 

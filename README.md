@@ -5,6 +5,9 @@ for one household: web app plus Android app, self-hosted.
 
 - **Inventory:** places (fridge, freezer, pantry, cellar) and labelled boxes, quantities, optional best-before dates.
 - **Barcodes:** scan to add; unknown products are looked up on [Open Food Facts](https://world.openfoodfacts.org).
+- **Prices:** a usual price per store from your own prices, always an estimate.
+  Where you have none, prices from
+  [Open Prices](https://prices.openfoodfacts.org) (Open Food Facts, ODbL) fill in.
 - **Use it up:** taking the last one puts it on the shopping list; products with a minimum stock restock themselves.
 - **Shopping lists:** several lists (Groceries, Hardware, IKEA), each store branch sorted in its own aisle order, notes per item.
 

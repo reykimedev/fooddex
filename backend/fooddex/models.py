@@ -240,3 +240,49 @@ class SyncAction(Base):
     type: Mapped[str] = mapped_column(String(40))
     result: Mapped[dict] = mapped_column(JSON)
     applied_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+
+class Price(Base):
+    """One price the household saw: an estimate, never a fixed price. Prices differ per store."""
+
+    __tablename__ = "prices"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
+    # A branch, or only its chain ("Migros" in general). Neither: store unknown.
+    store_id: Mapped[int | None] = mapped_column(ForeignKey("stores.id", ondelete="SET NULL"))
+    chain_id: Mapped[int | None] = mapped_column(ForeignKey("store_chains.id", ondelete="SET NULL"))
+    # In Rappen, so sums never round wrong.
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3), default="CHF")
+    seen_on: Mapped[date] = mapped_column(Date)
+    discounted: Mapped[bool] = mapped_column(Boolean, default=False)
+    source: Mapped[str] = mapped_column(String(20), default="manual")  # manual | receipt
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class OpenPrice(Base):
+    """A cached price from Open Prices (Open Food Facts, ODbL).
+
+    Kept apart from the household's own prices and never synced or published, so the ODbL data and
+    the household's data stay separate.
+    """
+
+    __tablename__ = "open_prices"
+    id: Mapped[int] = mapped_column(primary_key=True)  # the price id at Open Prices
+    barcode: Mapped[str] = mapped_column(String(32), index=True)
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3))
+    seen_on: Mapped[date] = mapped_column(Date)
+    discounted: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Shop as Open Prices names it (OpenStreetMap brand, else name), e.g. "Migros".
+    shop: Mapped[str | None] = mapped_column(String(120))
+    city: Mapped[str | None] = mapped_column(String(120))
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class OpenPriceFetch(Base):
+    """When a barcode was last asked at Open Prices, so we ask at most once a week."""
+
+    __tablename__ = "open_price_fetches"
+    barcode: Mapped[str] = mapped_column(String(32), primary_key=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

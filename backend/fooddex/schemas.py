@@ -252,3 +252,12 @@ class SyncStockUse(StockUse):
 
 class SyncStockMove(In):
     place_uid: Uid
+
+
+class PriceIn(In):
+    amount_cents: int = Field(gt=0, le=10_000_000)
+    store_id: int | None = None
+    chain_id: int | None = None
+    seen_on: date | None = None
+    discounted: bool = False
+    source: Literal["manual", "receipt"] = "manual"
