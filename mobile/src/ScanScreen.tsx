@@ -3,11 +3,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Image, Keyboard, Platform, Pressable, ScrollView, View } from 'react-native';
+import { Image, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from './api';
 import { useNav } from './nav';
-import { Button, Choice, Field, Glyph, Icon, IconButton, Note, s, Stepper, Text } from './ui';
+import { Button, Choice, Field, Glyph, Icon, IconButton, Note, s, Stepper, Text, useKeyboardHeight } from './ui';
 
 /** What the screen was opened for. The scan itself decides the rest. */
 type Mode = 'add' | 'use' | 'label';
@@ -159,18 +159,6 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
       )}
     </View>
   );
-}
-
-/** Keyboard height, so a sheet can sit on top of it (Android draws edge to edge and does not resize). */
-function useKeyboardHeight() {
-  const [height, setHeight] = useState(0);
-  useEffect(() => {
-    const ios = Platform.OS === 'ios';
-    const show = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', (e) => setHeight(e.endCoordinates.height));
-    const hide = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setHeight(0));
-    return () => { show.remove(); hide.remove(); };
-  }, []);
-  return height;
 }
 
 /** Bottom sheet over the camera. It rises above the keyboard and scrolls when it is taller than the space left. */

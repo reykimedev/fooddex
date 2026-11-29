@@ -1,7 +1,8 @@
 import { accents, ApiError, brand, createClient, dark, radii } from '@fooddex/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { forgetServer, knownServers, onWeb, saveSession, serverUrl } from './api';
 import { Glyph, Icon, Text } from './ui';
 
@@ -20,6 +21,7 @@ const clean = (v: string) => {
 
 export function LoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
   const [where, setWhere] = useState<Where>(CLOUD_URL ? 'cloud' : 'own');
   const [server, setServer] = useState(CLOUD_URL && serverUrl() === CLOUD_URL ? '' : serverUrl());
   // The answer for the address it was asked about; anything else is still being checked.
@@ -81,10 +83,11 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: dark.ground }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={{ paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+    // The app shell keeps this above the keyboard; the hero clears the status bar, the end clears the gesture bar.
+    <View style={{ flex: 1, backgroundColor: dark.ground }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 24 + insets.bottom }} keyboardShouldPersistTaps="handled">
         {/* Hero: edge to edge, rounded towards the content like the header. */}
-        <View style={{ backgroundColor: brand.green, paddingTop: 72, paddingHorizontal: 24, paddingBottom: 28, borderBottomLeftRadius: radii.bar, borderBottomRightRadius: radii.bar, overflow: 'hidden' }}>
+        <View style={{ backgroundColor: brand.green, paddingTop: Math.max(72, insets.top + 40), paddingHorizontal: 24, paddingBottom: 28, borderBottomLeftRadius: radii.bar, borderBottomRightRadius: radii.bar, overflow: 'hidden' }}>
           <View style={{ position: 'absolute', right: -50, bottom: -70, width: 190, height: 190, borderRadius: 95, borderWidth: 24, borderColor: brand.greenPressed }} />
           <View style={{ position: 'absolute', right: 70, top: 40, width: 14, height: 14, borderRadius: 7, backgroundColor: accents.butter }} />
           <View style={{ width: 60, height: 60, borderRadius: radii.hero, backgroundColor: accents.mint, alignItems: 'center', justifyContent: 'center' }}>
@@ -137,7 +140,7 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
           <Text style={{ color: dark.faint, fontSize: 12, textAlign: 'center', paddingHorizontal: 24 }}>{t('auth.privacy')}</Text>
         </View>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
