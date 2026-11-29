@@ -201,3 +201,27 @@ export function BatchPackages({ item, onPress }: { item: StockItem; onPress?: ()
     </View>
   );
 }
+
+/** Optional fill level when adding (stock-taking a shelf with half-empty jars): quick steps or a typed percent. */
+export function FillPicker({ value, onChange }: { value: number | null; onChange: (v: number | null) => void }) {
+  const { t } = useTranslation();
+  const [other, setOther] = useState(value != null && !fillSteps.includes(value as never) ? String(value) : '');
+  const typed = (v: string) => {
+    setOther(v);
+    const n = Math.round(Number(v.replace(',', '.').replace('%', '')));
+    if (!v.trim()) onChange(null);
+    else if (Number.isFinite(n)) { const f = Math.min(100, Math.max(1, n)); onChange(f === 100 ? null : f); }
+  };
+  return (
+    <View style={{ gap: 8 }}>
+      <Choice label={t('stock.fillAdd')} value={!other && fillSteps.includes(value as never) ? (value as (typeof fillSteps)[number]) : (-1 as never)}
+        onChange={(v) => { setOther(''); onChange(v); }} options={fillSteps.map((v) => [v, v === null ? t('stock.full') : `${v} %`])} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <View style={{ width: 110 }}>
+          <Field value={other} onChange={typed} keyboard="numeric" placeholder={t('stock.otherPercent')} />
+        </View>
+        <Text style={s.muted}>%</Text>
+      </View>
+    </View>
+  );
+}
