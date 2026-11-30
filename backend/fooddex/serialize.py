@@ -56,6 +56,7 @@ def product(p: Product) -> dict:
         "type_name_en": p.type.name_en if p.type else None,
         "package_amount": p.package_amount,
         "package_unit": p.package_unit,
+        "pack_count": p.pack_count,
         "off_categories": list(p.off_categories or []),
         "labels": list(p.labels or []),
         "allergens": list(p.allergens or []),

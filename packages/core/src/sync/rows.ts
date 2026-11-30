@@ -49,6 +49,7 @@ export type ProductRow = Base & {
   type_uid?: string | null;
   package_amount?: number | null;
   package_unit?: string | null;
+  pack_count?: number | null;
   off_categories?: string[];
   labels?: string[];
   allergens?: string[];

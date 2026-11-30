@@ -1,10 +1,11 @@
-import { accents, ApiError, brand, dark, radii, starsLabel, type HistoryEntry, type Product } from '@fooddex/core';
+import { accents, ApiError, brand, dark, itemIcon, radii, starsLabel, type HistoryEntry, type Product } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Image, Pressable, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { api } from './api';
+import { lookColour } from './ItemLook';
 import { AddPhoto } from './NewProduct';
 import { useNav } from './nav';
 import { Button, Chip, Field, Icon, IconButton, Note, s, Text } from './ui';
@@ -150,7 +151,8 @@ export function CheckPanel({ productId, initial, onClose }: { productId: number;
 export function ProductThumb({ product, size = 64 }: { product: Product; size?: number }) {
   return (
     <View style={{ width: size, height: size, borderRadius: radii.card, backgroundColor: brand.green, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-      {product.image_url ? <Image source={{ uri: product.image_url }} style={{ width: size, height: size }} /> : <Icon name={product.icon} size={size / 2} color={accents.mint} />}
+      {product.image_url ? <Image source={{ uri: product.image_url }} style={{ width: size, height: size }} />
+        : <Icon name={itemIcon(product.icon, product.name, product.category)} size={size / 2} color={lookColour(product)} />}
     </View>
   );
 }
