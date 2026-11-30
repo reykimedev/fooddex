@@ -18,6 +18,7 @@ from sqlalchemy import delete, event, func, insert, select, update
 from sqlalchemy.orm import Session
 
 from fooddex import categories, live
+from fooddex.db import household_of
 from fooddex.models import (
     Aisle,
     Brand,
@@ -67,16 +68,27 @@ _REV_KEY = "fooddex_sync_rev"
 # Counting changes
 
 
+def _household(session: Session) -> int:
+    hid = household_of(session)
+    if hid is None:
+        raise RuntimeError("household data written outside a household's session")
+    return hid
+
+
 def _next_rev(session: Session) -> int:
     """One rev per transaction. The UPDATE locks the counter row until commit, so revs commit in order."""
     if _REV_KEY in session.info:
         return session.info[_REV_KEY]
+    hid = _household(session)
     with session.no_autoflush:
         rev = session.execute(
-            update(SyncState).where(SyncState.id == 1).values(rev=SyncState.rev + 1).returning(SyncState.rev)
+            update(SyncState)
+            .where(SyncState.household_id == hid)
+            .values(rev=SyncState.rev + 1)
+            .returning(SyncState.rev)
         ).scalar()
         if rev is None:
-            session.execute(insert(SyncState).values(id=1, rev=1, purged_rev=0))
+            session.execute(insert(SyncState).values(household_id=hid, rev=1, purged_rev=0))
             rev = 1
     session.info[_REV_KEY] = rev
     return rev
@@ -111,7 +123,7 @@ def _forget_rev(session: Session) -> None:
 
 def cursor(s: Session) -> tuple[int, int]:
     """The committed counter and the rev up to which tombstones were purged."""
-    state = s.get(SyncState, 1)
+    state = s.get(SyncState, _household(s))
     return (state.rev, state.purged_rev) if state else (0, 0)
 
 
@@ -181,7 +193,7 @@ def merged(s: Session, uid: str, into: Synced) -> None:
 
 
 def done_before(s: Session, action_id: str) -> dict | None:
-    row = s.get(SyncAction, action_id)
+    row = s.scalar(select(SyncAction).where(SyncAction.id == action_id))
     return row.result if row else None
 
 
@@ -193,4 +205,8 @@ def purge(s: Session, today: datetime | None = None) -> None:
     top = s.scalar(select(func.max(SyncTombstone.rev)).where(SyncTombstone.deleted_at < limit))
     if top is not None:
         s.execute(delete(SyncTombstone).where(SyncTombstone.deleted_at < limit))
-        s.execute(update(SyncState).where(SyncState.id == 1, SyncState.purged_rev < top).values(purged_rev=top))
+        s.execute(
+            update(SyncState)
+            .where(SyncState.household_id == _household(s), SyncState.purged_rev < top)
+            .values(purged_rev=top)
+        )

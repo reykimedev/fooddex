@@ -6,6 +6,7 @@ import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { api } from './api';
 import { useNav } from './nav';
 import { OpenTwice } from './StockSheet';
+import { SwipeRow, swipeColours } from './SwipeRow';
 import { putOnList } from './toList';
 import { HomeFavourites } from './Favourites';
 import { Button, Empty, Glyph, Header, Icon, IconButton, Pill, s, SectionTitle, Text, useWide } from './ui';
@@ -46,6 +47,8 @@ export function HomeScreen() {
     },
     onSuccess: () => { setUsed(null); void qc.invalidateQueries(); },
   });
+  // Swipe a Use soon row (#185): right puts it on the list, left uses one.
+  const toList = useMutation({ mutationFn: putOnList, onSuccess: () => qc.invalidateQueries() });
   useEffect(() => {
     if (!used) return;
     const timer = setTimeout(() => setUsed(null), 4000);
@@ -94,7 +97,10 @@ export function HomeScreen() {
                 const c = accents[expiryColour(i.days_left)];
                 const k = expiryKey(i.days_left);
                 return (
-                  <Pressable key={i.id} onPress={() => nav.go({ name: 'item', id: i.product_id })}
+                  <SwipeRow key={i.id}
+                    right={{ label: t('home.toList'), glyph: 'list', colour: swipeColours.add, run: () => toList.mutate(i.product_id) }}
+                    left={i.quantity > 0 ? { label: t('home.swipeUse'), glyph: 'minus', colour: swipeColours.use, run: () => !use.isPending && use.mutate(i) } : undefined}>
+                  <Pressable onPress={() => nav.go({ name: 'item', id: i.product_id })}
                     style={({ pressed }) => [s.row, { borderTopWidth: 1, borderColor: dark.line, paddingVertical: 10, opacity: pressed ? 0.7 : 1 }]}>
                     <View style={{ width: 42, height: 42, borderRadius: radii.button, borderWidth: 1.5, borderColor: c, alignItems: 'center', justifyContent: 'center' }}>
                       <Icon name={i.icon} color={c} />
@@ -108,6 +114,7 @@ export function HomeScreen() {
                       <IconButton glyph="minus" size={36} label={t('home.usedOne', { name: i.product_name })} onPress={() => !use.isPending && use.mutate(i)} />
                     )}
                   </Pressable>
+                  </SwipeRow>
                 );
               })}
             </View>
@@ -180,12 +187,17 @@ function UsedUp({ items }: { items: (StockItem & { on_list: boolean })[] }) {
   const nav = useNav();
   const qc = useQueryClient();
   const add = useMutation({ mutationFn: putOnList, onSuccess: () => qc.invalidateQueries() });
+  // Swipe (#185): right puts it on the list, left takes the empty row away.
+  const drop = useMutation({ mutationFn: (sid: number) => api.deleteStock(sid), onSuccess: () => qc.invalidateQueries() });
   return (
     <>
       <SectionTitle>{t('home.usedUp')}</SectionTitle>
       <View>
         {items.slice(0, 8).map((i) => (
-          <Pressable key={i.id} onPress={() => nav.go({ name: 'item', id: i.product_id })}
+          <SwipeRow key={i.id}
+            right={i.on_list ? undefined : { label: t('home.toList'), glyph: 'list', colour: swipeColours.add, run: () => add.mutate(i.product_id) }}
+            left={{ label: t('home.swipeRemove'), glyph: 'trash', colour: swipeColours.remove, run: () => drop.mutate(i.id) }}>
+          <Pressable onPress={() => nav.go({ name: 'item', id: i.product_id })}
             style={({ pressed }) => [s.row, { borderTopWidth: 1, borderColor: dark.line, paddingVertical: 10, opacity: pressed ? 0.7 : 1 }]}>
             <View style={{ width: 42, height: 42, borderRadius: radii.button, borderWidth: 1.5, borderColor: dark.lineStrong, alignItems: 'center', justifyContent: 'center' }}>
               <Icon name={i.icon} color={dark.muted} />
@@ -197,6 +209,7 @@ function UsedUp({ items }: { items: (StockItem & { on_list: boolean })[] }) {
             {i.on_list ? <Pill colour={accents.mint}>{t('home.isOnList')}</Pill>
               : <Button small kind="quiet" icon="list" label={t('home.toList')} disabled={add.isPending} onPress={() => add.mutate(i.product_id)} />}
           </Pressable>
+          </SwipeRow>
         ))}
       </View>
     </>

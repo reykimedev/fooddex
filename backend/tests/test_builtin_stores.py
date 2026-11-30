@@ -26,7 +26,7 @@ def db(app):
 
 def test_new_household_gets_every_builtin_chain_with_aisles():
     app = make_app()
-    with db(app).session() as s:
+    with db(app).session(1) as s:
         chains = {c.builtin_key: c for c in s.scalars(select(StoreChain))}
         assert set(chains) == {c["key"] for c in CHAINS}
         migros = chains["migros"]
@@ -47,7 +47,7 @@ def test_api_shows_builtins_and_they_stay_deleted():
     assert c.patch(f"/api/chains/{coop['id']}", json={"name": "Coop Bahnhofstrasse"}).status_code == 200
     denner = next(ch for ch in chains if ch["builtin_key"] == "denner")
     assert c.delete(f"/api/chains/{denner['id']}").status_code == 204
-    with db(app).session() as s:
+    with db(app).session(1) as s:
         assert sync_builtin_chains(s) == 0
     names = {ch["name"] for ch in c.get("/api/chains").get_json()["chains"]}
     assert "Denner" not in names and "Coop Bahnhofstrasse" in names and "Coop" not in names
@@ -70,7 +70,7 @@ def test_own_chain_with_the_same_name_becomes_the_builtin():
         ),
         create_tables=True,
     )
-    with db(app).session() as s:
+    with db(app).session(1) as s:
         own = StoreChain(name="migros", colour="sky")
         s.add(own)
         s.flush()

@@ -55,7 +55,7 @@ def test_a_failing_job_is_recorded_and_tried_again(app):
 
     registry = {"boom": jobs.Job("boom", boom, every=timedelta(hours=1))}
     assert jobs.run_due(db, ZURICH, at(30, 4), registry) == ["boom"]
-    with db.session() as s:
+    with db.session(1) as s:
         row = s.get(JobRun, "boom")
         assert not row.last_ok and row.last_error == "RuntimeError: disk full" and row.last_run_at is None
         assert row.lease_until is None
@@ -64,10 +64,10 @@ def test_a_failing_job_is_recorded_and_tried_again(app):
 
 def test_purge_sessions_drops_expired_sign_ins(client, app):
     db = app.extensions["fooddex_db"]
-    with db.session() as s:
+    with db.session(1) as s:
         uid = s.query(User).one().id
         s.add(AuthSession(token_hash="x" * 64, user_id=uid, expires_at=datetime.now(UTC) - timedelta(days=1)))
     jobs.run_due(db, ZURICH, datetime.now(UTC), {"purge_sessions": jobs.JOBS["purge_sessions"]})
-    with db.session() as s:
+    with db.session(1) as s:
         assert s.query(AuthSession).count() == 1  # only the live one of the signed-in client
     assert client.get("/api/auth/me").status_code == 200

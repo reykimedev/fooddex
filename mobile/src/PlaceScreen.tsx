@@ -12,6 +12,7 @@ import { LooseForm } from './LooseForm';
 import { useNav } from './nav';
 import { batchSize, FillBehind } from './StockSheet';
 import { storage } from './storage';
+import { commitRemoval, RemoveForm, type Removal, UNDO_MS } from './RemoveForm';
 import { putOnList } from './toList';
 import {
   BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Sheet, Stepper, Text,
@@ -312,31 +313,6 @@ function UsedUpForm({ item, listed, stars, onDone }: { item: StockItem; listed: 
       <Button kind={onList ? 'primary' : 'quiet'} icon="trash" label={t('place.usedUpRemove')} disabled={remove.isPending} onPress={() => remove.mutate()} />
       <Button kind="quiet" label={t('place.usedUpKeep')} onPress={onDone} />
       {(toList.isError || remove.isError) && <Text style={{ color: accents.rose }}>{t('common.error')}</Text>}
-    </>
-  );
-}
-
-/** Chosen items to take out, and whether they go on the list: done once the undo bar is gone. */
-interface Removal { items: StockItem[]; toList: boolean }
-const UNDO_MS = 4000;
-
-async function commitRemoval(r: Removal) {
-  for (const i of r.items) await api.deleteStock(i.id);
-  if (r.toList) for (const id of new Set(r.items.map((i) => i.product_id))) await putOnList(id);
-}
-
-/** Take the chosen items out of this place (eaten, thrown away, or a row at 0 nobody needs). */
-function RemoveForm({ place, items, onDone }: { place: string; items: StockItem[]; onDone: (r: Removal | null) => void }) {
-  const { t } = useTranslation();
-  const [toList, setToList] = useState(false);
-  return (
-    <>
-      <Text style={s.h2}>{t('place.removeTitle', { count: items.length, place })}</Text>
-      <Text style={s.muted} numberOfLines={3}>{items.map((i) => i.product_name).join(', ')}</Text>
-      <Text style={s.muted}>{t('place.removeHint')}</Text>
-      <Check label={t('place.removeToList', { count: items.length })} value={toList} onChange={setToList} />
-      <Button kind="danger" icon="trash" label={t('place.removeN', { count: items.length })} onPress={() => onDone({ items, toList })} />
-      <Button kind="quiet" label={t('common.cancel')} onPress={() => onDone(null)} />
     </>
   );
 }

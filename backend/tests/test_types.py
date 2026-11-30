@@ -43,7 +43,7 @@ def test_catalog_sync_adds_only_missing_keys(app):
     from fooddex.catalog import ITEMS, sync_catalog
 
     db = app.extensions["fooddex_db"]
-    with db.session() as s:
+    with db.session(1) as s:
         assert sync_catalog(s) == 0
     assert len({i["key"] for i in ITEMS}) == len(ITEMS)
 
@@ -419,7 +419,7 @@ def test_catalog_update_reaches_only_untouched_starter_items(app, client, monkey
     client.patch(f"/api/types/{milk['id']}", json={"min_stock": 2})  # a rule is no catalog field
     items = [dict(i, icon="bottle") if i["key"] in ("milk", "butter") else i for i in catalog.ITEMS]
     monkeypatch.setattr(catalog, "ITEMS", items)
-    with app.extensions["fooddex_db"].session() as s:
+    with app.extensions["fooddex_db"].session(1) as s:
         catalog.sync_catalog(s)
     assert client.get(f"/api/types/{milk['id']}").get_json()["icon"] == "bottle"
     assert client.get(f"/api/types/{milk['id']}").get_json()["min_stock"] == 2

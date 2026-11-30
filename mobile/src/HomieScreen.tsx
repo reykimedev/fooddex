@@ -1,5 +1,5 @@
 import { accents, dark, expiryColour, expiryKey, radii, starsLabel, type HistoryEntry } from '@fooddex/core';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, View } from 'react-native';
@@ -8,6 +8,8 @@ import { Star } from './CheckPanel';
 import { checkDue } from './HomeScreen';
 import { ItemLook } from './ItemLook';
 import { useNav } from './nav';
+import { SwipeRow, swipeColours } from './SwipeRow';
+import { putOnList } from './toList';
 import { Button, Card, Empty, Field, Glyph, Header, Icon, IconBox, Pill, s, SectionTitle, Text, type Glyph as G } from './ui';
 
 /** Homie (mockup): what needs attention across the home, and the parts of the app. */
@@ -19,6 +21,10 @@ export function HomieScreen() {
   const o = overview.data;
   const due = places.data?.filter((p) => p.kind === 'place' && checkDue(p)) ?? [];
   const attention = (o?.use_soon.length ?? 0) + (o?.low_stock.length ?? 0) + due.length;
+  // Swipes (#185): right puts it on the list, left uses one.
+  const qc = useQueryClient();
+  const toList = useMutation({ mutationFn: putOnList, onSuccess: () => qc.invalidateQueries() });
+  const useOne = useMutation({ mutationFn: (sid: number) => api.useStock(sid, 1), onSuccess: () => qc.invalidateQueries() });
 
   const modules: { glyph: G; title: string; meta: string; go: () => void; colour: string }[] = [
     { glyph: 'home', title: t('homie.food'), meta: t('homie.foodMeta', { count: o?.item_count ?? 0 }), go: () => nav.tab('home'), colour: accents.mint },
@@ -44,19 +50,25 @@ export function HomieScreen() {
               const c = accents[expiryColour(i.days_left)];
               const k = expiryKey(i.days_left);
               return (
-                <Pressable key={`u${i.id}`} onPress={() => nav.go({ name: 'item', id: i.product_id })} style={[s.row, { minHeight: 56, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
+                <SwipeRow key={`u${i.id}`}
+                  right={{ label: t('home.toList'), glyph: 'list', colour: swipeColours.add, run: () => toList.mutate(i.product_id) }}
+                  left={i.quantity > 0 ? { label: t('home.swipeUse'), glyph: 'minus', colour: swipeColours.use, run: () => useOne.mutate(i.id) } : undefined}>
+                <Pressable onPress={() => nav.go({ name: 'item', id: i.product_id })} style={[s.row, { minHeight: 56, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
                   <Icon name={i.icon} color={c} />
                   <View style={{ flex: 1 }}><Text style={s.text}>{i.product_name}</Text><Text style={s.muted}>{i.place_name}</Text></View>
                   {k && <Pill colour={c}>{t(k.key, { count: k.count })}</Pill>}
                 </Pressable>
+                </SwipeRow>
               );
             })}
             {o.low_stock.map((p) => (
-              <Pressable key={`l${p.id}`} onPress={() => nav.go({ name: 'item', id: p.id })} style={[s.row, { minHeight: 56, borderTopWidth: 1, borderColor: dark.line }]}>
+              <SwipeRow key={`l${p.id}`} right={{ label: t('home.toList'), glyph: 'list', colour: swipeColours.add, run: () => toList.mutate(p.id) }}>
+              <Pressable onPress={() => nav.go({ name: 'item', id: p.id })} style={[s.row, { minHeight: 56, borderTopWidth: 1, borderColor: dark.line }]}>
                 <Icon name={p.icon} color={accents.butter} />
                 <View style={{ flex: 1 }}><Text style={s.text}>{p.name}</Text><Text style={s.muted}>{t('homie.lowMeta', { have: p.in_stock, min: p.min_stock })}</Text></View>
                 <Pill colour={accents.butter}>{t('homie.low')}</Pill>
               </Pressable>
+              </SwipeRow>
             ))}
             {due.map((p) => (
               <Pressable key={`c${p.id}`} onPress={() => nav.go({ name: 'check', placeId: p.id })} style={[s.row, { minHeight: 56, borderTopWidth: 1, borderColor: dark.line }]}>
