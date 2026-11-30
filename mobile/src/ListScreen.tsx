@@ -1,5 +1,5 @@
 import {
-  accents, ApiError, brand, browseByCategory, type Aisle, categoryColour, categoryLook, type CategoryLook, dark, entryLook, itemIcon, listText, nearbyStores, radii, searchProducts, suggestIcon, type Colour, type ItemType, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
+  accents, ApiError, brand, browseByCategory, type Aisle, categoryColour, categoryLook, type CategoryLook, dark, entryLook, formatPrice, itemIcon, listText, nearbyStores, radii, searchProducts, suggestIcon, type Colour, type ItemType, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
   groupItems, groupTag, groupTagNames, LIST_GROUPINGS, type ListGrouping, type Placement, suggestSection,
 } from '@fooddex/core';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -243,6 +243,7 @@ export function ListScreen() {
           {l && open.length > 1 && groupChoice}
           {l && open.length > 0 && <ListTotalLine listId={l.id} storeId={l.store?.id} />}
           {l && open.length > 0 && <ShareList list={l} line={(e) => [e.name, amountLabel(e.amount, e.unit), e.note].filter(Boolean).join(', ')} />}
+          {l?.store && <StoreMatches list={l} store={l.store} categories={categories.data ?? []} />}
           {l && open.length === 0 && <Empty>{t('list.empty')}</Empty>}
           <FavouriteTiles list={l} />
 
@@ -588,6 +589,31 @@ function AddPanel({ list, text, onAdded, onClose, products: catalog, types, cate
         </View>
       )}
     </ScrollView>
+  );
+}
+
+/**
+ * In a store: history products worth a look (#112), on sale here or in an aisle the list walks, so they are
+ * not forgotten. Tap adds one. Never-buy and listed ones never show; online only, and quiet when it fails.
+ */
+function StoreMatches({ list, store, categories }: { list: ListDetail; store: Store; categories: CategoryLook[] }) {
+  const { t, i18n } = useTranslation();
+  const found = useQuery({ queryKey: ['history', 'store-match', store.id, list.id], queryFn: () => api.storeMatch(store.id, list.id), retry: false });
+  const add = useAdd(list, list.id);
+  if (!found.data?.length) return null;
+  return (
+    <View style={{ gap: 10, marginTop: 6 }}>
+      <Text style={label}>{t('list.worthALook').toUpperCase()}</Text>
+      <Grid>
+        {found.data.map(({ product: p, reason, aisle, amount_cents }) => {
+          const sale = reason === 'on_sale';
+          // On sale: the % badge says so, the line under the name gives the price.
+          const sub = sale ? (amount_cents != null ? formatPrice(amount_cents, 'CHF', i18n.language) : t('list.onSale')) : aisle ?? undefined;
+          const tile = { key: `m${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: accents[p.colour ?? categoryLook(categories, p.category)], sub, badge: sale ? '%' : undefined };
+          return <TileView key={tile.key} tile={tile} dashed plus onPress={() => add.mutate({ name: p.name, category: p.category, product_id: p.id })} />;
+        })}
+      </Grid>
+    </View>
   );
 }
 

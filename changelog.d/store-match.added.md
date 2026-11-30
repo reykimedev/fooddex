@@ -1,0 +1,1 @@
+In a picked store, the shopping list shows "Worth a look here": products you have had that are on sale there, or liked ones in the part of the store you are already walking. Tap one to add it. Never-buy products and things already on a list stay out.
