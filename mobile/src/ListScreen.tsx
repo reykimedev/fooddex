@@ -1,5 +1,5 @@
 import {
-  accents, ApiError, brand, type Aisle, categoryColour, dark, nearbyStores, radii, suggestIcon, type Colour, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
+  accents, ApiError, brand, browseByCategory, type Aisle, categoryColour, categoryLook, type CategoryLook, dark, entryLook, itemIcon, nearbyStores, radii, suggestIcon, type Colour, type ItemType, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
@@ -26,6 +26,9 @@ interface Tile {
   sub?: string;
   badge?: string;
 }
+
+/** A colour with a little of it as a fill: list tiles are tinted so the list doesn't look bare. */
+const tinted = (colour: string) => `${colour}24`;
 
 /** What tapping a match or suggestion adds. */
 interface Pick { name: string; category?: string; product_id?: number; type_id?: number; amount?: number; unit?: string }
@@ -110,11 +113,14 @@ export function ListScreen() {
     return () => clearTimeout(timer);
   }, [removed]);
   const l = list.data;
-  const { open, done, aisleOf } = useMemo(() => split(l), [l]);
-  // Brands of the exact products on the list (picked from scanned items).
-  const catalog = useQuery({ queryKey: ['products', ''], queryFn: () => api.products(''), enabled: open.some((o) => o.entry.product_id != null) });
+  // Products (for brands), items and categories: without a store each tile shows its own item's colour.
+  const catalog = useQuery({ queryKey: ['products', ''], queryFn: () => api.products('') });
+  const allTypes = useQuery({ queryKey: ['types', ''], queryFn: () => api.types('') });
+  const categories = useQuery({ queryKey: ['categoryRows'], queryFn: () => api.categoryRows() });
+  const { open, done, aisleOf } = useMemo(() => split(l, categories.data ?? []), [l, categories.data]);
   const amountLabel = useAmountLabel();
   const brandOf = (e: ListEntry) => catalog.data?.find((p) => p.id === e.product_id)?.brand ?? undefined;
+  const look = (e: ListEntry) => entryLook(e, { products: catalog.data, types: allTypes.data, categories: categories.data });
 
   const subtitle = l
     ? [l.open_count ? t('list.toBuy', { count: l.open_count }) : t('list.toBuyEmpty'),
@@ -124,7 +130,7 @@ export function ListScreen() {
   const openGrid = (
     <Grid>
       {open.map(({ entry: e, colour, onlyAt }) => (
-        <EntryTile key={e.id} entry={e} colour={colour} sub={[amountLabel(e.amount, e.unit), packSize(e), e.note || brandOf(e) || (onlyAt ? t('list.onlyAtShort', { chain: onlyAt }) : '')].filter(Boolean).join(' · ') || undefined}
+        <EntryTile key={e.id} entry={e} icon={look(e).icon} colour={l?.store || onlyAt ? colour : accents[look(e).colour]} sub={[amountLabel(e.amount, e.unit), packSize(e), e.note || brandOf(e) || (onlyAt ? t('list.onlyAtShort', { chain: onlyAt }) : '')].filter(Boolean).join(' · ') || undefined}
           badge={e.reason === 'used_up' ? '0' : e.reason === 'restock' ? 'min' : undefined}
           hint={t('list.longPress')} onPress={() => toggle.mutate(e)} onLongPress={() => setEditing(e)} onRemove={() => remove.mutate(e)} />
       ))}
@@ -150,15 +156,9 @@ export function ListScreen() {
       {sorting && l?.store ? (
         <SortPanel list={l} store={l.store} onMove={setMoving} onEditAisle={setAisleEdit} onDone={() => setSorting(false)} />
       ) : adding ? (
-        <AddPanel list={l} text={text} onAdded={() => setText('')}>
-          {/* What is on the list stays in view while adding, so each new item shows up at once. */}
-          {open.length > 0 && (
-            <>
-              <Text style={[label, { marginTop: 6 }]}>{t('list.onTheList', { count: open.length }).toUpperCase()}</Text>
-              {openGrid}
-            </>
-          )}
-        </AddPanel>
+        // Adding is its own panel, apart from the list: the list folds into one row at its end.
+        <AddPanel list={l} text={text} onAdded={() => setText('')} types={allTypes.data ?? []} categories={categories.data ?? []}
+          openNames={open.map((o) => o.entry.name)} onList={openGrid} />
       ) : (
         <ScrollView contentContainerStyle={[s.content, { paddingBottom: 24 }]}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={accents.mint} />}>
@@ -179,7 +179,7 @@ export function ListScreen() {
               </View>
               <Grid>
                 {done.map((e) => (
-                  <EntryTile key={e.id} entry={e} colour={dark.lineStrong} onPress={() => toggle.mutate(e)} onLongPress={() => setEditing(e)} />
+                  <EntryTile key={e.id} entry={e} icon={look(e).icon} colour={dark.lineStrong} onPress={() => toggle.mutate(e)} onLongPress={() => setEditing(e)} />
                 ))}
               </Grid>
             </View>
@@ -221,12 +221,12 @@ export function ListScreen() {
 const label = { color: dark.muted, fontSize: 12, fontWeight: '700' as const, letterSpacing: 1 };
 
 /** Open entries in walking order (no aisle headers) with their aisle colour; bought ones apart, latest first. */
-function split(l: ListDetail | undefined) {
+function split(l: ListDetail | undefined, categories: readonly CategoryLook[]) {
   const open: { entry: ListEntry; colour: string; onlyAt: string | null }[] = [];
   const done: ListEntry[] = [];
   const aisleOf = new Map<number, string>();
   for (const g of l?.groups ?? []) {
-    const colour = g.only_at ? dark.muted : accents[categoryColour(g.entries[0]?.category ?? g.title)];
+    const colour = g.only_at ? dark.muted : accents[categoryLook(categories, g.entries[0]?.category ?? g.title)];
     for (const e of g.entries) {
       if (g.aisle_id != null) aisleOf.set(e.id, g.title);
       if (e.done) done.push(e);
@@ -260,18 +260,18 @@ function Grid({ children }: { children: ReactNode }) {
   );
 }
 
-function EntryTile({ entry: e, colour, sub, badge, hint, onPress, onLongPress, onRemove }: {
-  entry: ListEntry; colour: string; sub?: string; badge?: string; hint?: string; onPress: () => void; onLongPress: () => void; onRemove?: () => void;
+function EntryTile({ entry: e, icon, colour, sub, badge, hint, onPress, onLongPress, onRemove }: {
+  entry: ListEntry; icon: string; colour: string; sub?: string; badge?: string; hint?: string; onPress: () => void; onLongPress: () => void; onRemove?: () => void;
 }) {
   const { t } = useTranslation();
   return (
-    <TileView tile={{ key: String(e.id), name: e.name, icon: suggestIcon(e.name), colour, sub, badge }} done={e.done}
+    <TileView tile={{ key: String(e.id), name: e.name, icon, colour, sub, badge }} done={e.done} tint
       onPress={onPress} onLongPress={onLongPress} onRemove={onRemove} removeLabel={t('list.removeItem', { name: e.name })} role="checkbox" checked={e.done} hint={hint} />
   );
 }
 
-function TileView({ tile, done, dashed, plus, onPress, onLongPress, onRemove, removeLabel, role = 'button', checked, hint }: {
-  tile: Tile; done?: boolean; dashed?: boolean; plus?: boolean; onPress: () => void; onLongPress?: () => void;
+function TileView({ tile, done, dashed, plus, tint, onList, onPress, onLongPress, onRemove, removeLabel, role = 'button', checked, hint }: {
+  tile: Tile; done?: boolean; dashed?: boolean; plus?: boolean; tint?: boolean; onList?: boolean; onPress: () => void; onLongPress?: () => void;
   onRemove?: () => void; removeLabel?: string; role?: 'button' | 'checkbox'; checked?: boolean; hint?: string;
 }) {
   const fg = done ? dark.faint : dark.text;
@@ -280,12 +280,13 @@ function TileView({ tile, done, dashed, plus, onPress, onLongPress, onRemove, re
       accessibilityState={role === 'checkbox' ? { checked } : undefined} accessibilityHint={hint}
       style={({ pressed }) => ({
         flex: 1, borderRadius: radii.card, borderWidth: 1.5, borderStyle: done || dashed ? 'dashed' : 'solid',
-        borderColor: done ? dark.line : tile.colour, backgroundColor: done ? 'transparent' : dark.surface,
+        // On the list: filled with a tint of its colour. Suggestions: an outline only, with a +.
+        borderColor: done ? dark.line : tile.colour, backgroundColor: done ? 'transparent' : tint || onList ? tinted(tile.colour) : plus ? 'transparent' : dark.surface,
         alignItems: 'center', justifyContent: 'center', gap: 2, padding: 4, opacity: pressed ? 0.7 : 1,
       })}>
-      {plus && (
+      {(plus || onList) && (
         <View style={{ position: 'absolute', top: 5, left: 5, width: 18, height: 18, borderRadius: radii.badge, backgroundColor: tile.colour, alignItems: 'center', justifyContent: 'center' }}>
-          <Glyph name="plus" size={13} color={dark.ink} stroke={2.6} />
+          <Glyph name={onList ? 'check' : 'plus'} size={13} color={dark.ink} stroke={2.6} />
         </View>
       )}
       {onRemove && !done && (
@@ -324,21 +325,30 @@ function useAdd(list: ListDetail | undefined, listId: number) {
   });
 }
 
-/** While typing: catalog matches and things bought before, then what you might need. */
-function AddPanel({ list, text, onAdded, children }: { list: ListDetail | undefined; text: string; onAdded: () => void; children?: ReactNode }) {
+/**
+ * Adding, as its own panel apart from the list: catalog matches and things bought before, what you
+ * might need, then the catalog by category in collapsed rows (as in Bring). With a query the rows hold
+ * only what matches. The list itself folds into one row at the end, which opens to show it.
+ */
+function AddPanel({ list, text, onAdded, types, categories, openNames, onList, children }: {
+  list: ListDetail | undefined; text: string; onAdded: () => void; types: ItemType[]; categories: CategoryLook[];
+  openNames: string[]; onList: ReactNode; children?: ReactNode;
+}) {
   const { t, i18n } = useTranslation();
   const q = text.trim();
   const listId = list?.id ?? 0;
   const add = useAdd(list, listId);
+  const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
+  const [listShown, setListShown] = useState(false);
   const products = useQuery({ queryKey: ['products', q], queryFn: () => api.products(q), enabled: !!q });
-  // The item catalog (starter items and the household's own), so "beans" finds Beans without a scan first.
-  const types = useQuery({ queryKey: ['types', q], queryFn: () => api.types(q), enabled: !!q });
   const overview = useQuery({ queryKey: ['overview'], queryFn: api.overview });
   const entries = list?.groups.flatMap((g) => g.entries) ?? [];
-  const openNames = new Set(entries.filter((e) => !e.done).map((e) => e.name.toLowerCase()));
+  const openLower = new Set(entries.filter((e) => !e.done).map((e) => e.name.toLowerCase()));
   const openProducts = new Set(entries.filter((e) => !e.done && e.product_id != null).map((e) => e.product_id));
   const openTypes = new Set(entries.filter((e) => !e.done && e.type_id != null).map((e) => e.type_id));
-  const colourOf = (category: string) => accents[categoryColour(category)];
+  const colourOf = (category: string) => accents[categoryLook(categories, category)];
+  const de = i18n.language.startsWith('de');
+  const nameOf = (ty: ItemType) => (de ? ty.name_de : ty.name_en) || ty.name_de;
 
   const matches: (Tile & Pick)[] = [];
   if (q) {
@@ -348,35 +358,34 @@ function AddPanel({ list, text, onAdded, children }: { list: ListDetail | undefi
     for (const p of products.data ?? []) {
       if (openProducts.has(p.id)) continue;
       seen.add(p.name.toLowerCase());
-      matches.push({ key: `p${p.id}`, name: p.name, icon: p.icon ?? suggestIcon(p.name), colour: colourOf(p.category), sub: p.brand || t('list.inCatalog'), category: p.category, product_id: p.id });
+      matches.push({ key: `p${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: accents[p.colour ?? categoryLook(categories, p.category)], sub: p.brand || t('list.inCatalog'), category: p.category, product_id: p.id });
     }
-    const de = i18n.language.startsWith('de');
     // "beans" puts Beans first, then names that start with it, then the rest.
     const rank = (n: string) => (n.toLowerCase() === lower ? 0 : n.toLowerCase().startsWith(lower) ? 1 : 2);
-    const typed = (types.data ?? []).map((ty) => ({ ty, name: (de ? ty.name_de : ty.name_en) || ty.name_de }))
-      .sort((x, y) => rank(x.name) - rank(y.name));
+    const typed = types.filter((ty) => ty.name_de.toLowerCase().includes(lower) || ty.name_en.toLowerCase().includes(lower))
+      .map((ty) => ({ ty, name: nameOf(ty) })).sort((x, y) => rank(x.name) - rank(y.name));
     for (const { ty, name } of typed) {
       const k = name.toLowerCase();
-      if (openTypes.has(ty.id) || openNames.has(k) || seen.has(k)) continue;
+      if (openTypes.has(ty.id) || openLower.has(k) || seen.has(k)) continue;
       seen.add(k);
-      matches.push({ key: `t${ty.id}`, name, icon: ty.icon ?? suggestIcon(name), colour: colourOf(ty.category), sub: ty.in_stock ? t('list.leftAtHome', { count: ty.in_stock }) : t('list.inCatalog'), category: ty.category, type_id: ty.id });
+      matches.push({ key: `t${ty.id}`, name, icon: itemIcon(ty.icon, name, ty.category), colour: accents[ty.colour ?? categoryLook(categories, ty.category)], sub: ty.in_stock ? t('list.leftAtHome', { count: ty.in_stock }) : t('list.inCatalog'), category: ty.category, type_id: ty.id });
     }
     for (const e of entries) {
       const k = e.name.toLowerCase();
       if (!e.done || seen.has(k) || !k.includes(lower)) continue;
       seen.add(k);
-      matches.push({ key: `e${e.id}`, name: e.name, icon: suggestIcon(e.name), colour: colourOf(e.category), sub: t('list.boughtBefore'), category: e.category });
+      matches.push({ key: `e${e.id}`, name: e.name, icon: itemIcon(null, e.name, e.category), colour: colourOf(e.category), sub: t('list.boughtBefore'), category: e.category });
     }
     matches.splice(8);
   }
 
   const might: (Tile & Pick)[] = [];
-  const seen = new Set(openNames);
+  const seen = new Set(openLower);
   for (const p of overview.data?.low_stock ?? []) {
     const k = p.name.toLowerCase();
     if (seen.has(k)) continue;
     seen.add(k);
-    might.push({ key: `l${p.id}`, name: p.name, icon: p.icon ?? suggestIcon(p.name), colour: colourOf(p.category), sub: t('list.leftAtHome', { count: p.in_stock }), category: p.category, product_id: p.id });
+    might.push({ key: `l${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: accents[p.colour ?? categoryLook(categories, p.category)], sub: t('list.leftAtHome', { count: p.in_stock }), category: p.category, product_id: p.id });
   }
   for (const st of overview.data?.use_soon ?? []) {
     const k = st.product_name.toLowerCase();
@@ -386,11 +395,17 @@ function AddPanel({ list, text, onAdded, children }: { list: ListDetail | undefi
     const sub = d <= 0 ? t('list.expiresToday') : d === 1 ? t('list.expiresTomorrow') : t('list.expiresIn', { count: d });
     might.push({ key: `s${st.id}`, name: st.product_name, icon: st.icon ?? suggestIcon(st.product_name), colour: accents.rose, sub, category: st.category, product_id: st.product_id });
   }
-  const shown = q ? might.filter((m) => m.name.toLowerCase().includes(q.toLowerCase()) || matches.length < 2).slice(0, 8) : might.slice(0, 12);
+  const shown = q ? might.filter((m) => m.name.toLowerCase().includes(q.toLowerCase())).slice(0, 8) : might.slice(0, 8);
+  const groups = useMemo(() => browseByCategory(types, categories, q, i18n.language), [types, categories, q, i18n.language]);
+  const fold = (key: string) => setUnfolded((u) => {
+    const next = new Set(u);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
 
   const pick = (p: Pick) => add.mutate(p, { onSuccess: onAdded });
   return (
-    <ScrollView contentContainerStyle={[s.content, { paddingBottom: 24 }]} keyboardShouldPersistTaps="handled">
+    <ScrollView style={{ backgroundColor: dark.bar }} contentContainerStyle={[s.content, { paddingBottom: 24 }]} keyboardShouldPersistTaps="handled">
       {!!q && (
         <>
           <Text style={label}>{t('list.matches').toUpperCase()}</Text>
@@ -410,6 +425,55 @@ function AddPanel({ list, text, onAdded, children }: { list: ListDetail | undefi
         </>
       )}
       {children}
+      {groups.length > 0 && (
+        <View style={{ gap: 6, marginTop: 6 }}>
+          <Text style={label}>{(q ? t('list.inCategories') : t('list.allCategories')).toUpperCase()}</Text>
+          {groups.map((g) => {
+            const on = unfolded.has(g.key);
+            const colour = accents[g.colour];
+            return (
+              <View key={g.key} style={{ gap: 8 }}>
+                <Pressable onPress={() => fold(g.key)} accessibilityRole="button" accessibilityState={{ expanded: on }}
+                  style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingHorizontal: 12, borderRadius: radii.card,
+                    backgroundColor: dark.surface, borderLeftWidth: 4, borderLeftColor: colour, opacity: pressed ? 0.7 : 1 })}>
+                  <Icon name={g.icon ?? itemIcon(null, g.name, g.key)} size={20} color={colour} />
+                  <Text style={{ flex: 1, fontWeight: '600', fontSize: 15 }} numberOfLines={1}>{g.name}</Text>
+                  <Text style={s.muted}>{g.items.length}</Text>
+                  <Glyph name={on ? 'down' : 'next'} size={18} color={dark.muted} />
+                </Pressable>
+                {on && (
+                  <Grid>
+                    {g.items.map((ty) => {
+                      const name = nameOf(ty);
+                      const here = openTypes.has(ty.id) || openLower.has(name.toLowerCase());
+                      const tile = { key: `c${ty.id}`, name, icon: itemIcon(ty.icon, name, ty.category), colour: accents[ty.colour ?? g.colour],
+                        sub: here ? t('list.onListShort') : ty.in_stock ? t('list.leftAtHome', { count: ty.in_stock }) : undefined };
+                      return here
+                        ? <TileView key={tile.key} tile={tile} onList onPress={() => undefined} />
+                        : <TileView key={tile.key} tile={tile} dashed plus onPress={() => pick({ name, category: ty.category, type_id: ty.id })} />;
+                    })}
+                  </Grid>
+                )}
+              </View>
+            );
+          })}
+        </View>
+      )}
+      {openNames.length > 0 && (
+        <View style={{ gap: 8, marginTop: 10 }}>
+          <Pressable onPress={() => setListShown(!listShown)} accessibilityRole="button" accessibilityState={{ expanded: listShown }}
+            style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 12, borderRadius: radii.card,
+              borderWidth: 1, borderColor: dark.lineStrong, opacity: pressed ? 0.7 : 1 })}>
+            <Glyph name="list" size={20} color={accents.mint} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontWeight: '600', fontSize: 15 }}>{t('list.onTheList', { count: openNames.length })}</Text>
+              {!listShown && <Text style={s.muted} numberOfLines={1}>{openNames.join(', ')}</Text>}
+            </View>
+            <Glyph name={listShown ? 'down' : 'next'} size={18} color={dark.muted} />
+          </Pressable>
+          {listShown && onList}
+        </View>
+      )}
     </ScrollView>
   );
 }
@@ -430,7 +494,7 @@ function AddBar({ text, setText, adding, setAdding, list, listId, onScan }: {
     add.mutate({ ...parseAmount(name), category }, { onSuccess: () => { setText(''); setCategory(undefined); input.current?.focus(); } });
   };
   return (
-    <View style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10, gap: 10, borderTopWidth: adding ? 1 : 0, borderColor: dark.line }}>
+    <View style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10, gap: 10, borderTopWidth: adding ? 1 : 0, borderColor: dark.line, backgroundColor: adding ? dark.bar : undefined }}>
       {adding && !!text.trim() && !!cats.data?.length && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>
           {cats.data.map((c) => {
