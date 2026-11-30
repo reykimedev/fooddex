@@ -29,6 +29,9 @@ react-native-web), and `packages/core/` shared with it (types, API client, token
 - Colours, radii and fonts come from `packages/core/src/tokens.ts`; don't hard-code hex values in screens.
 - Every text the user sees is in German and English in `packages/core/src/i18n/<area>.ts` (one file per area).
 - Open Food Facts, Bring and store offers are outside services: read-only, off by switch, failing quietly (decision 0021).
+  One exception: a member may share a product made by hand back to Open Food Facts. That share is opt-in
+  (server switch off by default), shows exactly what is sent and its licences first, and sends nothing
+  until the member confirms (`backend/fooddex/off_share.py`). Tests use a mock, never the real service.
 - Sample data only in code and screenshots: no real names, addresses or receipts.
 
 ## Working in parallel without conflicts

@@ -217,6 +217,22 @@ class ProductRating(Base):
     user: Mapped["User"] = relationship()
 
 
+class OffShare(Base):
+    """A product a household member shared with Open Food Facts (opt-in, after seeing what is sent).
+
+    One per product: what went out and when, so the app stops offering it. Online only.
+    """
+
+    __tablename__ = "off_shares"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), unique=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    shared_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # Exactly the fields that were sent (barcode, name, brand, quantity, lang), and whether the photo went too.
+    sent: Mapped[dict] = mapped_column(JSON, default=dict)
+    photo_sent: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+
 class ShoppingList(Synced, Base):
     """Groceries, Hardware, IKEA: each list has the stores it is shopped at."""
 
