@@ -34,14 +34,15 @@ export function entryLook(
 
 const collators = new Map<string, (a: string, b: string) => number>();
 /**
- * One shared compare per language. On Android, String.localeCompare sets up a new collator on every
+ * One shared compare per language (the device's without one). On Android, String.localeCompare sets up a new collator on every
  * call, so sorting the whole catalog (about 1000 items) that way blocked the app for a moment each time.
  */
-export function collator(locale: string): (a: string, b: string) => number {
-  let c = collators.get(locale);
+export function collator(locale?: string): (a: string, b: string) => number {
+  const key = locale ?? '';
+  let c = collators.get(key);
   if (!c) {
     c = new Intl.Collator(locale).compare;
-    collators.set(locale, c);
+    collators.set(key, c);
   }
   return c;
 }
