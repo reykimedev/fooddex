@@ -13,6 +13,7 @@ import { useNav } from './nav';
 import { OpenedDays } from './OpenedDays';
 import { SoldAt } from './SoldAt';
 import { storage } from './storage';
+import { useTabSwipe } from './tabSwipe';
 import {
   BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, Pill, s, SectionTitle, Segmented, Sheet, Stepper, Text, useWide,
 } from './ui';
@@ -131,6 +132,7 @@ export function CatalogScreen() {
   const wide = useWide();
   const [q, setQ] = useState('');
   const [tab, setTab] = useState<'items' | 'products'>('items');
+  const swipeTabs = useTabSwipe(['items', 'products'] as const, tab, setTab);
   const [editing, setEditing] = useState<ItemType | null>(null);
   const [creating, setCreating] = useState(false);
   const [tag, setTag] = useState<string | null>(null);
@@ -219,6 +221,7 @@ export function CatalogScreen() {
         <Segmented value={tab} onChange={setTab} style={{ marginTop: 10 }}
           options={[['items', t('catalog.tabItems'), shown.length], ['products', t('catalog.tabProducts'), allProducts.data ? products.length : undefined]]} />
       </BackHeader>
+      <View {...swipeTabs} style={{ flex: 1 }}>
       {onItems ? (
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
         <Text style={s.muted}>{t('catalog.hint')}</Text>
@@ -257,6 +260,7 @@ export function CatalogScreen() {
         ))}
       </ScrollView>
       )}
+      </View>
       <TypeSheet type={editing} open={!!editing} onClose={() => setEditing(null)} />
       <TypeSheet open={creating} onClose={() => setCreating(false)} initialName={q} onCreated={(id) => nav.go({ name: 'type', id })} />
     </View>
@@ -355,6 +359,7 @@ export function TypeScreen({ id }: { id: number }) {
   const type = useQuery({ queryKey: ['type', id], queryFn: () => api.itemType(id) });
   const [editing, setEditing] = useState(false);
   const [tab, setTab] = useState<'overview' | 'products'>('overview');
+  const swipeTabs = useTabSwipe(['overview', 'products'] as const, tab, setTab);
   const update = useMutation({ mutationFn: (p: Parameters<typeof api.updateType>[1]) => api.updateType(id, p), onSuccess: () => qc.invalidateQueries() });
   const remove = useMutation({ mutationFn: () => api.deleteType(id), onSuccess: () => { qc.invalidateQueries(); nav.back(); } });
   const x = type.data;
@@ -381,6 +386,7 @@ export function TypeScreen({ id }: { id: number }) {
         <Segmented value={tab} onChange={setTab} style={{ marginTop: 12 }}
           options={[['overview', t('type.tabOverview')], ['products', t('type.tabProducts'), x.products.length]]} />
       </BackHeader>
+      <View {...swipeTabs} style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={s.content}>
         {tab === 'overview' && <>
         <TypePriceRange typeId={x.id} />
@@ -426,6 +432,7 @@ export function TypeScreen({ id }: { id: number }) {
           </Card>
         ))}
       </ScrollView>
+      </View>
       <TypeSheet type={x} open={editing} onClose={() => setEditing(false)} />
     </View>
   );

@@ -11,6 +11,7 @@ import { ItemIdentity } from './ItemIdentity';
 import { useNav } from './nav';
 import { OpenedDays } from './OpenedDays';
 import { PriceCard } from './PriceCard';
+import { useTabSwipe } from './tabSwipe';
 import { putOnList } from './toList';
 import { BatchPackages, batchSize, FillBar, OpenTwice, StockSheet } from './StockSheet';
 import { CategorySelect, LookPicker, ProductDetails, TypePicker } from './TypeScreen';
@@ -39,6 +40,7 @@ export function ItemScreen({ id }: { id: number }) {
   const [picking, setPicking] = useState(false);
   const [tab, setTab] = useState<'stock' | 'details' | 'prices'>('stock');
   const [batch, setBatch] = useState<StockItem | null>(null);
+  const swipeTabs = useTabSwipe(['stock', 'details', 'prices'] as const, tab, setTab);
   const refresh = () => qc.invalidateQueries();
   const [pulling, setPulling] = useState(false);
   const pull = () => { setPulling(true); void qc.invalidateQueries().finally(() => setPulling(false)); };
@@ -117,6 +119,7 @@ export function ItemScreen({ id }: { id: number }) {
         <Segmented value={tab} onChange={setTab} style={{ marginTop: 12 }}
           options={[['stock', t('item.tabStock'), total], ['details', t('item.tabDetails')], ['prices', t('item.tabPrices')]]} />
       </BackHeader>
+      <View {...swipeTabs} style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={pulling} onRefresh={pull} tintColor={accents.mint} />}>
         {tab === 'stock' && <>
         <Card style={[s.row, { justifyContent: 'space-between' }]}>
@@ -198,6 +201,7 @@ export function ItemScreen({ id }: { id: number }) {
         </>}
         {tab === 'prices' && <PriceCard productId={id} />}
       </ScrollView>
+      </View>
       <ItemSheet product={p} open={editing} onClose={() => setEditing(false)} />
       <StockSheet item={batch} onClose={() => setBatch(null)} onOpenPlace={batch ? ((placeId) => () => nav.go({ name: 'place', id: placeId }))(batch.place_id) : undefined} />
       <TypePicker open={picking} onClose={() => setPicking(false)} initial={(i18n.language.startsWith('de') ? p.type_name_de : p.type_name_en) ?? p.name.replace(/\s*\d.*$/, '')} onPick={(x) => update.mutate({ type_id: x.id })} />
