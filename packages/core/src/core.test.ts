@@ -64,8 +64,11 @@ test('category icons and colours', async () => {
   assert.equal(itemIcon(null, 'Something new', 'Snacks'), 'crisps');
   assert.equal(itemIcon(null, 'Vollmilch', 'Snacks'), 'milk');
   assert.equal(itemIcon('egg', 'Vollmilch', 'Snacks'), 'egg');
+  assert.equal(itemIcon(null, 'Handschuhe', 'Clothes'), 'glove');
+  assert.equal(itemIcon(null, 'Winterschuhe', 'Clothes'), 'shoe');
   for (const c of ['Bakery', 'Baking', 'Bathroom and pharmacy', 'Breakfast', 'Dairy', 'Drinks', 'Frozen', 'Fruit and veg', 'Household',
-    'Meat and fish', 'Pasta and rice', 'Pets and baby', 'Ready meals', 'Snacks', 'Spices and sauces', 'Tins and jars']) {
+    'Meat and fish', 'Pasta and rice', 'Pets and baby', 'Ready meals', 'Snacks', 'Spices and sauces', 'Tins and jars',
+    'Clothes', 'Free time', 'Furniture', 'Hobby', 'Sport', 'Tech']) {
     assert.ok(icons[categoryIcon(c)], c);
     assert.notEqual(categoryColour(c), 'grey', c);
   }

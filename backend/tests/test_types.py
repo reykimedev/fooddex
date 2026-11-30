@@ -399,12 +399,12 @@ def test_catalog_update_reaches_only_untouched_starter_items(app, client, monkey
 
 def test_export_own_items_most_listed_first(client):
     lid = client.get("/api/lists").get_json()[0]["id"]
-    for name in ("Rivella rot", "Älplermagronen", "Rivella rot"):
+    for name in ("Rivella rot", "Omas Eintopf", "Rivella rot"):
         e = client.post(f"/api/lists/{lid}/entries", json={"name": name, "category": "Drinks"}).get_json()
         client.patch(f"/api/entries/{e['id']}", json={"done": True})
     client.post(f"/api/lists/{lid}/entries", json={"name": "Milk"})  # a starter item: not exported
     items = client.get("/api/types/custom/export").get_json()["items"]
-    assert [(i["key"], i["times_listed"]) for i in items] == [("rivella_rot", 2), ("aelplermagronen", 1)]
+    assert [(i["key"], i["times_listed"]) for i in items] == [("rivella_rot", 2), ("omas_eintopf", 1)]
     assert set(items[0]) >= {"key", "en", "de", "category", "icon", "colour", "form", "off_tags"}
 
 
