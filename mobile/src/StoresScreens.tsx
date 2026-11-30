@@ -1,10 +1,11 @@
-import { accents, dark, radii, type Aisle, type Brand, type Chain, type ChainKind, type Placement, type StoreRule } from '@fooddex/core';
+import { accents, dark, filterChains, filterStores, radii, type Aisle, type Position, type StoreShow, type Brand, type Chain, type ChainKind, type Placement, type StoreRule } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Location from 'expo-location';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, View } from 'react-native';
 import { api } from './api';
+import { CatalogPicker } from './CatalogPicker';
 import { useNav } from './nav';
 import { BackHeader, Button, Card, Check, Choice, Empty, Field, Glyph, IconButton, Note, s, SectionTitle, Sheet, Text } from './ui';
 
@@ -18,7 +19,29 @@ export function StoresScreen() {
   const refresh = () => qc.invalidateQueries();
   const addChain = useMutation({ mutationFn: api.createChain, onSuccess: refresh });
   const addStore = useMutation({ mutationFn: api.createStore, onSuccess: refresh });
+  const restore = useMutation({ mutationFn: api.restoreBuiltinChains, onSuccess: refresh });
   const [chainName, setChainName] = useState('');
+  // Search and filter (#97). "Nearby" asks for the position once; it stays on the phone.
+  const [q, setQ] = useState('');
+  const [show, setShow] = useState<StoreShow>('all');
+  const [here, setHere] = useState<Position | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locFailed, setLocFailed] = useState(false);
+  const pick = (v: StoreShow) => {
+    setShow(v);
+    if (v !== 'nearby' || here) return;
+    setLocating(true); setLocFailed(false);
+    (async () => {
+      const { granted } = await Location.requestForegroundPermissionsAsync();
+      if (!granted) throw new Error('denied');
+      const p = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      setHere(p.coords);
+    })().catch(() => setLocFailed(true)).finally(() => setLocating(false));
+  };
+  const filter = { q, show, here };
+  const chains = filterChains(data.data?.chains ?? [], filter);
+  const ownStores = filterStores(data.data?.stores ?? [], filter);
+  const filtering = !!q.trim() || show !== 'all';
 
   return (
     <View style={s.screen}>
@@ -26,7 +49,13 @@ export function StoresScreen() {
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
         <Text style={s.muted}>{t('stores.hint')}</Text>
         {data.data?.chains.some((c) => c.builtin_key) && <Text style={s.muted}>{t('stores.builtinHint')}</Text>}
-        {byKind(data.data?.chains ?? []).map(([kind, chains]) => [
+        <Field value={q} onChange={setQ} placeholder={t('stores.searchStores')} />
+        <Choice value={show} onChange={pick}
+          options={(['all', 'mine', 'builtin', 'nearby'] as const).map((k) => [k, t(`stores.show.${k}`)] as [StoreShow, string])} />
+        {show === 'nearby' && locating && <Text style={s.muted}>{t('stores.locating')}</Text>}
+        {show === 'nearby' && locFailed && <Note tone="rose">{t('stores.locationFailed')}</Note>}
+        {filtering && data.data && !chains.length && !ownStores.length && !locating && <Empty>{t('stores.noMatch')}</Empty>}
+        {byKind(chains).map(([kind, chains]) => [
           <SectionTitle key={kind}>{t(`stores.kind.${kind}`)}</SectionTitle>,
           ...chains.map((c) => (
           <Card key={c.id} style={{ borderTopWidth: 3, borderTopColor: accents[c.colour], gap: 0, paddingVertical: 4 }}>
@@ -39,14 +68,16 @@ export function StoresScreen() {
           </Card>
           )),
         ])}
-        {!!data.data?.stores.length && (
+        {!!ownStores.length && (
           <Card style={{ gap: 0, paddingVertical: 4 }}>
-            {data.data.stores.map((st, n) => (
+            {ownStores.map((st, n) => (
               <Row key={st.id} first={n === 0} title={st.name} sub={t('stores.ownAisles')} pin={st.latitude != null} onPress={() => nav.go({ name: 'store', id: st.id })} />
             ))}
           </Card>
         )}
         <Button kind="outline" label={t('stores.manageBrands')} onPress={() => nav.go({ name: 'brands' })} />
+        <Button kind="outline" label={t('stores.restoreBuiltin')} disabled={restore.isPending} onPress={() => restore.mutate()} />
+        {restore.data && <Text style={s.muted}>{t('stores.restoredBuiltin', { n: restore.data.added })}</Text>}
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
           <Field value={chainName} onChange={setChainName} placeholder={t('stores.newChain')} />
           <Button label={t('list.add')} disabled={!chainName.trim()} onPress={() => { addChain.mutate(chainName.trim()); setChainName(''); }} />
@@ -288,9 +319,14 @@ function AislesEditor({ owner, aisles }: { owner: Owner; aisles: Aisle[] }) {
 function Placements({ owner, aisles, placements, inherited, chainName }: { owner: Owner; aisles: Aisle[]; placements: Placement[]; inherited: Placement[]; chainName?: string | null }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const [item, setItem] = useState('');
+  const [items, setItems] = useState<string[]>([]);
+  const [picking, setPicking] = useState(false);
   const [aisle, setAisle] = useState<string | null>(null);
-  const place = useMutation({ mutationFn: () => api.placeItem({ ...owner, item: item.trim(), aisle_name: aisle! }), onSuccess: () => { setItem(''); qc.invalidateQueries(); } });
+  // Several items at once, picked from the catalog (#96): each gets its own placement.
+  const place = useMutation({
+    mutationFn: () => Promise.all(items.map((item) => api.placeItem({ ...owner, item, aisle_name: aisle! }))),
+    onSuccess: () => { setItems([]); qc.invalidateQueries(); },
+  });
   const unplace = useMutation({ mutationFn: (pid: number) => api.unplaceItem(pid), onSuccess: () => qc.invalidateQueries() });
   const own = new Set(placements.map((p) => p.item));
   return (
@@ -316,11 +352,13 @@ function Placements({ owner, aisles, placements, inherited, chainName }: { owner
       )}
       {aisles.length > 0 ? (
         <Card>
-          <Field value={item} onChange={setItem} placeholder={t('stores.item')} />
+          <Button kind="quiet" icon="search" label={items.length ? items.join(', ') : t('stores.chooseItems')} onPress={() => setPicking(true)} />
           <Choice value={aisle} onChange={setAisle} options={aisles.map((a) => [a.name, a.name] as [string, string])} />
-          <Button label={t('stores.place')} disabled={!item.trim() || !aisle} onPress={() => place.mutate()} />
+          <Button label={t('stores.place')} disabled={!items.length || !aisle} onPress={() => place.mutate()} />
         </Card>
       ) : <Empty>{t('stores.noAisles')}</Empty>}
+      <CatalogPicker open={picking} onClose={() => setPicking(false)} multiple allowText title={t('stores.chooseItems')}
+        onPick={(picked) => setItems([...new Set([...items, ...picked.map((x) => x.name)])])} />
     </>
   );
 }

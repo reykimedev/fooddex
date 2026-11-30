@@ -266,17 +266,22 @@ function EntryTile({ entry: e, icon, colour, sub, badge, hint, onPress, onLongPr
   const { t } = useTranslation();
   return (
     <TileView tile={{ key: String(e.id), name: e.name, icon, colour, sub, badge }} done={e.done} tint
-      onPress={onPress} onLongPress={onLongPress} onRemove={onRemove} removeLabel={t('list.removeItem', { name: e.name })} role="checkbox" checked={e.done} hint={hint} />
+      onPress={onPress} onLongPress={onLongPress} onRemove={onRemove} removeLabel={t('list.removeItem', { name: e.name })} editLabel={t('list.editItem', { name: e.name })}
+      role="checkbox" checked={e.done} hint={hint} />
   );
 }
 
-function TileView({ tile, done, dashed, plus, tint, onList, onPress, onLongPress, onRemove, removeLabel, role = 'button', checked, hint }: {
+function TileView({ tile, done, dashed, plus, tint, onList, onPress, onLongPress, onRemove, removeLabel, editLabel, role = 'button', checked, hint }: {
   tile: Tile; done?: boolean; dashed?: boolean; plus?: boolean; tint?: boolean; onList?: boolean; onPress: () => void; onLongPress?: () => void;
-  onRemove?: () => void; removeLabel?: string; role?: 'button' | 'checkbox'; checked?: boolean; hint?: string;
+  onRemove?: () => void; removeLabel?: string; editLabel?: string; role?: 'button' | 'checkbox'; checked?: boolean; hint?: string;
 }) {
   const fg = done ? dark.faint : dark.text;
+  // In a browser, holding is hard with a mouse and impossible with a keyboard (#105): a right-click
+  // does the same, and a small edit button is there to click or tab to.
+  const rightClick = onLongPress && Platform.OS === 'web'
+    ? { onContextMenu: (ev: { preventDefault: () => void }) => { ev.preventDefault(); onLongPress(); } } : {};
   return (
-    <Pressable onPress={onPress} onLongPress={onLongPress} delayLongPress={350} accessibilityRole={role} accessibilityLabel={tile.name}
+    <Pressable onPress={onPress} onLongPress={onLongPress} delayLongPress={350} accessibilityRole={role} accessibilityLabel={tile.name} {...rightClick}
       accessibilityState={role === 'checkbox' ? { checked } : undefined} accessibilityHint={hint}
       style={({ pressed }) => ({
         flex: 1, borderRadius: radii.card, borderWidth: 1.5, borderStyle: done || dashed ? 'dashed' : 'solid',
@@ -295,8 +300,15 @@ function TileView({ tile, done, dashed, plus, tint, onList, onPress, onLongPress
           <Glyph name="close" size={14} color={dark.muted} />
         </Pressable>
       )}
+      {onLongPress && editLabel && !done && Platform.OS === 'web' && (
+        <Pressable onPress={onLongPress} hitSlop={6} accessibilityRole="button" accessibilityLabel={editLabel}
+          style={({ pressed }) => ({ position: 'absolute', top: 3, right: 3, width: 22, height: 22, borderRadius: radii.badge,
+            alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? dark.line : 'transparent' })}>
+          <Glyph name="edit" size={13} color={dark.muted} />
+        </Pressable>
+      )}
       {!!tile.badge && !done && (
-        <View style={{ position: 'absolute', top: 5, right: 5, backgroundColor: accents.butter, borderRadius: radii.badge, paddingHorizontal: 4 }}>
+        <View style={{ position: 'absolute', top: 5, right: editLabel && onLongPress && Platform.OS === 'web' ? 28 : 5, backgroundColor: accents.butter, borderRadius: radii.badge, paddingHorizontal: 4 }}>
           <Text style={{ color: dark.ink, fontSize: 10, fontWeight: '700' }}>{tile.badge}</Text>
         </View>
       )}
@@ -342,6 +354,8 @@ function AddPanel({ list, text, onAdded, types, categories, openNames, onList, c
   const [listShown, setListShown] = useState(false);
   const products = useQuery({ queryKey: ['products', q], queryFn: () => api.products(q), enabled: !!q });
   const overview = useQuery({ queryKey: ['overview'], queryFn: api.overview });
+  // Online only; offline it simply shows nothing.
+  const again = useQuery({ queryKey: ['history', 'buy-again'], queryFn: api.buyAgain, retry: false });
   const entries = list?.groups.flatMap((g) => g.entries) ?? [];
   const openLower = new Set(entries.filter((e) => !e.done).map((e) => e.name.toLowerCase()));
   const openProducts = new Set(entries.filter((e) => !e.done && e.product_id != null).map((e) => e.product_id));
@@ -386,6 +400,12 @@ function AddPanel({ list, text, onAdded, types, categories, openNames, onList, c
     if (seen.has(k)) continue;
     seen.add(k);
     might.push({ key: `l${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: accents[p.colour ?? categoryLook(categories, p.category)], sub: t('list.leftAtHome', { count: p.in_stock }), category: p.category, product_id: p.id });
+  }
+  for (const p of again.data ?? []) {
+    const k = p.name.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    might.push({ key: `a${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: accents[p.colour ?? categoryLook(categories, p.category)], sub: t('list.buyAgain'), category: p.category, product_id: p.id });
   }
   for (const st of overview.data?.use_soon ?? []) {
     const k = st.product_name.toLowerCase();
