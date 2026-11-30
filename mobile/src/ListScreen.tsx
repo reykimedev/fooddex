@@ -1,12 +1,12 @@
 import {
-  accents, ApiError, brand, browseByCategory, type Aisle, categoryColour, categoryLook, type CategoryLook, dark, entryLook, itemIcon, nearbyStores, radii, suggestIcon, type Colour, type ItemType, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
+  accents, ApiError, brand, browseByCategory, type Aisle, categoryColour, categoryLook, type CategoryLook, dark, entryLook, itemIcon, listText, nearbyStores, radii, suggestIcon, type Colour, type ItemType, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import * as Location from 'expo-location';
 import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, Pressable, RefreshControl, ScrollView, TextInput, View } from 'react-native';
+import { Platform, Pressable, RefreshControl, ScrollView, Share, TextInput, View } from 'react-native';
 import { api } from './api';
 import { packSize } from './StockSheet';
 import { useNav } from './nav';
@@ -167,6 +167,7 @@ export function ListScreen() {
             <Text style={s.muted}>{l.store ? t('list.aisleOrder', { store: l.store.label }) : t('list.categoryOrder')}</Text>
           )}
           {l && open.length > 0 && <ListTotalLine listId={l.id} storeId={l.store?.id} />}
+          {l && open.length > 0 && <ShareList list={l} line={(e) => [e.name, amountLabel(e.amount, e.unit), e.note].filter(Boolean).join(', ')} />}
           {l && open.length === 0 && <Empty>{t('list.empty')}</Empty>}
 
           {done.length > 0 && (
@@ -495,6 +496,37 @@ function AddPanel({ list, text, onAdded, types, categories, openNames, onList, c
         </View>
       )}
     </ScrollView>
+  );
+}
+
+/**
+ * Sends the open list as text to someone who isn't on Fooddex (#80): the share sheet on the phone, and in a
+ * browser the share sheet where there is one, else the clipboard.
+ */
+function ShareList({ list, line }: { list: ListDetail; line: (e: ListEntry) => string }) {
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState(false);
+  const send = useMutation({
+    mutationFn: async () => {
+      const message = listText(list, line);
+      const nav = Platform.OS === 'web' ? (globalThis.navigator as Navigator | undefined) : undefined;
+      if (nav && !nav.share) {
+        await nav.clipboard.writeText(message);
+        setCopied(true);
+        return;
+      }
+      try {
+        await Share.share({ title: list.name, message });
+      } catch (e) {
+        if ((e as Error)?.name !== 'AbortError') throw e; // closed the browser's share sheet
+      }
+    },
+  });
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <Button small kind="quiet" icon="link" label={t('list.share')} disabled={send.isPending} onPress={() => { setCopied(false); send.mutate(); }} />
+      {(copied || send.isError) && <Text style={s.muted}>{send.isError ? t('common.error') : t('list.shareCopied')}</Text>}
+    </View>
   );
 }
 
