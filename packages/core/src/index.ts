@@ -15,6 +15,7 @@ export * from './places.ts';
 export * from './history.ts';
 export * from './itemMatch.ts';
 export * from './listLook.ts';
+export * from './listText.ts';
 export * from './catalog.ts';
 export * from './updates.ts';
 export * from './filters.ts';
