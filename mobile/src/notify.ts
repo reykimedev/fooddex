@@ -1,5 +1,7 @@
 import { createClient, notificationsFor } from '@fooddex/core';
+import * as BackgroundTask from 'expo-background-task';
 import * as Notifications from 'expo-notifications';
+import * as TaskManager from 'expo-task-manager';
 import i18n from 'i18next';
 import { useEffect, useRef } from 'react';
 import { AppState, Linking } from 'react-native';
@@ -9,11 +11,15 @@ import { storage } from './storage';
 /**
  * Reminders as Android notifications (#47). There is no push service: the phone asks the household
  * server what to show (`/api/reminders/notify`) and shows it itself, as local notifications. It asks
- * when the app opens or comes back. Offline or signed out: nothing.
+ * when the app opens or comes back, and in the background about every 15 minutes (Android's WorkManager
+ * decides the exact time, and may wait longer when the battery is low). Offline or signed out: nothing.
  *
- * No background check for now: the build that added one (expo-background-task) hung at launch
- * ("app is not responding") on Android, so it is out until it can be tried on a phone.
+ * The background check once hung the app at launch: R8 in release builds stripped WorkManager's
+ * constructors (expo#52173). `app.json` keeps them (`extraProguardRules`), and the task always ends
+ * within TASK_LIMIT_MS (expo#49422: a task that never ends blocks the next ones).
  */
+const TASK = 'fooddex-reminders';
+const TASK_LIMIT_MS = 25_000;
 const CHANNEL = 'reminders';
 
 export const notificationsSupported = true;
@@ -25,6 +31,25 @@ try {
   });
 } catch (e) {
   console.warn('[reminders] notifications unavailable', e);
+}
+
+// Defined at the top of the bundle, so Android can run it with the app closed. Kept apart from the
+// handler above, so one failing doesn't take the other with it.
+try {
+  TaskManager.defineTask(TASK, async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<'late'>((done) => { timer = setTimeout(() => done('late'), TASK_LIMIT_MS); });
+    try {
+      const r = await Promise.race([checkReminders(), late]);
+      return r === 'late' ? BackgroundTask.BackgroundTaskResult.Failed : BackgroundTask.BackgroundTaskResult.Success;
+    } catch {
+      return BackgroundTask.BackgroundTaskResult.Failed;
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+} catch (e) {
+  console.warn('[reminders] background check unavailable', e);
 }
 
 async function channel(): Promise<void> {
@@ -42,15 +67,25 @@ export async function notifyPermission(): Promise<NotifyPermission> {
   return p && !p.canAskAgain ? 'blocked' : 'off';
 }
 
-/** Asks Android for notifications (Android 13 and later show a prompt). */
+/** Asks Android for notifications (Android 13 and later show a prompt) and starts the background check. */
 export async function turnOnNotifications(): Promise<NotifyPermission> {
   await channel();
-  await Notifications.requestPermissionsAsync();
+  const p = await Notifications.requestPermissionsAsync();
+  if (p.granted) await startBackgroundCheck();
   return notifyPermission();
 }
 
 export function openNotificationSettings(): void {
   void Linking.openSettings();
+}
+
+/** Registers the background check once. Never throws: without it, reminders still come on app open. */
+async function startBackgroundCheck(): Promise<void> {
+  try {
+    if (!(await TaskManager.isTaskRegisteredAsync(TASK))) await BackgroundTask.registerTaskAsync(TASK, { minimumInterval: 15 });
+  } catch (e) {
+    console.warn('[reminders] background check not registered', e);
+  }
 }
 
 /** Every reminder notification carries `source: 'reminders'`, so a tap on another kind (app updates) isn't taken for one. */
@@ -84,8 +119,8 @@ export async function checkReminders(): Promise<number> {
 }
 
 /**
- * While signed in: check at start and on coming back to the app, and open the reminders page when one
- * is tapped.
+ * While signed in: check at start and on coming back to the app, keep the background check registered
+ * once notifications are allowed, and open the reminders page when one is tapped.
  */
 export function useReminderNotifications(on: boolean, open: () => void): void {
   const opener = useRef(open);
@@ -93,6 +128,7 @@ export function useReminderNotifications(on: boolean, open: () => void): void {
   useEffect(() => {
     const open = () => opener.current();
     if (!on) return;
+    void notifyPermission().then((p) => { if (p === 'on') void startBackgroundCheck(); });
     void checkReminders();
     const app = AppState.addEventListener('change', (st) => st === 'active' && void checkReminders());
     let tap: { remove(): void } | undefined;
