@@ -96,7 +96,7 @@ export function PlaceScreen({ id }: { id: number }) {
 
   if (id === 0) return <PlaceForm onDone={(newId) => nav.replace({ name: 'place', id: newId })} />;
   const p = place.data;
-  if (!p) return <View style={s.screen}><BackHeader title="…" />{place.isError && <View style={s.content}><Empty>{t('common.error')}</Empty></View>}</View>;
+  if (!p) return <View style={s.screen}><BackHeader title="…" />{place.isError && <View style={s.content}><Empty>{t('common.error')}</Empty><Button small kind="quiet" label={t('place.retry')} disabled={pulling} onPress={pull} style={{ alignSelf: 'center' }} /></View>}</View>;
   if (editing) return <PlaceForm place={p} onDone={() => { setEditing(false); refresh(); }} />;
 
   const parent = places.data?.find((x) => x.id === p.parent_id);
