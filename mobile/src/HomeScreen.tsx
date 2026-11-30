@@ -62,7 +62,12 @@ export function HomeScreen() {
         </View>
       </Header>
       <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={accents.mint} />}>
-        {overview.isError && <Empty>{t('common.error')}</Empty>}
+        {(overview.isError || places.isError) && (
+          <View style={{ gap: 10 }}>
+            <Empty>{t('common.error')}</Empty>
+            <Button small kind="quiet" label={t('home.retry')} disabled={refreshing} onPress={refresh} style={{ alignSelf: 'center' }} />
+          </View>
+        )}
         {o && (
           <>
             <View style={{ backgroundColor: brand.green, borderRadius: radii.hero, padding: 16, gap: 2, overflow: 'hidden' }}>
