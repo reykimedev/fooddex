@@ -1,4 +1,4 @@
-import { accents, dark, radii, type Aisle, type Brand, type Chain, type ChainKind, type Placement, type StoreRule } from '@fooddex/core';
+import { accents, dark, filterChains, filterStores, radii, type Aisle, type Position, type StoreShow, type Brand, type Chain, type ChainKind, type Placement, type StoreRule } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Location from 'expo-location';
 import { useState } from 'react';
@@ -19,6 +19,27 @@ export function StoresScreen() {
   const addChain = useMutation({ mutationFn: api.createChain, onSuccess: refresh });
   const addStore = useMutation({ mutationFn: api.createStore, onSuccess: refresh });
   const [chainName, setChainName] = useState('');
+  // Search and filter (#97). "Nearby" asks for the position once; it stays on the phone.
+  const [q, setQ] = useState('');
+  const [show, setShow] = useState<StoreShow>('all');
+  const [here, setHere] = useState<Position | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locFailed, setLocFailed] = useState(false);
+  const pick = (v: StoreShow) => {
+    setShow(v);
+    if (v !== 'nearby' || here) return;
+    setLocating(true); setLocFailed(false);
+    (async () => {
+      const { granted } = await Location.requestForegroundPermissionsAsync();
+      if (!granted) throw new Error('denied');
+      const p = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      setHere(p.coords);
+    })().catch(() => setLocFailed(true)).finally(() => setLocating(false));
+  };
+  const filter = { q, show, here };
+  const chains = filterChains(data.data?.chains ?? [], filter);
+  const ownStores = filterStores(data.data?.stores ?? [], filter);
+  const filtering = !!q.trim() || show !== 'all';
 
   return (
     <View style={s.screen}>
@@ -26,7 +47,13 @@ export function StoresScreen() {
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
         <Text style={s.muted}>{t('stores.hint')}</Text>
         {data.data?.chains.some((c) => c.builtin_key) && <Text style={s.muted}>{t('stores.builtinHint')}</Text>}
-        {byKind(data.data?.chains ?? []).map(([kind, chains]) => [
+        <Field value={q} onChange={setQ} placeholder={t('stores.searchStores')} />
+        <Choice value={show} onChange={pick}
+          options={(['all', 'mine', 'builtin', 'nearby'] as const).map((k) => [k, t(`stores.show.${k}`)] as [StoreShow, string])} />
+        {show === 'nearby' && locating && <Text style={s.muted}>{t('stores.locating')}</Text>}
+        {show === 'nearby' && locFailed && <Note tone="rose">{t('stores.locationFailed')}</Note>}
+        {filtering && data.data && !chains.length && !ownStores.length && !locating && <Empty>{t('stores.noMatch')}</Empty>}
+        {byKind(chains).map(([kind, chains]) => [
           <SectionTitle key={kind}>{t(`stores.kind.${kind}`)}</SectionTitle>,
           ...chains.map((c) => (
           <Card key={c.id} style={{ borderTopWidth: 3, borderTopColor: accents[c.colour], gap: 0, paddingVertical: 4 }}>
@@ -39,9 +66,9 @@ export function StoresScreen() {
           </Card>
           )),
         ])}
-        {!!data.data?.stores.length && (
+        {!!ownStores.length && (
           <Card style={{ gap: 0, paddingVertical: 4 }}>
-            {data.data.stores.map((st, n) => (
+            {ownStores.map((st, n) => (
               <Row key={st.id} first={n === 0} title={st.name} sub={t('stores.ownAisles')} pin={st.latitude != null} onPress={() => nav.go({ name: 'store', id: st.id })} />
             ))}
           </Card>
