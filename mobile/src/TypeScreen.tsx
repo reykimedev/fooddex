@@ -11,6 +11,7 @@ import { FavouriteStar } from './Favourites';
 import { Ingredients } from './Ingredients';
 import { useNav } from './nav';
 import { MinFill } from './MinFill';
+import { Repeat } from './Repeat';
 import { OpenedDays } from './OpenedDays';
 import { SoldAt } from './SoldAt';
 import { storage } from './storage';
@@ -406,6 +407,8 @@ export function TypeScreen({ id }: { id: number }) {
           <MinFill value={x.min_fill} onChange={(v) => update.mutate({ min_fill: v })} />
           <View style={s.divider} />
           <OpenedDays value={x.opened_days} onChange={(d) => update.mutate({ opened_days: d })} />
+          <View style={s.divider} />
+          <Repeat value={x} onChange={(v) => update.mutate(v)} />
         </Card>
         {x.products.length > 1 && (
           <Choice label={t('type.usual')} value={x.preferred_product_id} onChange={(v) => update.mutate({ preferred_product_id: v })}

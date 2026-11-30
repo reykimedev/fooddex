@@ -40,6 +40,9 @@ type TypeFields = {
   tags?: string[];
   min_stock?: number;
   min_fill?: number;
+  repeat_every?: number;
+  repeat_unit?: 'day' | 'week' | 'month';
+  repeat_next?: string | null;
   auto_list?: boolean;
   opened_days?: number | null;
   list_id?: number | null;

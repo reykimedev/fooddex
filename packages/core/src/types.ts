@@ -97,7 +97,7 @@ export const ListEntry = z.object({
   note: z.string(),
   category: z.string(),
   done: z.boolean(),
-  reason: z.enum(['manual', 'used_up', 'restock']),
+  reason: z.enum(['manual', 'used_up', 'restock', 'repeat']),
   chain_id: z.number().nullable(),
   chain_name: z.string().nullable(),
   // The generic item ("Milk"); product_id is then the optional exact one, null meaning any.
@@ -290,6 +290,10 @@ export const ItemType = z.object({
   min_stock: z.number(),
   /** Restock when the open one is down to this percent of a package (#92); 0: off. */
   min_fill: z.number().default(0),
+  /** Comes back on the list on a schedule (#51): every `repeat_every` days, weeks or months, next on `repeat_next`; 0: off. */
+  repeat_every: z.number().default(0),
+  repeat_unit: z.enum(['day', 'week', 'month']).default('week'),
+  repeat_next: z.string().nullable().default(null),
   auto_list: z.boolean(),
   list_id: z.number().nullable(),
   preferred_product_id: z.number().nullable(),

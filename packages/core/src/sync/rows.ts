@@ -14,7 +14,7 @@ export type EntryRow = Base & {
   note: string;
   category: string;
   done: boolean;
-  reason: 'manual' | 'used_up' | 'restock';
+  reason: 'manual' | 'used_up' | 'restock' | 'repeat';
   created_at?: string;
   // Optional: rows pulled from a server without item types lack them.
   type_uid?: string | null;
@@ -96,6 +96,9 @@ export type TypeRow = Base & {
   form: string | null;
   min_stock: number;
   min_fill?: number;
+  repeat_every?: number;
+  repeat_unit?: 'day' | 'week' | 'month';
+  repeat_next?: string | null;
   auto_list: boolean;
   list_uid: string | null;
   preferred_product_uid: string | null;
