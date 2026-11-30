@@ -6,6 +6,7 @@ import { api } from './api';
 import { useNav } from './nav';
 import { OpenTwice } from './StockSheet';
 import { putOnList } from './toList';
+import { HomeFavourites } from './Favourites';
 import { Button, Empty, Glyph, Header, Icon, IconButton, Pill, s, SectionTitle, Text, useWide } from './ui';
 
 /** Days since a stock check, or null when the place has no check rhythm. */
@@ -82,6 +83,7 @@ export function HomeScreen() {
                 );
               })}
             </View>
+            <HomeFavourites items={o.favourites} />
             <OpenTwice groups={o.open_twice} />
             {o.used_up.length > 0 && <UsedUp items={o.used_up} />}
             {o.item_count === 0 && <Empty>{t('home.empty')}</Empty>}
