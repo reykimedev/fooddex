@@ -11,6 +11,7 @@ export * from './picker.ts';
 export * from './storeFilter.ts';
 export * from './places.ts';
 export * from './history.ts';
+export * from './itemMatch.ts';
 export * from './listLook.ts';
 export * from './catalog.ts';
 export * from './filters.ts';
