@@ -1,6 +1,7 @@
 import { removeRow, type CategoryRow, type EntryRow, type ProductRow, type StockRow, type Tables, type TypeRow } from './rows.ts';
 import { itemKey } from './sorting.ts';
 import { shownLabels } from '../types.ts';
+import { tidyTags } from '../filters.ts';
 
 /** The changes a phone can make offline, with the data each one carries (see backend/fooddex/api/sync.py). */
 export type ActionData = {
@@ -125,6 +126,7 @@ type TypeFields = {
   colour?: string | null;
   form?: string | null;
   off_tags?: string[];
+  tags?: string[];
   min_stock?: number;
   auto_list?: boolean;
 };
@@ -440,6 +442,7 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
         icon: d.icon ?? null,
         colour: d.colour ?? null,
         off_tags: d.off_tags ?? [],
+        tags: tidyTags(d.tags ?? []),
         form: d.form ?? null,
         min_stock: d.min_stock ?? 0,
         auto_list: d.auto_list ?? true,
@@ -455,6 +458,7 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
       const d = { ...(a.data as ActionData['type.update']) };
       if ('list_uid' in d) d.list_uid = ref(d.list_uid);
       if ('preferred_product_uid' in d) d.preferred_product_uid = ref(d.preferred_product_uid);
+      if (d.tags) d.tags = tidyTags(d.tags);
       t.types[uid] = { ...x, ...d } as TypeRow;
       return;
     }

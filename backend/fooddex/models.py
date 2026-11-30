@@ -73,6 +73,8 @@ class ItemType(Synced, Base):
     colour: Mapped[str | None] = mapped_column(String(20))
     # Open Food Facts category tags this type covers, most specific first ("en:mustards").
     off_tags: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # The household's own tags to group and filter by ("Raclette", "BBQ", "Cleaning"), as typed.
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
     min_stock: Mapped[float] = mapped_column(Float, default=0)
     # On by default: when the last one of any kind is used, the type goes on the list.
     auto_list: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
