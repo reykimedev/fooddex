@@ -230,16 +230,16 @@ function Sidebar() {
         <Glyph name="scan" size={20} color={dark.ink} />
         <Text style={{ color: dark.ink, fontWeight: '700', fontSize: 15 }}>{t('nav.scan')}</Text>
       </Pressable>
-      {item('home', 'home', t('nav.home'), active === 'home' && at === 'home', () => nav.tab('home'))}
-      {item('list', 'list', t('nav.list'), at === 'list', () => nav.tab('list'))}
+      {item('home', 'home', t('nav.home'), active === 'home' && at !== 'search', () => nav.tab('home'))}
+      {item('list', 'list', t('nav.list'), active === 'list', () => nav.tab('list'))}
       {item('catalog', 'book', t('homie.catalog'), active === 'catalog', () => nav.tab('catalog'))}
       {item('stores', 'store', t('homie.stores'), active === 'stores', () => nav.tab('stores'))}
-      {item('homie', 'grid', t('nav.homie'), at === 'homie', () => nav.tab('homie'))}
+      {item('homie', 'grid', t('nav.homie'), active === 'homie', () => nav.tab('homie'))}
       {item('search', 'search', t('search.title'), at === 'search', () => nav.go({ name: 'search' }))}
       <View style={{ flex: 1 }} />
-      <Pressable onPress={() => nav.tab('account')} accessibilityRole="tab" accessibilityLabel={t('nav.account')} accessibilityState={{ selected: at === 'account' }}
+      <Pressable onPress={() => nav.tab('account')} accessibilityRole="tab" accessibilityLabel={t('nav.account')} accessibilityState={{ selected: active === 'account' }}
         style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 8, borderRadius: radii.button,
-          backgroundColor: at === 'account' || pressed ? dark.surface : 'transparent' })}>
+          backgroundColor: active === 'account' || pressed ? dark.surface : 'transparent' })}>
         <View style={{ width: 36, height: 36, borderRadius: radii.button, backgroundColor: accents.lilac, alignItems: 'center', justifyContent: 'center' }}>
           <Text style={{ color: dark.ink, fontWeight: '700' }}>{initial}</Text>
         </View>

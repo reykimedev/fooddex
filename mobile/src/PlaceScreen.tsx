@@ -1,4 +1,4 @@
-import { accents, categoryColour, categoryIcon, colourNames, dark, expiryColour, expiryKey, itemIcon, radii, type Colour, type ListEntry, type StockItem } from '@fooddex/core';
+import { accents, categoryColour, categoryIcon, colourNames, dark, expiryColour, expiryKey, itemIcon, itemsWithin, radii, type Colour, type ListEntry, type StockItem } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -98,6 +98,7 @@ export function PlaceScreen({ id }: { id: number }) {
 
   const parent = places.data?.find((x) => x.id === p.parent_id);
   const inside = places.data?.filter((x) => x.parent_id === p.id) ?? [];
+  const inBoxes = itemsWithin(p, places.data ?? []) - p.item_count;
   const soon = p.stock.filter((i) => i.quantity > 0 && i.days_left !== null && i.days_left <= 3).length;
   const checked = p.last_checked_at ? ago(p.last_checked_at, t) : null;
   const kicker = [p.label_code ? t('place.labelled') : null, parent?.name].filter(Boolean).join(' · ');
@@ -156,6 +157,7 @@ export function PlaceScreen({ id }: { id: number }) {
         right={<IconButton glyph="edit" label={t('place.edit')} onPress={() => setEditing(true)} />}>
         <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
           <Chip>{t('place.items', { count: p.item_count })}</Chip>
+          {inBoxes > 0 && <Chip>{t('place.inBoxes', { count: inBoxes })}</Chip>}
           {soon > 0 && <Chip tone="mint">{t('place.nearExpiry', { count: soon })}</Chip>}
           {checked && <Chip>{t('place.checked', { when: checked })}</Chip>}
           {checkDue(p) && <Chip tone="butter">{t('home.checkDue')}</Chip>}
@@ -219,7 +221,7 @@ export function PlaceScreen({ id }: { id: number }) {
                 <Icon name={b.icon} color={accents[b.colour]} />
                 <View style={{ flex: 1 }}>
                   <Text style={s.text}>{b.name}</Text>
-                  <Text style={s.muted}>{t('place.items', { count: b.item_count })}{b.label_code ? ` · ${t('place.labelled')}` : ''}</Text>
+                  <Text style={s.muted}>{t('place.items', { count: itemsWithin(b, places.data ?? []) })}{b.label_code ? ` · ${t('place.labelled')}` : ''}</Text>
                 </View>
                 <Glyph name="next" size={18} color={dark.muted} />
               </Pressable>

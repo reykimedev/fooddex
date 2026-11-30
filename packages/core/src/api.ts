@@ -194,6 +194,7 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     categories: () => call(z.array(z.string()), 'GET', '/categories'),
     chains: () => call(z.object({ chains: z.array(Chain), stores: z.array(Store) }), 'GET', '/chains'),
     createChain: (name: string) => call(Chain, 'POST', '/chains', { name }),
+    restoreBuiltinChains: () => call(z.object({ added: z.number() }), 'POST', '/chains/builtin'),
     deleteChain: (id: number) => call(none, 'DELETE', `/chains/${id}`),
     chainAisles: (id: number) => call(z.object({ aisles: z.array(Aisle), placements: z.array(Placement) }), 'GET', `/chains/${id}/aisles`),
     createStore: (s: { name: string; chain_id?: number | null }) => call(Store, 'POST', '/stores', s),

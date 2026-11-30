@@ -19,6 +19,7 @@ export function StoresScreen() {
   const refresh = () => qc.invalidateQueries();
   const addChain = useMutation({ mutationFn: api.createChain, onSuccess: refresh });
   const addStore = useMutation({ mutationFn: api.createStore, onSuccess: refresh });
+  const restore = useMutation({ mutationFn: api.restoreBuiltinChains, onSuccess: refresh });
   const [chainName, setChainName] = useState('');
 
   return (
@@ -48,6 +49,8 @@ export function StoresScreen() {
           </Card>
         )}
         <Button kind="outline" label={t('stores.manageBrands')} onPress={() => nav.go({ name: 'brands' })} />
+        <Button kind="outline" label={t('stores.restoreBuiltin')} disabled={restore.isPending} onPress={() => restore.mutate()} />
+        {restore.data && <Text style={s.muted}>{t('stores.restoredBuiltin', { n: restore.data.added })}</Text>}
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
           <Field value={chainName} onChange={setChainName} placeholder={t('stores.newChain')} />
           <Button label={t('list.add')} disabled={!chainName.trim()} onPress={() => { addChain.mutate(chainName.trim()); setChainName(''); }} />
