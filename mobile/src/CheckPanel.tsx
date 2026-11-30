@@ -1,10 +1,11 @@
-import { accents, ApiError, brand, dark, radii, starsLabel, type HistoryEntry, type Product } from '@fooddex/core';
+import { accents, ApiError, brand, dark, itemIcon, radii, starsLabel, type HistoryEntry, type Product } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Image, Pressable, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { api } from './api';
+import { lookColour } from './ItemLook';
 import { AddPhoto } from './NewProduct';
 import { useNav } from './nav';
 import { Button, Chip, Field, Icon, IconButton, Note, s, Text } from './ui';
@@ -117,6 +118,8 @@ export function CheckPanel({ productId, initial, onClose }: { productId: number;
         ))}
       </View>
 
+      <SimilarProducts productId={productId} onOpen={(id) => nav.go({ name: 'item', id })} />
+
       <View style={{ gap: 10, padding: 12, borderRadius: radii.card, borderWidth: 1, borderColor: dark.lineStrong }}>
         <Text style={{ fontWeight: '700' }}>{t('history.yourRating')}</Text>
         <View style={{ flexDirection: 'row', gap: 6 }}>
@@ -150,7 +153,32 @@ export function CheckPanel({ productId, initial, onClose }: { productId: number;
 export function ProductThumb({ product, size = 64 }: { product: Product; size?: number }) {
   return (
     <View style={{ width: size, height: size, borderRadius: radii.card, backgroundColor: brand.green, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-      {product.image_url ? <Image source={{ uri: product.image_url }} style={{ width: size, height: size }} /> : <Icon name={product.icon} size={size / 2} color={accents.mint} />}
+      {product.image_url ? <Image source={{ uri: product.image_url }} style={{ width: size, height: size }} />
+        : <Icon name={itemIcon(product.icon, product.name, product.category)} size={size / 2} color={lookColour(product)} />}
+    </View>
+  );
+}
+
+/** Products like this one that the household has had: a new mustard shows the mustards already rated. Nothing when none. */
+function SimilarProducts({ productId, onOpen }: { productId: number; onOpen: (productId: number) => void }) {
+  const { t } = useTranslation();
+  const q = useQuery({ queryKey: ['history', 'similar', productId], queryFn: () => api.similarProducts(productId), retry: false });
+  if (!q.data?.length) return null;
+  return (
+    <View style={{ gap: 4 }}>
+      <Text style={s.h2}>{t('history.similar')}</Text>
+      {q.data.map((h) => (
+        <Pressable key={h.product.id} onPress={() => onOpen(h.product.id)} accessibilityRole="button"
+          style={({ pressed }) => [s.row, { minHeight: 52, borderBottomWidth: 1, borderColor: dark.line, opacity: pressed ? 0.7 : 1 }]}>
+          <ProductThumb product={h.product} size={36} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={s.text} numberOfLines={1}>{h.product.name}</Text>
+            {h.average_stars != null ? <Stars value={h.average_stars} size={12} />
+              : <Text style={[s.muted, { fontSize: 13 }]}>{t('history.noRatings')}</Text>}
+          </View>
+          {h.never_buy && <Chip tone="rose">{t('history.neverBuy')}</Chip>}
+        </Pressable>
+      ))}
     </View>
   );
 }

@@ -1,11 +1,12 @@
 import {
-  accents, categoryColour, dark, expiryColour, expiryKey, radii, suggestIcon, type Colour, type ListEntry, type Product, type StockItem,
+  accents, categoryColour, dark, expiryColour, expiryKey, itemIcon, radii, suggestIcon, type Colour, type ListEntry, type Product, type StockItem,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Image, Pressable, ScrollView, View } from 'react-native';
 import { api } from './api';
+import { ItemIdentity } from './ItemIdentity';
 import { useNav } from './nav';
 import { PriceCard } from './PriceCard';
 import { BatchPackages, batchSize, FillBar, OpenTwice, StockSheet } from './StockSheet';
@@ -80,7 +81,7 @@ export function ItemScreen({ id }: { id: number }) {
           <Pressable onPress={() => setEditing(true)} accessibilityRole="button" accessibilityLabel={t('item.editLook')}
             style={{ width: 88, height: 88, borderRadius: radii.card, borderWidth: 1.5, borderColor: c, backgroundColor: dark.surface, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
             {(p.details.image_front ?? p.image_url) ? <Image source={{ uri: (p.details.image_front ?? p.image_url)! }} style={{ width: 88, height: 88 }} accessibilityLabel={p.name} />
-              : <Icon name={p.icon} size={44} color={c} />}
+              : <Icon name={itemIcon(p.icon, p.name, p.category)} size={44} color={c} />}
           </Pressable>
           <View style={{ flex: 1, gap: 4 }}>
             <Text style={{ fontSize: 22, fontWeight: '700', letterSpacing: -0.5 }}>{p.name}</Text>
@@ -161,18 +162,10 @@ export function ItemScreen({ id }: { id: number }) {
             </View>
             <Stepper value={p.min_stock} onMinus={() => update.mutate({ min_stock: Math.max(0, p.min_stock - 1) })} onPlus={() => update.mutate({ min_stock: p.min_stock + 1 })} />
           </View>
-          {p.barcode && (
-            <>
-              <View style={s.divider} />
-              <View style={[s.row, { minHeight: 48, justifyContent: 'space-between' }]}>
-                <Text style={{ fontSize: 15, fontWeight: '500' }}>{t('item.barcode')}</Text>
-                <Text style={{ color: dark.muted }}>{p.barcode}</Text>
-              </View>
-            </>
-          )}
         </Card>
         </>}
         {tab === 'details' && <>
+          <ItemIdentity product={p} onEditLook={() => setEditing(true)} />
           <ProductDetails product={p} />
           <Button kind="quiet" icon="book" label={t('catalog.open')} onPress={() => nav.go({ name: 'catalog' })} />
         </>}

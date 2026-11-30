@@ -6,6 +6,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
+import { keyboardCover } from './keyboard';
 import { rememberTitle, titleOf, useNav, type Route } from './nav';
 
 /** Wide windows (a desktop browser, a tablet) get a side menu and a centred column instead of the dock. */
@@ -368,11 +369,12 @@ function SheetFrame({ onClose, children }: { onClose: () => void; children: Reac
  * How much of the bottom of the app the keyboard covers, including the strip some keyboards show on
  * top (clipboard, suggestions). 0 when hidden, and always 0 in a browser, which resizes the page itself.
  * Android draws the app edge to edge and no longer shrinks it for the keyboard, so screens pad by this.
- * Android reports the height above the navigation bar, and the app reaches under that bar, so it is added.
  * The event comes again whenever the height changes while the keyboard stays open (strip shown or hidden).
+ * It starts from the keyboard already open: a sheet that opens while typing (a search result picked,
+ * a code looked up) hears no new event, and used to start at 0 and sit behind the keyboard.
  */
 export function useKeyboardHeight() {
-  const [height, setHeight] = useState(0);
+  const [height, setHeight] = useState(() => (Platform.OS === 'web' ? 0 : Keyboard.metrics()?.height ?? 0));
   const navBar = useSafeAreaInsets().bottom;
   useEffect(() => {
     if (Platform.OS === 'web') return;
@@ -381,7 +383,7 @@ export function useKeyboardHeight() {
     const hide = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setHeight(0));
     return () => { show.remove(); hide.remove(); };
   }, []);
-  return height > 0 && Platform.OS === 'android' ? height + navBar : height;
+  return keyboardCover(height, Platform.OS, navBar);
 }
 
 /** Fills the space above the keyboard, so the focused field and the content scroll into view instead of hiding behind it. */

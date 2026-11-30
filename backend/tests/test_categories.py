@@ -35,6 +35,23 @@ def test_starter_categories_come_in_shop_order(client):
     assert client.get("/api/categories").get_json() == [c["key"] for c in rows]
 
 
+def test_a_starter_category_from_an_update_goes_before_other(app, client):
+    from sqlalchemy import delete
+
+    from fooddex.categories import sync_categories
+    from fooddex.models import Category, ItemType
+
+    client.post("/api/categories", json={"name_de": "Party"})
+    with app.extensions["fooddex_db"].session() as s:
+        s.execute(delete(ItemType).where(ItemType.category == "Tech"))
+        s.execute(delete(Category).where(Category.key == "Tech"))
+        s.commit()
+        assert sync_categories(s) == 1
+        s.commit()
+    keys = [c["key"] for c in cats(client)]
+    assert keys[-3:] == ["Tech", "Other", "Party"]
+
+
 def test_every_category_in_use_has_a_row(app):
     from fooddex.categories import sync_categories
 
@@ -72,6 +89,16 @@ def test_one_category_per_item(client):
     assert moved["category"] == mayo["category"]
     loose = client.post("/api/products", json={"name": "Thing", "category": "Snacks", "type_id": None}).get_json()
     assert loose["category"] == "Snacks"
+
+
+def test_places_show_the_category_set_on_the_item(client, fridge, milk):
+    """#103: a category changed on the item page shows in every place the item is in."""
+    client.post("/api/stock", json={"product_id": milk["id"], "place_id": fridge["id"], "quantity": 1})
+    assert milk["type_id"]  # Milk 1 l sits in the Milk item, whose category wins unless set on the product
+    assert client.patch(f"/api/products/{milk['id']}", json={"category": "Frozen"}).status_code == 200
+    stock = client.get(f"/api/places/{fridge['id']}").get_json()["stock"]
+    assert [i["category"] for i in stock] == ["Frozen"]
+    assert client.get(f"/api/types/{milk['type_id']}").get_json()["category"] == "Frozen"
 
 
 def test_rename_clash_is_refused(client):
