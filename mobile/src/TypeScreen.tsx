@@ -5,7 +5,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Image, Pressable, ScrollView, Share, View } from 'react-native';
+import { Image, Pressable, ScrollView, Share, useWindowDimensions, View } from 'react-native';
 import { api, onWeb } from './api';
 import { useNav } from './nav';
 import {
@@ -133,8 +133,11 @@ export function CatalogScreen() {
   const own = (types.data ?? []).filter((x) => x.key === null);
   const groups = new Map<string, ItemType[]>();
   for (const x of types.data ?? []) if (x.key !== null) groups.set(x.category, [...(groups.get(x.category) ?? []), x]);
-  // Small tiles: four a row on the phone, eight on a wide screen.
-  const tile = wide ? '11.6%' : '23.4%';
+  // Small tiles: four a row on the phone; on a wide window as many as fit at about 96 px (#94).
+  const { width: screen } = useWindowDimensions();
+  const room = Math.min(1240, screen - 248) - 28;
+  const cols = wide ? Math.max(8, Math.floor((room + 8) / 104)) : 4;
+  const tile = wide ? (room - 8 * (cols - 1)) / cols : '23.4%';
   const tiles = (list: ItemType[]) => (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
       {list.map((x) => {
