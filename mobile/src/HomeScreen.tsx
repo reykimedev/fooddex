@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { api } from './api';
+import { useManualRefresh } from './refresh';
 import { useNav } from './nav';
 import { OpenTwice } from './StockSheet';
 import { SwipeRow, swipeColours } from './SwipeRow';
@@ -28,8 +29,8 @@ export function HomeScreen() {
   const top = places.data?.filter((p) => p.kind === 'place') ?? [];
   const boxes = (id: number) => places.data?.filter((p) => p.parent_id === id).length ?? 0;
   const due = top.find(checkDue);
-  const refreshing = overview.isRefetching || places.isRefetching;
-  const refresh = () => { void overview.refetch(); void places.refetch(); };
+  // Pull down and Retry give up waiting after a few seconds when the server is down.
+  const { refreshing, refresh } = useManualRefresh(() => Promise.all([overview.refetch(), places.refetch()]));
   const wide = useWide(); // the side menu already shows the name
   // Three place cards a row on the phone, six on a wide window (#94).
   const placeWidth = wide ? '15.6%' : '31.6%';

@@ -1,4 +1,5 @@
 import { applyLocal, type Action, type ActionData, type ActionResult, type ActionType } from './actions.ts';
+import { within } from '../refresh.ts';
 import { cloneTables, emptyTables, removeRow, tableNames, type TableName, type Tables } from './rows.ts';
 
 /** Where the phone keeps its copy: SQLite on Android, a Map in tests. Values are JSON text. */
@@ -208,6 +209,21 @@ export class SyncEngine {
     })();
     this.changed();
     return this.running;
+  }
+
+  /**
+   * A sync the user is waiting on (pull down, Retry): gives up waiting after `ms`. A server that is
+   * down without refusing the connection can keep a request open for minutes; after `ms` the bar says
+   * offline and the spinner can stop. The sync carries on and sets the status again when it ends.
+   */
+  async syncWithin(ms: number): Promise<'done' | 'slow'> {
+    const run = this.sync();
+    if ((await within(run, ms)) === 'done') return 'done';
+    if (this.running === run) {
+      this.online = false;
+      this.changed();
+    }
+    return 'slow';
   }
 
   private async pushAll(): Promise<void> {
