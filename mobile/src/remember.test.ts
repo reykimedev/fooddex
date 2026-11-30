@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { forgetRemembered, remembered, type Keep } from './remember.ts';
+import { forgetRemembered, keepAnswer, remembered, type Keep } from './remember.ts';
 
 const memory = (): Keep & { data: Map<string, string> } => {
   const data = new Map<string, string>();
@@ -48,6 +48,29 @@ test('a refused session still fails, so the sign-in comes back', async () => {
 
 test('nothing kept yet: the error goes through', async () => {
   await assert.rejects(remembered(memory(), 'me', async () => { throw new TypeError('offline'); })(), TypeError);
+});
+
+test('a slow network: the kept answer comes after the patience, the late answer is kept for next time', async () => {
+  const keep = memory();
+  await keep.set('remembered.me', JSON.stringify(me));
+  const later = { user: { ...me.user, display_name: 'Anni' } };
+  let answer: (v: typeof me) => void = () => undefined;
+  const call = remembered(keep, 'me', () => new Promise<typeof me>((r) => { answer = r; }), 20);
+  assert.deepEqual(await call(), me);
+  answer(later);
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(keep.data.get('remembered.me'), JSON.stringify(later));
+});
+
+test('slow with nothing kept: waits for the answer', async () => {
+  const call = remembered(memory(), 'me', () => new Promise<typeof me>((r) => setTimeout(() => r(me), 40)), 10);
+  assert.deepEqual(await call(), me);
+});
+
+test('signing in keeps who you are before the first answer', async () => {
+  const keep = memory();
+  await keepAnswer(keep, 'me', me);
+  assert.deepEqual(await remembered(keep, 'me', async () => { throw new TypeError('offline'); })(), me);
 });
 
 test('sign-out forgets what was kept, and nothing else', async () => {

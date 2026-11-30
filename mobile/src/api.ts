@@ -1,7 +1,7 @@
-import { createClient, createOfflineClient, SyncEngine, type Client } from '@fooddex/core';
+import { createClient, createOfflineClient, SyncEngine, type Client, type SignedIn } from '@fooddex/core';
 import i18n from 'i18next';
 import { Platform } from 'react-native';
-import { forgetRemembered, remembered } from './remember';
+import { forgetRemembered, keepAnswer, remembered } from './remember';
 import { storage } from './storage';
 import { syncStorage } from './syncStorage';
 
@@ -26,8 +26,13 @@ export async function loadSession(): Promise<boolean> {
   return !!state.token;
 }
 
-export async function saveSession(serverUrl: string, token: string | null): Promise<void> {
-  if (onWeb) return; // the cookie is the session
+/** `user` comes from signing in: kept at once, so the avatar has your initial before the server answers again. */
+export async function saveSession(serverUrl: string, token: string | null, user?: SignedIn['user']): Promise<void> {
+  if (user) await keepAnswer(onWeb ? storage : syncStorage, 'me', { user });
+  if (onWeb) {
+    if (!token && !user) await forgetRemembered(storage); // signed out: forget who was signed in
+    return; // the cookie is the session
+  }
   state.serverUrl = serverUrl.replace(/\/+$/, '');
   state.token = token;
   // An empty address means "pick a server next": the sign-in screen opens with the field empty.
@@ -66,17 +71,28 @@ export const engine = new SyncEngine({
  */
 const client: Client = onWeb ? online : createOfflineClient(online, engine);
 
+/** A new name is kept at once too. */
+const keepsMe = <A extends unknown[], R extends Pick<SignedIn, 'user'>>(keep: typeof syncStorage, f: (...a: A) => Promise<R>) => async (...a: A) => {
+  const r = await f(...a);
+  await keepAnswer(keep, 'me', { user: r.user });
+  return r;
+};
+
 /**
- * On the phone, who you are and your household are remembered next to its copy, so the account and the
- * avatar still show offline (not "?"). The web is online only and keeps nothing.
+ * Who you are is remembered (the phone's app storage, or the browser's), so the avatar and account still
+ * show your name offline and on a slow network, not "?". The phone also keeps your household and cards.
  */
-export const api: Client = onWeb ? client : {
+const keep = onWeb ? storage : syncStorage;
+export const api: Client = {
   ...client,
-  me: remembered(syncStorage, 'me', client.me),
-  members: remembered(syncStorage, 'members', client.members),
-  devices: remembered(syncStorage, 'devices', client.devices),
-  // Store cards show at the till without signal too (#55).
-  cards: remembered(syncStorage, 'cards', client.cards),
+  updateMe: keepsMe(keep, client.updateMe),
+  me: remembered(keep, 'me', client.me),
+  ...(onWeb ? {} : {
+    members: remembered(syncStorage, 'members', client.members),
+    devices: remembered(syncStorage, 'devices', client.devices),
+    // Store cards show at the till without signal too (#55).
+    cards: remembered(syncStorage, 'cards', client.cards),
+  }),
 };
 
 /** Servers this phone has signed in to, newest first, so switching back is one tap. */
