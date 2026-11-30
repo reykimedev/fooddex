@@ -33,6 +33,19 @@ export const HistoryEntry = z.object({
 });
 export type HistoryEntry = z.infer<typeof HistoryEntry>;
 
+/**
+ * A history product worth a look in the store being shopped (#112): on sale there (the latest own price is a
+ * discounted one), or liked, none at home, in an aisle the list walks. No ratings or notes on the list.
+ */
+export const StoreMatch = z.object({
+  product: Product,
+  reason: z.enum(['on_sale', 'in_aisle']),
+  aisle_id: z.number().nullable(),
+  aisle: z.string().nullable(),
+  amount_cents: z.number().nullable(),
+});
+export type StoreMatch = z.infer<typeof StoreMatch>;
+
 /** "5 stars" style rounding for a row: 3.5 shows as 3.5, 4 as 4. */
 export function starsLabel(avg: number | null): string {
   if (avg == null) return '';

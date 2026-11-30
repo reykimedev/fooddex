@@ -11,11 +11,11 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from fooddex import history, serialize, similar
+from fooddex import history, serialize, similar, store_match
 from fooddex.api import api, body, db
 from fooddex.api.inventory import _raise
 from fooddex.errors import ApiError, not_found
-from fooddex.models import ItemType, Product, ProductHistory, ProductRating, StockItem, User
+from fooddex.models import ItemType, Product, ProductHistory, ProductRating, StockItem, Store, User
 
 
 def _iso(t: datetime | None) -> str | None:
@@ -106,6 +106,27 @@ def buy_again():
     """Buy again? suggestions for the shopping list: the products only, no ratings or notes."""
     with db().session() as s:
         return jsonify([serialize.product(p) for p in history.buy_again(s)])
+
+
+@api.get("/history/store-match")
+def store_matches():
+    """History products worth a look in the store being shopped: on sale there, or in an aisle the list walks.
+    The products only, no ratings or notes (fooddex.store_match)."""
+    with db().session() as s:
+        store = s.get(Store, request.args.get("store_id", type=int) or 0) or _raise(not_found("Store"))
+        found = store_match.matches(s, store, request.args.get("list_id", type=int))
+        return jsonify(
+            [
+                {
+                    "product": serialize.product(m.product),
+                    "reason": m.reason,
+                    "aisle_id": m.aisle.id if m.aisle else None,
+                    "aisle": m.aisle.name if m.aisle else None,
+                    "amount_cents": m.price.amount_cents if m.price else None,
+                }
+                for m in found
+            ]
+        )
 
 
 @api.get("/history/product/<int:pid>")
