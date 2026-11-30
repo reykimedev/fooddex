@@ -13,6 +13,7 @@ import { OpenedDays } from './OpenedDays';
 import { PriceCard } from './PriceCard';
 import { commitRemoval, RemoveForm } from './RemoveForm';
 import { SwipeRow, swipeColours } from './SwipeRow';
+import { useTabSwipe } from './tabSwipe';
 import { putOnList } from './toList';
 import { BatchPackages, batchSize, FillBar, OpenTwice, StockSheet } from './StockSheet';
 import { CategorySelect, LookPicker, ProductDetails, TypePicker } from './TypeScreen';
@@ -41,6 +42,7 @@ export function ItemScreen({ id }: { id: number }) {
   const [picking, setPicking] = useState(false);
   const [tab, setTab] = useState<'stock' | 'details' | 'prices'>('stock');
   const [batch, setBatch] = useState<StockItem | null>(null);
+  const swipeTabs = useTabSwipe(['stock', 'details', 'prices'] as const, tab, setTab);
   const refresh = () => qc.invalidateQueries();
   const [pulling, setPulling] = useState(false);
   const pull = () => { setPulling(true); void qc.invalidateQueries().finally(() => setPulling(false)); };
@@ -129,6 +131,7 @@ export function ItemScreen({ id }: { id: number }) {
         <Segmented value={tab} onChange={setTab} style={{ marginTop: 12 }}
           options={[['stock', t('item.tabStock'), total], ['details', t('item.tabDetails')], ['prices', t('item.tabPrices')]]} />
       </BackHeader>
+      <View {...swipeTabs} style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={[s.content, tab === 'stock' && { paddingBottom: 110 }]} refreshControl={<RefreshControl refreshing={pulling} onRefresh={pull} tintColor={accents.mint} />}>
         {tab === 'stock' && <>
 
@@ -208,6 +211,7 @@ export function ItemScreen({ id }: { id: number }) {
         </>}
         {tab === 'prices' && <PriceCard productId={id} />}
       </ScrollView>
+      </View>
       {/* How many at home, with minus and plus pinned at the bottom in thumb reach (#185). */}
       {tab === 'stock' && (
         <Card style={[s.row, { position: 'absolute', left: 16, right: 16, bottom: 12, justifyContent: 'space-between', borderWidth: 1, borderColor: dark.lineStrong, elevation: 4 }]}>
