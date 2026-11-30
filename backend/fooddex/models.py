@@ -420,6 +420,45 @@ class JobRun(Base):
     lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class Reminder(Owned, Base):
+    """Something one member should hear about (fooddex.reminders): out of it, running low, use it soon,
+    gone off, or a place check that is due. `key` names the thing, so the same one is never made twice.
+
+    Open while the reason lasts; `resolved_at` once it is gone (restocked, eaten, checked). It comes back
+    if the reason does. `notified_at`: a phone showed it. `dismissed_at`: the member put it away.
+    """
+
+    __tablename__ = "reminders"
+    __table_args__ = (UniqueConstraint("user_id", "key"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(20))  # out | low | expiring | expired | check
+    title: Mapped[str] = mapped_column(String(200))
+    # What the texts and a tap need: place, days left, how many, product / item / place id.
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    dismissed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ReminderSettings(Owned, Base):
+    """One member's reminder switches. No row: everything on, default times."""
+
+    __tablename__ = "reminder_settings"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    kinds: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # "Use soon" this many days before the best-before date.
+    expiring_days: Mapped[int] = mapped_column(Integer, default=2)
+    # Local times "HH:MM". No notifications from quiet_from to quiet_until (may span midnight).
+    quiet_from: Mapped[str | None] = mapped_column(String(5))
+    quiet_until: Mapped[str | None] = mapped_column(String(5))
+    # Set: one summary a day at this local time instead of each reminder as it comes.
+    digest_at: Mapped[str | None] = mapped_column(String(5))
+    last_digest_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class SyncState(Base):
     """One row per household: its change counter. Writers lock it, so revs become visible in order."""
 

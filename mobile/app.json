@@ -63,9 +63,11 @@
         "expo-notifications",
         {
           "icon": "./assets/android-icon-monochrome.png",
-          "color": "#116315"
+          "color": "#116315",
+          "defaultChannel": "reminders"
         }
       ],
+      "expo-background-task",
       "expo-font"
     ],
     "web": {

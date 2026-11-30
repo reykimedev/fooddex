@@ -12,6 +12,7 @@ import { CustomTypeExport } from './types.ts';
 import { AddressResult, Brand, OnlyHere, StoreRule, WhereToGet, type RuleInput } from './types.ts';
 import { Category } from './types.ts';
 import { HistoryEntry, StoreMatch } from './history.ts';
+import { NotifyResult, Reminder, ReminderSettings } from './reminders.ts';
 import { OffShareFields, OffSharePreview, OffShareResult } from './offShare.ts';
 
 /** What the item screen can change on a product (everything Open Food Facts filled in is editable). */
@@ -179,6 +180,14 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
       call(HistoryEntry, 'PUT', `/history/product/${productId}/rating`, r),
     setNeverBuy: (productId: number, never_buy: boolean) =>
       call(HistoryEntry, 'PUT', `/history/product/${productId}/never-buy`, { never_buy }),
+    // Reminders: this member's open ones, what the phone should show now, and the switches. Online only.
+    reminders: () => call(z.object({ reminders: z.array(Reminder), settings: ReminderSettings }), 'GET', '/reminders'),
+    /** What to show as notifications now; what comes back counts as shown. */
+    notifyReminders: () => call(NotifyResult, 'POST', '/reminders/notify'),
+    dismissReminder: (id: number) => call(none, 'POST', `/reminders/${id}/dismiss`),
+    dismissAllReminders: () => call(none, 'POST', '/reminders/dismiss'),
+    /** Fields left out stay; null turns quiet hours or the daily summary off. */
+    setReminderSettings: (r: Partial<ReminderSettings>) => call(ReminderSettings, 'PUT', '/reminders/settings', r),
 
     stock: (filter: { place_id?: number; product_id?: number } = {}) => {
       const q = new URLSearchParams(Object.entries(filter).map(([k, v]) => [k, String(v)]));
