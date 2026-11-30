@@ -283,6 +283,18 @@ def test_scan_suggests_the_type_from_categories(off_client):
     assert p["type_name_en"] == "Milk" and p["package_unit"] == "ml" and p["nutriscore"] == "b"
 
 
+def test_agar_agar_is_not_fish(off_client):
+    """Open Food Facts files seaweed under seafood; agar agar (#90) and nori must not land in Fish."""
+    client, products = off_client
+    seafood = ["en:plant-based-foods-and-beverages", "en:plant-based-foods", "en:seafood"]
+    products["76242090"] = {"product_name": "Agar Agar", "categories_tags": [*seafood, "en:seaweeds", "en:agar-agar"]}
+    products["7610000000009"] = {"product_name": "Nori", "categories_tags": [*seafood, "en:seaweeds"]}
+    nori = client.get("/api/products/barcode/7610000000009").get_json()
+    assert nori["type_name_en"] == "Seaweed"
+    agar = client.get("/api/products/barcode/76242090").get_json()
+    assert agar["type_name_en"] == "Agar agar" and agar["category"] == "Baking"
+
+
 def test_scan_learns_from_what_the_household_did(off_client):
     """Someone moved an oat drink into Milk: the next oat drink goes there too."""
     client, products = off_client
