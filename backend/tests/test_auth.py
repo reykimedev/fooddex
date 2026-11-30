@@ -6,7 +6,7 @@ from tests.conftest import OWNER, TEST_DB
 
 def test_everything_needs_sign_in(anon):
     assert anon.get("/api/places").status_code == 401
-    assert anon.get("/api/auth/status").get_json() == {"setup_needed": True}
+    assert anon.get("/api/auth/status").get_json()["setup_needed"] is True
 
 
 def test_setup_only_once(client, app):
@@ -14,7 +14,7 @@ def test_setup_only_once(client, app):
     other.environ_base["HTTP_X_FOODDEX"] = "1"
     r = other.post("/api/auth/setup", json=OWNER | {"username": "intruder"})
     assert r.status_code == 409
-    assert other.get("/api/auth/status").get_json() == {"setup_needed": False}
+    assert other.get("/api/auth/status").get_json()["setup_needed"] is False
 
 
 def test_setup_signs_in_owner(client):
@@ -93,7 +93,7 @@ def test_proxy_hops_read_the_client_address():
 
 def test_expired_session(client, app):
     db = app.extensions["fooddex_db"]
-    with db.session() as s:
+    with db.session(1) as s:
         for sess in s.query(AuthSession):
             sess.expires_at = datetime.now(UTC) - timedelta(minutes=1)
     assert client.get("/api/places").status_code == 401

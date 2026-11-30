@@ -19,15 +19,14 @@ def create_app(settings: Settings | None = None, create_tables: bool = False) ->
     app.extensions["fooddex_settings"] = cfg
     app.extensions["fooddex_db"] = database = Database(cfg.database_url)
     if create_tables:
-        from fooddex.catalog import sync_catalog
+        from fooddex import households
 
         Base.metadata.create_all(database.engine)
-        with database.session() as s:
-            sync_catalog(s)
-            if cfg.builtin_stores:
-                from fooddex.builtin_stores import sync_builtin_chains
-
-                sync_builtin_chains(s)
+        # A fresh database starts with one household; the first owner to set up takes it.
+        if not database.household_ids():
+            with database.session(None) as s:
+                households.create(s, cfg)
+        households.update_all(database, cfg)
     _json_logs()
 
     from fooddex import auth

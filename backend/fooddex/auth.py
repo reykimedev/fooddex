@@ -17,6 +17,7 @@ from pydantic import Field
 from sqlalchemy import func, select
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from fooddex import households
 from fooddex.api import api, body, db, settings
 from fooddex.errors import ApiError
 from fooddex.models import AuthSession, Invite, User
@@ -24,7 +25,7 @@ from fooddex.schemas import In
 
 COOKIE = "fooddex_session"
 CSRF_HEADER = "X-Fooddex"
-PUBLIC = {"api.auth_status", "api.setup", "api.login", "api.accept_invite", "api.photo"}
+PUBLIC = {"api.auth_status", "api.setup", "api.signup", "api.login", "api.accept_invite", "api.photo"}
 audit = logging.getLogger("fooddex.audit")
 
 
@@ -70,7 +71,7 @@ def _user(u: User) -> dict:
     return {"id": u.id, "username": u.username, "display_name": u.display_name, "role": u.role}
 
 
-# Failed sign-ins per address, kept in memory (one process per household is the normal case).
+# Failed sign-ins per address and account, kept in memory (one server process is the normal case).
 _failures: dict[str, deque[float]] = defaultdict(deque)
 
 
@@ -110,10 +111,14 @@ def _users_exist(s) -> bool:
     return bool(s.scalar(select(func.count(User.id))))
 
 
+class SignupIn(SetupIn):
+    household_name: str = Field(default="Home", min_length=1, max_length=80)
+
+
 @api.get("/auth/status")
 def auth_status():
     with db().session() as s:
-        return jsonify(setup_needed=not _users_exist(s))
+        return jsonify(setup_needed=not _users_exist(s), signup_open=settings().signup == "open")
 
 
 @api.post("/auth/setup")
@@ -123,7 +128,9 @@ def setup():
     with db().session() as s:
         if _users_exist(s):
             raise ApiError(409, "setup_done", "Fooddex is already set up. Sign in instead.")
+        home = households.for_new_owner(s, settings())
         u = User(
+            household_id=home.id,
             username=data.username.lower(),
             display_name=data.display_name,
             password_hash=generate_password_hash(data.password),
@@ -132,6 +139,37 @@ def setup():
         s.add(u)
         s.flush()
         audit.info("setup owner", extra={"audit": True, "user": u.id})
+        return _start_session(s, u, data.client), 201
+
+
+@api.post("/auth/signup")
+def signup():
+    """A new household with its owner, on a server that takes sign-ups (FOODDEX_SIGNUP=open).
+
+    Others join an existing household by invite link, never here. Counted like failed sign-ins per address,
+    so one address can't make households in bulk.
+    """
+    if settings().signup != "open":
+        raise ApiError(403, "signup_closed", "This server doesn't take new households. Ask for an invite link.")
+    data = body(SignupIn)
+    key = f"signup:{request.remote_addr or '?'}"
+    if _limited(key):
+        raise ApiError(429, "too_many_attempts", "Too many new households from here. Wait 15 minutes.")
+    with db().session() as s:
+        if s.scalar(select(User).where(User.username == data.username.lower())):
+            raise ApiError(409, "username_taken", "That username is taken")
+        _failures[key].append(time.monotonic())
+        home = households.create(s, settings(), name=data.household_name.strip())
+        u = User(
+            household_id=home.id,
+            username=data.username.lower(),
+            display_name=data.display_name,
+            password_hash=generate_password_hash(data.password),
+            role="owner",
+        )
+        s.add(u)
+        s.flush()
+        audit.info("signup", extra={"audit": True, "user": u.id, "household": home.id})
         return _start_session(s, u, data.client), 201
 
 
@@ -282,6 +320,7 @@ def accept_invite():
         if s.scalar(select(User).where(User.username == data.username.lower())):
             raise ApiError(409, "username_taken", "That username is taken")
         u = User(
+            household_id=inv.household_id,
             username=data.username.lower(),
             display_name=data.display_name,
             password_hash=generate_password_hash(data.password),
@@ -316,6 +355,8 @@ def register(app: Flask) -> None:
                 sess.expires_at = renew
             g.user = _user(sess.user)
             g.session_id = sess.id
+            # From here on, every database session in this request sees only this household (fooddex.db).
+            g.household_id = sess.user.household_id
         return None
 
     @app.after_request

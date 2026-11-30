@@ -38,6 +38,8 @@ at local times in `FOODDEX_TIMEZONE` (default `Europe/Zurich`). To run them from
 SQLite is enough for one household at home. A server for several households runs on Postgres 16 or later:
 `docker compose -f compose.postgres.yaml up -d`, or point `FOODDEX_DATABASE_URL` at your own database
 (`postgresql+psycopg://user:password@host:5432/fooddex`). The server creates its tables on start.
+With `FOODDEX_SIGNUP=open` anyone can sign up and gets a household of their own; by default only the first
+owner sets up, and everyone else joins by invite link.
 
 ## Develop
 

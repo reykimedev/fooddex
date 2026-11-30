@@ -25,20 +25,24 @@ def migrate() -> None:
     cfg.set_main_option("script_location", str(root / "migrations"))
     cfg.set_main_option("sqlalchemy.url", Settings().database_url)
     command.upgrade(cfg, "head")
-    from fooddex.catalog import sync_catalog
+    from fooddex import households
 
-    with Database(Settings().database_url).session() as s:
-        sync_catalog(s)
-        if Settings().builtin_stores:
-            from fooddex.builtin_stores import sync_builtin_chains
-
-            sync_builtin_chains(s)
+    settings = Settings()
+    households.update_all(Database(settings.database_url), settings)
 
 
 def seed() -> None:
-    db = Database(Settings().database_url)
+    """Sample data for the first household; makes one (owner set up later in the app) if there is none."""
+    from fooddex import households
+
+    settings = Settings()
+    db = Database(settings.database_url)
     today = date.today()
-    with db.session() as s:
+    ids = db.household_ids()
+    if not ids:
+        with db.session(None) as s:
+            ids = [households.create(s, settings).id]
+    with db.session(ids[0]) as s:
         if s.scalar(select(Place.id)):
             print("Database is not empty, nothing added.")
             return
