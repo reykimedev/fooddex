@@ -38,6 +38,7 @@ export type ActionData = {
     icon?: string | null;
     colour?: string | null;
     min_stock?: number;
+    min_fill?: number;
     auto_list?: boolean;
     list_uid?: string | null;
     type_uid?: string | null;
@@ -48,6 +49,7 @@ export type ActionData = {
     icon?: string | null;
     colour?: string | null;
     min_stock?: number;
+    min_fill?: number;
     auto_list?: boolean;
     favourite?: boolean;
     list_uid?: string | null;
@@ -129,6 +131,7 @@ type TypeFields = {
   off_tags?: string[];
   tags?: string[];
   min_stock?: number;
+  min_fill?: number;
   auto_list?: boolean;
 };
 
@@ -191,10 +194,17 @@ export function typeByName(t: Tables, name: string): TypeRow | undefined {
 
 const keepShown = (labels: string[] | undefined) => (labels ?? []).filter((l) => l in shownLabels);
 
-function rule(autoList: boolean | undefined, minStock: number, left: number): 'used_up' | 'restock' | null {
+/** How much is left in packages, an open one counted by how full it is (as services._level). */
+function level(rows: StockRow[]): number {
+  return rows.reduce((sum, s) => sum + s.quantity - (s.fill_percent != null && s.quantity > 0 ? (100 - s.fill_percent) / 100 : 0), 0);
+}
+
+function rule(autoList: boolean | undefined, minStock: number, left: number, minFill = 0, fill?: number): 'used_up' | 'restock' | null {
   if (autoList === false) return null;
   if (left <= 0) return 'used_up';
   if (minStock && left <= minStock) return 'restock';
+  // "Below 20 %": the open one is down to the item's fill level (#92).
+  if (minFill && fill !== undefined && fill <= minFill / 100) return 'restock';
   return null;
 }
 
@@ -407,6 +417,7 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
         icon: d.icon ?? null,
         colour: d.colour ?? null,
         min_stock: d.min_stock ?? 0,
+        min_fill: d.min_fill ?? 0,
         auto_list: d.auto_list ?? true,
         list_uid: ref(d.list_uid),
         source: 'manual',
@@ -446,6 +457,7 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
         tags: tidyTags(d.tags ?? []),
         form: d.form ?? null,
         min_stock: d.min_stock ?? 0,
+        min_fill: d.min_fill ?? 0,
         auto_list: d.auto_list ?? true,
         list_uid: ref(d.list_uid),
         preferred_product_uid: null,
@@ -601,9 +613,10 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
       const product = t.products[item.product_uid];
       if (!product) return;
       const left = inStock(t, product.uid);
+      const fill = level(Object.values(t.stock).filter((x) => x.product_uid === product.uid));
       const type = product.type_uid ? t.types[product.type_uid] : undefined;
       if (!type || type.hidden) {
-        const reason = rule(product.auto_list, product.min_stock, left);
+        const reason = rule(product.auto_list, product.min_stock, left, product.min_fill, fill);
         const listUid = restockList(t, product);
         if (!reason || !listUid || !d.entry_uid) return;
         const open = Object.values(t.entries).some((e) => e.list_uid === listUid && e.product_uid === product.uid && !e.done);
@@ -626,9 +639,10 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
       }
       // Two rules (as services.use): the type's, all its products counting, and the product's own.
       const entryUid = d.entry_uid ?? null;
-      const typeReason = rule(type.auto_list, type.min_stock, typeInStock(t, type.uid));
+      const typeLevel = level(Object.values(t.stock).filter((x) => t.products[x.product_uid]?.type_uid === type.uid));
+      const typeReason = rule(type.auto_list, type.min_stock, typeInStock(t, type.uid), type.min_fill, typeLevel);
       const added = typeReason ? putTypeOnList(t, type, typeReason, null, entryUid) : null;
-      const ownReason = rule(product.auto_list, product.min_stock, left);
+      const ownReason = rule(product.auto_list, product.min_stock, left, product.min_fill, fill);
       if (ownReason) putTypeOnList(t, type, ownReason, product, added ? null : entryUid);
       return;
     }

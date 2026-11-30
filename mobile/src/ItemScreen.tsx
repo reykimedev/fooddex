@@ -9,6 +9,7 @@ import { api } from './api';
 import { FavouriteStar } from './Favourites';
 import { ItemIdentity } from './ItemIdentity';
 import { useNav } from './nav';
+import { MinFill } from './MinFill';
 import { OpenedDays } from './OpenedDays';
 import { PriceCard } from './PriceCard';
 import { commitRemoval, RemoveForm } from './RemoveForm';
@@ -84,7 +85,7 @@ export function ItemScreen({ id }: { id: number }) {
     onSuccess: () => { setAdded(null); refresh(); },
   });
   const update = useMutation({
-    mutationFn: (patch: { min_stock?: number; auto_list?: boolean; type_id?: number | null; opened_days?: number | null; favourite?: boolean }) => api.updateProduct(id, patch),
+    mutationFn: (patch: { min_stock?: number; min_fill?: number; auto_list?: boolean; type_id?: number | null; opened_days?: number | null; favourite?: boolean }) => api.updateProduct(id, patch),
     onSuccess: refresh,
   });
 
@@ -199,6 +200,8 @@ export function ItemScreen({ id }: { id: number }) {
             </View>
             <Stepper value={p.min_stock} onMinus={() => update.mutate({ min_stock: Math.max(0, p.min_stock - 1) })} onPlus={() => update.mutate({ min_stock: p.min_stock + 1 })} />
           </View>
+          <View style={s.divider} />
+          <MinFill value={p.min_fill} onChange={(v) => update.mutate({ min_fill: v })} />
           <View style={s.divider} />
           <OpenedDays value={p.opened_days} onChange={(d) => update.mutate({ opened_days: d })}
             fallback={typeRule ?? p.opened_days_suggested} fallbackFrom={typeRule ? 'item' : 'storage'} />

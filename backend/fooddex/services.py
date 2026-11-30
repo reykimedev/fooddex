@@ -265,12 +265,33 @@ def suggest_listing(s: Session, product: Product, left: float, added: ListEntry 
     return {"product_id": product.id, "stars": round(avg, 1)} if avg is not None else None
 
 
-def _rule(auto_list: bool, min_stock: float, left: float) -> str | None:
+def _level(batches: list[StockItem]) -> float:
+    """How much is left in packages, an open one counted by how full it is: 1 full and 1 at 30 % is 1.3."""
+    return sum(b.quantity for b in batches) - sum(
+        (100 - b.fill_percent) / 100 for b in batches if b.fill_percent is not None and b.quantity > 0
+    )
+
+
+def product_level(s: Session, product_id: int) -> float:
+    return _level(list(s.scalars(select(StockItem).where(StockItem.product_id == product_id))))
+
+
+def type_level(s: Session, type_id: int) -> float:
+    """Every product of the type together, open ones by their fill level (see `_level`)."""
+    q = select(StockItem).join(Product, StockItem.product_id == Product.id).where(Product.type_id == type_id)
+    return _level(list(s.scalars(q)))
+
+
+def _rule(auto_list: bool, min_stock: float, left: float, min_fill: int = 0, level: float | None = None) -> str | None:
+    """Why it goes on the list, if it does: the last one is gone, the minimum count is reached, or the
+    open one is down to the fill level ("below 20 %": the last bottle is a fifth full, #92)."""
     if not auto_list:
         return None
     if left <= 0:
         return "used_up"
     if min_stock and left <= min_stock:
+        return "restock"
+    if min_fill and level is not None and level <= min_fill / 100:
         return "restock"
     return None
 
@@ -290,15 +311,23 @@ def use(s: Session, item: StockItem, amount: float, entry_uid: str | None = None
     elif item.fill_percent is not None and amount >= 1:
         item.fill_percent = None  # the open one is used up, the next is full
     s.flush()
+    return restock(s, product, entry_uid)
+
+
+def restock(s: Session, product: Product, entry_uid: str | None = None) -> tuple[float, ListEntry | None]:
+    """After stock went down (used, or the open one got emptier): the list rules, as in `use`.
+
+    Returns (left, the entry it added). Nothing is added twice: an open entry for it stays the only one.
+    """
     left = in_stock(s, product.id)
     t = product.type
     if t is None or t.hidden:
-        reason = _rule(product.auto_list, product.min_stock, left)
+        reason = _rule(product.auto_list, product.min_stock, left, product.min_fill, product_level(s, product.id))
         return left, put_on_list(s, product, reason, entry_uid) if reason else None
     added = None
-    if reason := _rule(t.auto_list, t.min_stock, type_in_stock(s, t.id)):
+    if reason := _rule(t.auto_list, t.min_stock, type_in_stock(s, t.id), t.min_fill, type_level(s, t.id)):
         added = put_type_on_list(s, t, reason, uid=entry_uid)
-    if reason := _rule(product.auto_list, product.min_stock, left):
+    if reason := _rule(product.auto_list, product.min_stock, left, product.min_fill, product_level(s, product.id)):
         added = put_type_on_list(s, t, reason, product, entry_uid if added is None else None) or added
     return left, added
 

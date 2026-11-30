@@ -10,6 +10,7 @@ import { api, onWeb } from './api';
 import { FavouriteStar } from './Favourites';
 import { Ingredients } from './Ingredients';
 import { useNav } from './nav';
+import { MinFill } from './MinFill';
 import { OpenedDays } from './OpenedDays';
 import { SoldAt } from './SoldAt';
 import { storage } from './storage';
@@ -401,6 +402,8 @@ export function TypeScreen({ id }: { id: number }) {
             </View>
             <Stepper value={x.min_stock} onMinus={() => update.mutate({ min_stock: Math.max(0, x.min_stock - 1) })} onPlus={() => update.mutate({ min_stock: x.min_stock + 1 })} />
           </View>
+          <View style={s.divider} />
+          <MinFill value={x.min_fill} onChange={(v) => update.mutate({ min_fill: v })} />
           <View style={s.divider} />
           <OpenedDays value={x.opened_days} onChange={(d) => update.mutate({ opened_days: d })} />
         </Card>

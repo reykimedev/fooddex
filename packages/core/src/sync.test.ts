@@ -371,6 +371,16 @@ test('any milk counts: the type goes on the list only when none is left', () => 
   assert.equal(t.entries.e2.product_uid, null);
 });
 
+test('offline, the last open milk below the fill level puts Milk on the list (#92)', () => {
+  const t = kitchen();
+  t.types.milk = { ...t.types.milk, min_fill: 30 };
+  t.stock.a = { ...stockRow('a', 'whole'), fill_percent: 25 };
+  t.stock.b = stockRow('b', 'uht');
+  applyLocal(t, action('stock.use', 'b', { amount: 1, entry_uid: 'e1' }), {});
+  assert.equal(t.entries.e1.type_uid, 'milk');
+  assert.equal(t.entries.e1.reason, 'restock');
+});
+
 test("a product's own rule links that exact product, with its shown labels", () => {
   const t = kitchen();
   t.products.light = productRow('light', 'Mayonnaise light', 'mayo');

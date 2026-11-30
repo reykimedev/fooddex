@@ -298,8 +298,11 @@ def update_stock(sid: int):
     data = body(schemas.StockPatch)
     with db().session() as s:
         item = s.get(StockItem, sid) or _raise(not_found("Stock item"))
-        services.update_stock(item, data.model_dump(exclude_unset=True))
+        fields = data.model_dump(exclude_unset=True)
+        services.update_stock(item, fields)
         s.flush()
+        if "fill_percent" in fields:
+            services.restock(s, item.product)  # "below 20 %" puts it on the list (#92)
         s.refresh(item)
         return jsonify(serialize.stock(item))
 

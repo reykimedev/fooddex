@@ -100,6 +100,9 @@ class ItemType(Synced, Base):
     # The household's own tags to group and filter by ("Raclette", "BBQ", "Cleaning"), as typed.
     tags: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
     min_stock: Mapped[float] = mapped_column(Float, default=0)
+    # Restock by fill level: when all its products together, the open one counted by how full it is,
+    # come to this percent of one package (20: the last bottle is a fifth full). 0: off (#92).
+    min_fill: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # On by default: when the last one of any kind is used, the type goes on the list.
     auto_list: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     list_id: Mapped[int | None] = mapped_column(ForeignKey("shopping_lists.id", ondelete="SET NULL"))
@@ -141,6 +144,8 @@ class Product(Synced, Base):
     image_url: Mapped[str | None] = mapped_column(String(500))
     # Restock: when stock falls to this, the product goes on its list.
     min_stock: Mapped[float] = mapped_column(Float, default=0)
+    # Restock by fill level: the open one counted by how full it is (see ItemType.min_fill). 0: off.
+    min_fill: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # Put it on the shopping list when the last one is used (or the minimum is reached).
     auto_list: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     list_id: Mapped[int | None] = mapped_column(ForeignKey("shopping_lists.id", ondelete="SET NULL"))
