@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from fooddex import services
+from fooddex import due, services
 from fooddex.config import Settings
 from fooddex.db import HOUSEHOLD
 from fooddex.jobs import job
@@ -91,6 +91,8 @@ def reasons(s: Session, now: datetime, tz: ZoneInfo, expiring_days: int) -> list
                     "place": b.place.name,
                     "days_left": days,
                     "expires_on": b.expires_on.isoformat(),
+                    # What to use first among them (fooddex.due): an opened one before a closed one.
+                    "due": due.score(b, today),
                 },
             )
         )
@@ -177,7 +179,15 @@ def open_reminders(s: Session, user_id: int) -> list[Reminder]:
             Reminder.user_id == user_id, Reminder.resolved_at.is_(None), Reminder.dismissed_at.is_(None)
         )
     )
-    return sorted(rows, key=lambda r: (rank.get(r.kind, 99), r.detail.get("expires_on") or "", r.title.lower()))
+    return sorted(
+        rows,
+        key=lambda r: (
+            rank.get(r.kind, 99),
+            -(r.detail.get("due") or 0),
+            r.detail.get("expires_on") or "",
+            r.title.lower(),
+        ),
+    )
 
 
 def _aware(d: datetime | None) -> datetime | None:
