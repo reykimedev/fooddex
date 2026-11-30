@@ -347,6 +347,8 @@ function AddPanel({ list, text, onAdded, children }: { list: ListDetail | undefi
   // The item catalog (starter items and the household's own), so "beans" finds Beans without a scan first.
   const types = useQuery({ queryKey: ['types', q], queryFn: () => api.types(q), enabled: !!q });
   const overview = useQuery({ queryKey: ['overview'], queryFn: api.overview });
+  // Online only; offline it simply shows nothing.
+  const again = useQuery({ queryKey: ['history', 'buy-again'], queryFn: api.buyAgain, retry: false });
   const entries = list?.groups.flatMap((g) => g.entries) ?? [];
   const openNames = new Set(entries.filter((e) => !e.done).map((e) => e.name.toLowerCase()));
   const openProducts = new Set(entries.filter((e) => !e.done && e.product_id != null).map((e) => e.product_id));
@@ -390,6 +392,12 @@ function AddPanel({ list, text, onAdded, children }: { list: ListDetail | undefi
     if (seen.has(k)) continue;
     seen.add(k);
     might.push({ key: `l${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: lookColour(p), sub: t('list.leftAtHome', { count: p.in_stock }), category: p.category, product_id: p.id });
+  }
+  for (const p of again.data ?? []) {
+    const k = p.name.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    might.push({ key: `a${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: lookColour(p), sub: t('list.buyAgain'), category: p.category, product_id: p.id });
   }
   for (const st of overview.data?.use_soon ?? []) {
     const k = st.product_name.toLowerCase();

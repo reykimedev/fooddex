@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, object_session
 
 from fooddex import availability as av
-from fooddex import history
+from fooddex import history, well_rated
 from fooddex.errors import ApiError
 from fooddex.models import Aisle, Category, ItemPlacement, ItemType, ListEntry, Product, ShoppingList, StockItem, Store
 from fooddex.off import FORM_CATEGORY, SHOWN_LABELS
@@ -222,7 +222,7 @@ def put_type_on_list(
             open_entry.form = open_entry.form or product.form
             open_entry.labels = open_entry.labels or shown_labels(product.labels)
         return None
-    linked = product or (s.get(Product, t.preferred_product_id) if t.preferred_product_id else None)
+    linked = product or preferred_product(s, t)
     e = ListEntry(
         list_id=list_id,
         type_id=t.id,
@@ -239,6 +239,25 @@ def put_type_on_list(
     listed(t)
     s.flush()
     return e
+
+
+def preferred_product(s: Session, t: ItemType) -> Product | None:
+    """The product a new entry for the type links to: the usual one, else the best-rated one (never a never-buy one)."""
+    usual = s.get(Product, t.preferred_product_id) if t.preferred_product_id else None
+    if usual and not well_rated.never_buy(s, usual.id):
+        return usual
+    return well_rated.best_of_type(s, t)
+
+
+def suggest_listing(s: Session, product: Product, left: float, added: ListEntry | None) -> dict | None:
+    """The last one of a well-rated product is gone but no rule put it on the list: offer to.
+
+    Not when something is already on the list for it (its own entry, or its type's).
+    """
+    if left > 0 or added is not None or on_list(s, product):
+        return None
+    avg = well_rated.rating(s, product)
+    return {"product_id": product.id, "stars": round(avg, 1)} if avg is not None else None
 
 
 def _rule(auto_list: bool, min_stock: float, left: float) -> str | None:
