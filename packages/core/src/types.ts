@@ -217,7 +217,9 @@ export const Overview = z.object({
 });
 export type Overview = z.infer<typeof Overview>;
 
-export const UseResult = z.object({ left: z.number(), added_to_list: ListEntry.nullable() });
+/** `suggest`: the last one of a well-rated product is gone and no rule listed it, so the app offers to (server only). */
+export const UseSuggestion = z.object({ product_id: z.number(), stars: z.number() });
+export const UseResult = z.object({ left: z.number(), added_to_list: ListEntry.nullable(), suggest: UseSuggestion.nullish() });
 export type UseResult = z.infer<typeof UseResult>;
 
 export const MergeResult = z.object({ stock: StockItem, added_to_list: ListEntry.nullable() });

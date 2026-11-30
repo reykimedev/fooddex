@@ -29,6 +29,8 @@ export function HomeScreen() {
   const refreshing = overview.isRefetching || places.isRefetching;
   const refresh = () => { void overview.refetch(); void places.refetch(); };
   const wide = useWide(); // the side menu already shows the name
+  // Three place cards a row on the phone, six on a wide window (#94).
+  const placeWidth = wide ? '15.6%' : '31.6%';
 
   return (
     <View style={s.screen}>
@@ -102,7 +104,7 @@ export function HomeScreen() {
             const subColour = p.use_soon_count > 0 ? accents.rose : checkDue(p) ? accents.butter : dark.muted;
             return (
               <Pressable key={p.id} onPress={() => nav.go({ name: 'place', id: p.id })} accessibilityRole="button"
-                style={({ pressed }) => ({ width: '31.6%', backgroundColor: dark.surface, borderRadius: radii.card, borderWidth: 1, borderColor: dark.line, borderTopWidth: 3, borderTopColor: c, padding: 10, gap: 4, opacity: pressed ? 0.75 : 1 })}>
+                style={({ pressed }) => ({ width: placeWidth, backgroundColor: dark.surface, borderRadius: radii.card, borderWidth: 1, borderColor: dark.line, borderTopWidth: 3, borderTopColor: c, padding: 10, gap: 4, opacity: pressed ? 0.75 : 1 })}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                   <Icon name={p.icon} size={20} color={c} />
                   <Text style={{ fontSize: 18, fontWeight: '700' }}>{itemsWithin(p, places.data ?? [])}</Text>
@@ -113,7 +115,7 @@ export function HomeScreen() {
             );
           })}
           <Pressable onPress={() => nav.go({ name: 'place', id: 0 })} accessibilityRole="button" accessibilityLabel={t('place.new')}
-            style={{ width: '31.6%', minHeight: 86, borderRadius: radii.card, borderWidth: 1.5, borderStyle: 'dashed', borderColor: dark.lineStrong, alignItems: 'center', justifyContent: 'center', gap: 4 }}>
+            style={{ width: placeWidth, minHeight: 86, borderRadius: radii.card, borderWidth: 1.5, borderStyle: 'dashed', borderColor: dark.lineStrong, alignItems: 'center', justifyContent: 'center', gap: 4 }}>
             <Glyph name="plus" size={20} color={dark.muted} />
             <Text style={{ fontSize: 12, color: dark.muted }}>{t('place.new')}</Text>
           </Pressable>
