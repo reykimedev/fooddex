@@ -13,7 +13,8 @@ def test_every_item_has_a_starter_category_and_names():
     keys = {c["key"]: c for c in STARTER}
     for item in ITEMS:
         assert item["category"] in keys, item["key"]
-        assert item["colour"] == keys[item["category"]]["colour"], item["key"]
+        if item["category"] != "Other":  # "Other" is grey, its items keep a colour of their own
+            assert item["colour"] == keys[item["category"]]["colour"], item["key"]
         assert item["en"].strip() and item["de"].strip(), item["key"]
 
 
