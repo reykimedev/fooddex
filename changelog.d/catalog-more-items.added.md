@@ -1,0 +1,1 @@
+The starter catalog has about 260 more items: more fruit, vegetables, spices, medicine and household items (cleaning vinegar among them), and new categories Clothes, Sport, Tech, Furniture, Hobby and Free time, each with its own icons.
