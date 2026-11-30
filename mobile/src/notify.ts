@@ -19,15 +19,19 @@ const CHANNEL = 'reminders';
 
 export const notificationsSupported = true;
 
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
-});
-
-// Defined at the top of the bundle, so Android can run it with the app closed.
-TaskManager.defineTask(TASK, async () => {
-  await checkReminders();
-  return BackgroundTask.BackgroundTaskResult.Success;
-});
+// At load time, so a failure here would stop the whole app from starting: reminders go quiet instead.
+try {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
+  });
+  // Defined at the top of the bundle, so Android can run it with the app closed.
+  TaskManager.defineTask(TASK, async () => {
+    await checkReminders();
+    return BackgroundTask.BackgroundTaskResult.Success;
+  });
+} catch (e) {
+  console.warn('[reminders] notifications unavailable', e);
+}
 
 async function channel(): Promise<void> {
   await Notifications.setNotificationChannelAsync(CHANNEL, {
@@ -103,8 +107,13 @@ export function useReminderNotifications(on: boolean, open: () => void): void {
     void notifyPermission().then((p) => { if (p === 'on') void startBackgroundCheck().catch(() => undefined); });
     void checkReminders();
     const app = AppState.addEventListener('change', (st) => st === 'active' && void checkReminders());
-    if (isReminder(Notifications.getLastNotificationResponse())) open();
-    const tap = Notifications.addNotificationResponseReceivedListener((r) => { if (isReminder(r)) open(); });
-    return () => { app.remove(); tap.remove(); };
+    let tap: { remove(): void } | undefined;
+    try {
+      if (isReminder(Notifications.getLastNotificationResponse())) open();
+      tap = Notifications.addNotificationResponseReceivedListener((r) => { if (isReminder(r)) open(); });
+    } catch (e) {
+      console.warn('[reminders] notification taps unavailable', e);
+    }
+    return () => { app.remove(); tap?.remove(); };
   }, [on]);
 }

@@ -4,12 +4,21 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine
 
 from fooddex.db import Base
 from tests.conftest import ON_POSTGRES, TEST_DB
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def test_one_migration_head():
+    # Two PRs that both take the next number leave two heads, and the server stops at start-up (migrate).
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    heads = ScriptDirectory.from_config(cfg).get_heads()
+    assert len(heads) == 1, f"migrations have {len(heads)} heads {heads}: merge main and renumber yours (AGENTS.md)"
 
 
 def test_migrations_match_models(tmp_path):

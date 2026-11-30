@@ -226,9 +226,14 @@ const notice = {
 
 if (canUpdate) {
   // While the app is open the card shows the same, so no banner, just the entry in the shade.
-  Notifications.setNotificationHandler({
-    handleNotification: async () => ({ shouldShowBanner: false, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
-  });
+  // At load time: a failure must not stop the app from starting.
+  try {
+    Notifications.setNotificationHandler({
+      handleNotification: async () => ({ shouldShowBanner: false, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
+    });
+  } catch (e) {
+    console.warn('[updates] notifications unavailable', e);
+  }
 }
 
 /**
