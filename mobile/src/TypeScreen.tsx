@@ -9,6 +9,7 @@ import { Image, Pressable, ScrollView, Share, View } from 'react-native';
 import { api, onWeb } from './api';
 import { Ingredients } from './Ingredients';
 import { useNav } from './nav';
+import { SoldAt } from './SoldAt';
 import {
   BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, Pill, s, SectionTitle, Segmented, Sheet, Stepper, Text, useWide,
 } from './ui';
@@ -457,7 +458,6 @@ export function ProductDetails({ product: p }: { product: Product }) {
     [t('details.serving'), x.serving_size],
     [t('details.origins'), x.origins],
     [t('details.ecoscore'), x.ecoscore ? x.ecoscore.toUpperCase() : null],
-    [t('details.stores'), x.stores],
   ];
   rows.unshift(...more.filter((r): r is [string, string] => !!r[1]));
   const otherLabels = p.labels.filter((l) => !(l in shownLabels));
@@ -521,6 +521,7 @@ export function ProductDetails({ product: p }: { product: Product }) {
             ))}
           </View>
         )}
+        <SoldAt product={p} />
         {p.source === 'off' && <Text style={[s.muted, { fontSize: 12 }]}>{t('details.source')}</Text>}
         {photos.length > 0 && <Text style={[s.muted, { fontSize: 12 }]}>{t('details.photoSource')}</Text>}
       </Card>
