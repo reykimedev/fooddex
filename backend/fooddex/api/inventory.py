@@ -261,7 +261,14 @@ def use_stock(sid: int):
     with db().session() as s:
         item = s.get(StockItem, sid) or _raise(not_found("Stock item"))
         left, added = services.use(s, item, data.amount)
-        return jsonify({"left": left, "added_to_list": serialize.entry(added) if added else None})
+        return jsonify(
+            {
+                "left": left,
+                "added_to_list": serialize.entry(added) if added else None,
+                # Well rated but not put on the list by a rule: the app offers to.
+                "suggest": services.suggest_listing(s, item.product, left, added),
+            }
+        )
 
 
 @api.delete("/stock/<int:sid>")

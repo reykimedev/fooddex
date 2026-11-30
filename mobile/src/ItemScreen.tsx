@@ -1,5 +1,5 @@
 import {
-  accents, categoryColour, dark, expiryColour, expiryKey, itemIcon, radii, suggestIcon, type Colour, type ListEntry, type Product, type StockItem,
+  accents, brand, categoryColour, dark, expiryColour, expiryKey, itemIcon, radii, suggestIcon, type Colour, type ListEntry, type Product, type StockItem,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -9,6 +9,7 @@ import { api } from './api';
 import { ItemIdentity } from './ItemIdentity';
 import { useNav } from './nav';
 import { PriceCard } from './PriceCard';
+import { putOnList } from './toList';
 import { BatchPackages, batchSize, FillBar, OpenTwice, StockSheet } from './StockSheet';
 import { CategorySelect, LookPicker, ProductDetails, TypePicker } from './TypeScreen';
 import {
@@ -30,6 +31,8 @@ export function ItemScreen({ id }: { id: number }) {
   const places = useQuery({ queryKey: ['places'], queryFn: api.places });
   const overview = useQuery({ queryKey: ['overview'], queryFn: api.overview });
   const [added, setAdded] = useState<ListEntry | null>(null);
+  // The last one of a well-rated product is gone and no rule listed it: offer to.
+  const [rated, setRated] = useState<number | null>(null);
   const [editing, setEditing] = useState(false);
   const [picking, setPicking] = useState(false);
   const [tab, setTab] = useState<'stock' | 'details' | 'prices'>('stock');
@@ -43,8 +46,9 @@ export function ItemScreen({ id }: { id: number }) {
   const usable = batches.find((b) => b.quantity > 0);
   const use = useMutation({
     mutationFn: () => api.useStock(usable!.id, 1),
-    onSuccess: (r) => { setAdded(r.added_to_list); refresh(); },
+    onSuccess: (r) => { setAdded(r.added_to_list); setRated(r.suggest?.stars ?? null); refresh(); },
   });
+  const listAgain = useMutation({ mutationFn: () => putOnList(id), onSuccess: refresh });
   const add = useMutation({
     mutationFn: () => {
       const target = first ?? null;
@@ -122,6 +126,18 @@ export function ItemScreen({ id }: { id: number }) {
               <Text style={{ fontWeight: '700', color: accents.mint }}>{t(added.reason === 'restock' ? 'item.belowMin' : 'item.lastUsed')}</Text> {t('item.addedToList')}
             </Text>
             <Pressable onPress={() => undo.mutate()} hitSlop={8}><Text style={{ color: accents.mint, fontWeight: '700' }}>{t('common.undo')}</Text></Pressable>
+          </View>
+        )}
+
+        {rated !== null && (
+          <View style={{ backgroundColor: brand.greenDeep, borderRadius: radii.card, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Glyph name={listAgain.isSuccess ? 'check' : 'list'} size={18} color={accents.mint} />
+            <Text style={{ flex: 1, fontSize: 14 }}>{listAgain.isSuccess ? t('item.ratedAdded') : t('item.ratedAgain', { stars: rated })}</Text>
+            {!listAgain.isSuccess && (
+              <Pressable onPress={() => listAgain.mutate()} disabled={listAgain.isPending} hitSlop={8} accessibilityRole="button">
+                <Text style={{ color: accents.mint, fontWeight: '700' }}>{t('item.ratedAdd')}</Text>
+              </Pressable>
+            )}
           </View>
         )}
 

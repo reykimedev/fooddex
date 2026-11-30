@@ -66,10 +66,10 @@ export function PlaceScreen({ id }: { id: number }) {
   const places = useQuery({ queryKey: ['places'], queryFn: api.places });
   const refresh = () => qc.invalidateQueries();
   // Taking the last one leaves the row at 0 and asks: on the shopping list, or out of here?
-  const [usedUp, setUsedUp] = useState<{ item: StockItem; listed: ListEntry | null } | null>(null);
+  const [usedUp, setUsedUp] = useState<{ item: StockItem; listed: ListEntry | null; stars?: number } | null>(null);
   const use = useMutation({
     mutationFn: (i: StockItem) => api.useStock(i.id, 1),
-    onSuccess: (r, i) => { refresh(); if (i.quantity <= 1) setUsedUp({ item: i, listed: r.added_to_list }); },
+    onSuccess: (r, i) => { refresh(); if (i.quantity <= 1) setUsedUp({ item: i, listed: r.added_to_list, stars: r.suggest?.stars }); },
   });
   const minus = (i: StockItem) => (i.quantity > 0 ? use.mutate(i) : setUsedUp({ item: i, listed: null }));
   const [removing, setRemoving] = useState(false);
@@ -248,7 +248,7 @@ export function PlaceScreen({ id }: { id: number }) {
         )}
       </Sheet>
       <Sheet open={usedUp !== null} onClose={() => setUsedUp(null)}>
-        {usedUp && <UsedUpForm item={usedUp.item} listed={usedUp.listed} onDone={() => { setUsedUp(null); refresh(); }} />}
+        {usedUp && <UsedUpForm item={usedUp.item} listed={usedUp.listed} stars={usedUp.stars} onDone={() => { setUsedUp(null); refresh(); }} />}
       </Sheet>
       <Sheet open={loose} onClose={() => setLoose(false)}>
         {loose && <LooseForm placeId={p.id} onDone={(added) => { setLoose(false); if (added) refresh(); }} />}
@@ -261,8 +261,8 @@ export function PlaceScreen({ id }: { id: number }) {
 }
 
 /** A box inside a place (Freezer drawer 2, Top shelf): name, icon, colour. Opens the new box, ready to scan into or label. */
-/** The last one is gone: put it on the shopping list, take it out of here, or keep it here at 0. */
-function UsedUpForm({ item, listed, onDone }: { item: StockItem; listed: ListEntry | null; onDone: () => void }) {
+/** The last one is gone: put it on the shopping list, take it out of here, or keep it here at 0. Well rated (`stars`): the list comes first. */
+function UsedUpForm({ item, listed, stars, onDone }: { item: StockItem; listed: ListEntry | null; stars?: number; onDone: () => void }) {
   const { t } = useTranslation();
   const toList = useMutation({ mutationFn: () => putOnList(item.product_id) });
   const remove = useMutation({ mutationFn: () => api.deleteStock(item.id), onSuccess: onDone });
@@ -270,7 +270,7 @@ function UsedUpForm({ item, listed, onDone }: { item: StockItem; listed: ListEnt
   return (
     <>
       <Text style={s.h2}>{t('place.usedUp', { name: item.product_name })}</Text>
-      <Text style={s.muted}>{onList ? t('place.usedUpListed', { name: onList.name }) : t('place.usedUpHint')}</Text>
+      <Text style={s.muted}>{onList ? t('place.usedUpListed', { name: onList.name }) : stars ? t('place.usedUpRated', { stars }) : t('place.usedUpHint')}</Text>
       {!onList && <Button icon="list" label={t('place.usedUpToList')} disabled={toList.isPending} onPress={() => toList.mutate()} />}
       <Button kind={onList ? 'primary' : 'quiet'} icon="trash" label={t('place.usedUpRemove')} disabled={remove.isPending} onPress={() => remove.mutate()} />
       <Button kind="quiet" label={t('place.usedUpKeep')} onPress={onDone} />
