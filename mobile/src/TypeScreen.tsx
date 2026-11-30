@@ -5,7 +5,7 @@ import {
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, Image, Pressable, ScrollView, Share, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, FlatList, Image, Pressable, ScrollView, Share, useWindowDimensions, View } from 'react-native';
 import { api, onWeb } from './api';
 import { FavouriteStar } from './Favourites';
 import { Ingredients } from './Ingredients';
@@ -125,6 +125,13 @@ export function LookTile({ icon, colour, size = 40, onPress, label }: { icon: st
 
 const CLOSED_KEY = 'fooddex.catalogClosed';
 
+/** One row of a catalog pane; `top` is the space above it. */
+type PaneRow =
+  | { key: string; kind: 'heading'; title: string; colour: string; count: number; top: number }
+  | { key: string; kind: 'tiles'; list: ItemType[]; top: number }
+  | { key: string; kind: 'export'; top: number }
+  | { key: string; kind: 'product'; p: Product; first: boolean; last: boolean; top: number };
+
 /**
  * The catalog in two tabs: Items (Milk, Mustard, the household's own) as tiles by category, like the list
  * mockup, your own first; and Products, every exact product by category, each opening its product page.
@@ -181,8 +188,10 @@ export function CatalogScreen() {
   const room = Math.min(1240, screen - 248) - 28;
   const cols = wide ? Math.max(8, Math.floor((room + 8) / 104)) : 4;
   const tile = wide ? (room - 8 * (cols - 1)) / cols : '23.4%';
-  const tiles = (list: ItemType[]) => (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+  // One row of tiles. The grid is cut into rows of `cols` so the list below only draws the rows near
+  // the screen (about a thousand tiles otherwise, drawn all at once on every visit).
+  const tileRow = (list: ItemType[]) => (
+    <View style={{ flexDirection: 'row', gap: 6 }}>
       {list.map((x) => {
         const c = accents[typeColour(x)];
         return (
@@ -198,6 +207,12 @@ export function CatalogScreen() {
       })}
     </View>
   );
+  /** A category's heading, then its tiles in rows of `cols` (8 below the heading, 6 between rows, as before). */
+  const tileSection = (rows: PaneRow[], title: string, colour: string, list: ItemType[]) => {
+    rows.push({ key: `h:${title}`, kind: 'heading', title, colour, count: list.length, top: 14 });
+    if (!isOpen(title)) return;
+    for (let n = 0; n < list.length; n += cols) rows.push({ key: `t:${title}:${n}`, kind: 'tiles', list: list.slice(n, n + cols), top: n ? 6 : 8 });
+  };
   const heading = (title: string, colour: string, count?: number) => (
     <Pressable onPress={() => toggle(title)} hitSlop={6} accessibilityRole="button" accessibilityState={{ expanded: isOpen(title) }}
       style={[s.row, { gap: 8, minHeight: 28 }]}>
@@ -221,6 +236,48 @@ export function CatalogScreen() {
       })}
     </ScrollView>
   );
+  // Both panes are flat lists of rows (headings, rows of tiles, product rows) so only what is near the
+  // screen gets drawn; the filters and chips on top stay drawn, being the list's header.
+  const itemRows: PaneRow[] = [];
+  if (own.length > 0 && !only) {
+    tileSection(itemRows, t('catalog.own'), accents.mint, own);
+    if (!q && isOpen(t('catalog.own')) && me.data?.user.role === 'owner') itemRows.push({ key: 'export', kind: 'export', top: 14 });
+  }
+  for (const cat of shownCats([...groups.keys()])) tileSection(itemRows, cat, accents[categoryColour(cat)], groups.get(cat)!);
+  const productRows: PaneRow[] = [];
+  for (const g of pgroups) {
+    if (only && g.category !== only) continue;
+    productRows.push({ key: `h:${g.category}`, kind: 'heading', title: g.category, colour: accents[categoryColour(g.category)], count: g.products.length, top: 14 });
+    if (isOpen(g.category)) {
+      g.products.forEach((p, n) => productRows.push({ key: `p:${p.id}`, kind: 'product', p, first: n === 0, last: n === g.products.length - 1, top: n ? 0 : 8 }));
+    }
+  }
+  const renderRow = ({ item: r }: { item: PaneRow }) => {
+    if (r.kind === 'heading') return <View style={{ marginTop: r.top }}>{heading(r.title, r.colour, r.count)}</View>;
+    if (r.kind === 'tiles') return <View style={{ marginTop: r.top }}>{tileRow(r.list)}</View>;
+    if (r.kind === 'export') {
+      return (
+        <View style={{ gap: 6, marginTop: r.top }}>
+          <Button kind="quiet" icon="link" label={t('catalog.export')} disabled={share.isPending} onPress={() => share.mutate()} />
+          <Text style={s.muted}>{share.isError ? t('common.error') : t('catalog.exportHint')}</Text>
+        </View>
+      );
+    }
+    // A product row is one slice of the category's card: the first has its top edge, the last its bottom.
+    return (
+      <View style={[s.card, { marginTop: r.top, gap: 0, paddingVertical: 0, borderTopWidth: r.first ? 1 : 0, borderBottomWidth: r.last ? 1 : 0,
+        paddingTop: r.first ? 4 : 0, paddingBottom: r.last ? 4 : 0,
+        borderTopLeftRadius: r.first ? radii.card : 0, borderTopRightRadius: r.first ? radii.card : 0,
+        borderBottomLeftRadius: r.last ? radii.card : 0, borderBottomRightRadius: r.last ? radii.card : 0 }]}>
+        <ProductRow p={r.p} first={r.first} />
+      </View>
+    );
+  };
+  const listProps = {
+    contentContainerStyle: { padding: 14, paddingBottom: 120 },
+    keyboardShouldPersistTaps: 'handled' as const,
+    initialNumToRender: 14, maxToRenderPerBatch: 10, windowSize: 9,
+  };
   const onItems = tab === 'items';
   const loading = <View style={{ paddingVertical: 48, alignItems: 'center' }}><ActivityIndicator size="large" color={accents.mint} /></View>;
   return (
@@ -234,44 +291,30 @@ export function CatalogScreen() {
       </BackHeader>
       <View {...swipeTabs} style={{ flex: 1 }}>
       {paneTab !== tab ? loading : onItems ? (
-      <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
-        <Text style={s.muted}>{t('catalog.hint')}</Text>
-        <TagRow tags={tags} value={tag} onChange={setTag} />
-        {types.isPending && loading}
-        {types.data?.length === 0 && <Empty>{q ? t('catalog.none') : t('catalog.empty')}</Empty>}
-        {!!types.data?.length && shown.length === 0 && <Empty>{t('filter.noItem')}</Empty>}
-        {chipRow([...groups.keys()])}
-        {own.length > 0 && !only && <View style={{ gap: 8 }}>{heading(t('catalog.own'), accents.mint, own.length)}{isOpen(t('catalog.own')) && tiles(own)}</View>}
-        {own.length > 0 && !q && !only && isOpen(t('catalog.own')) && me.data?.user.role === 'owner' && (
-          <View style={{ gap: 6 }}>
-            <Button kind="quiet" icon="link" label={t('catalog.export')} disabled={share.isPending} onPress={() => share.mutate()} />
-            <Text style={s.muted}>{share.isError ? t('common.error') : t('catalog.exportHint')}</Text>
+      <FlatList data={itemRows} renderItem={renderRow} keyExtractor={(r) => r.key} {...listProps}
+        ListHeaderComponent={(
+          <View style={{ gap: 14 }}>
+            <Text style={s.muted}>{t('catalog.hint')}</Text>
+            <TagRow tags={tags} value={tag} onChange={setTag} />
+            {types.isPending && loading}
+            {types.data?.length === 0 && <Empty>{q ? t('catalog.none') : t('catalog.empty')}</Empty>}
+            {!!types.data?.length && shown.length === 0 && <Empty>{t('filter.noItem')}</Empty>}
+            {chipRow([...groups.keys()])}
           </View>
-        )}
-        {shownCats([...groups.keys()]).map((cat) => (
-          <View key={cat} style={{ gap: 8 }}>{heading(cat, accents[categoryColour(cat)], groups.get(cat)!.length)}{isOpen(cat) && tiles(groups.get(cat)!)}</View>
-        ))}
-      </ScrollView>
+        )} />
       ) : (
-      <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
-        <Text style={s.muted}>{t('catalog.productsHint')} {t('filter.searchHint')}</Text>
-        <ProductFilters value={filter} onChange={setFilter} tags={tags} />
-        {allProducts.isPending && loading}
-        {allProducts.isError && <Empty>{t('common.error')}</Empty>}
-        {allProducts.data?.length === 0 && <Empty>{t('catalog.productsEmpty')}</Empty>}
-        {!!allProducts.data?.length && products.length === 0 && <Empty>{filtering && !q ? t('filter.none') : t('catalog.noProductMatch')}</Empty>}
-        {chipRow(pgroups.map((g) => g.category))}
-        {pgroups.filter((g) => !only || g.category === only).map((g) => (
-          <View key={g.category} style={{ gap: 8 }}>
-            {heading(g.category, accents[categoryColour(g.category)], g.products.length)}
-            {isOpen(g.category) && (
-              <Card style={{ paddingVertical: 4, gap: 0 }}>
-                {g.products.map((p, n) => <ProductRow key={p.id} p={p} first={n === 0} />)}
-              </Card>
-            )}
+      <FlatList data={productRows} renderItem={renderRow} keyExtractor={(r) => r.key} {...listProps}
+        ListHeaderComponent={(
+          <View style={{ gap: 14 }}>
+            <Text style={s.muted}>{t('catalog.productsHint')} {t('filter.searchHint')}</Text>
+            <ProductFilters value={filter} onChange={setFilter} tags={tags} />
+            {allProducts.isPending && loading}
+            {allProducts.isError && <Empty>{t('common.error')}</Empty>}
+            {allProducts.data?.length === 0 && <Empty>{t('catalog.productsEmpty')}</Empty>}
+            {!!allProducts.data?.length && products.length === 0 && <Empty>{filtering && !q ? t('filter.none') : t('catalog.noProductMatch')}</Empty>}
+            {chipRow(pgroups.map((g) => g.category))}
           </View>
-        ))}
-      </ScrollView>
+        )} />
       )}
       </View>
       <TypeSheet type={editing} open={!!editing} onClose={() => setEditing(null)} />
