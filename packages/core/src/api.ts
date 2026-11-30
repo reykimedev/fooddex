@@ -12,18 +12,20 @@ import { CustomTypeExport } from './types.ts';
 import { AddressResult, Brand, OnlyHere, StoreRule, WhereToGet, type RuleInput } from './types.ts';
 import { Category } from './types.ts';
 import { HistoryEntry, StoreMatch } from './history.ts';
+import { OffShareFields, OffSharePreview, OffShareResult } from './offShare.ts';
 
 /** What the item screen can change on a product (everything Open Food Facts filled in is editable). */
 type ProductPatch = Partial<
   Pick<
     Product,
     | 'name' | 'category' | 'icon' | 'colour' | 'min_stock' | 'auto_list' | 'type_id' | 'package_amount' | 'package_unit' | 'pack_count'
-    | 'labels' | 'allergens' | 'traces' | 'nutrition' | 'nutriscore' | 'nova' | 'storage' | 'form' | 'brand' | 'sold_anywhere'
+    | 'labels' | 'allergens' | 'traces' | 'nutrition' | 'nutriscore' | 'nova' | 'storage' | 'opened_days' | 'form' | 'brand' | 'sold_anywhere'
+    | 'favourite'
   >
 >;
 type EntryFields = { form?: string | null; labels?: string[]; amount?: number | null; unit?: string | null };
 /** Package size and how full the open one is; amounts change only through add and use. */
-export type StockPatch = { package_amount?: number | null; package_unit?: string | null; fill_percent?: number | null };
+export type StockPatch = { package_amount?: number | null; package_unit?: string | null; fill_percent?: number | null; opened_on?: string | null };
 type StockFields = { package_amount?: number | null; package_unit?: string | null; fill_percent?: number | null };
 type TypeFields = {
   name_de?: string;
@@ -36,6 +38,7 @@ type TypeFields = {
   tags?: string[];
   min_stock?: number;
   auto_list?: boolean;
+  opened_days?: number | null;
   list_id?: number | null;
 };
 
@@ -150,6 +153,11 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     createProduct: (p: Partial<Product> & { name: string }) => call(Product, 'POST', '/products', p),
     byBarcode: (code: string) =>
       call(Product.extend({ found: z.enum(['local', 'open_food_facts']) }), 'GET', `/products/barcode/${code}`),
+    /** What sharing with Open Food Facts would send. Looking sends nothing. */
+    offSharePreview: (id: number) => call(OffSharePreview, 'GET', `/products/${id}/off-share`),
+    /** Send it: only with the member's confirm and the exact fields they saw (else 409 `changed`). */
+    offShare: (id: number, fields: OffShareFields, lang: string) =>
+      call(OffShareResult, 'POST', `/products/${id}/off-share`, { confirm: true, fields, lang }),
     // Product history: what the household has had, ratings, taste notes, never-buy. Online only.
     history: (q = '', o: { never_buy?: boolean } = {}) =>
       call(z.array(HistoryEntry), 'GET', `/history?q=${encodeURIComponent(q)}${o.never_buy ? '&never_buy=1' : ''}`),
@@ -224,7 +232,7 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
       call(z.array(ItemType), 'GET', `/types?q=${encodeURIComponent(q)}${withHidden ? '&hidden=1' : ''}`),
     itemType: (id: number) => call(ItemTypeDetail, 'GET', `/types/${id}`),
     createType: (t: TypeFields & { name_de: string }) => call(ItemType, 'POST', '/types', t),
-    updateType: (id: number, t: TypeFields & { preferred_product_id?: number | null; hidden?: boolean }) =>
+    updateType: (id: number, t: TypeFields & { preferred_product_id?: number | null; hidden?: boolean; favourite?: boolean }) =>
       call(ItemTypeDetail, 'PATCH', `/types/${id}`, t),
     /** A starter item is hidden, the household's own deleted; its products stay without a type. */
     deleteType: (id: number) => call(none, 'DELETE', `/types/${id}`),

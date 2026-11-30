@@ -7,12 +7,14 @@ from alembic.migration import MigrationContext
 from sqlalchemy import create_engine
 
 from fooddex.db import Base
+from tests.conftest import ON_POSTGRES, TEST_DB
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_migrations_match_models(tmp_path):
-    url = f"sqlite:///{tmp_path / 'm.db'}"
+    # On Postgres too when the tests run there: a server for several households runs on Postgres.
+    url = TEST_DB if ON_POSTGRES else f"sqlite:///{tmp_path / 'm.db'}"
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.set_main_option("script_location", str(ROOT / "migrations"))
     cfg.set_main_option("sqlalchemy.url", url)

@@ -4,7 +4,7 @@ from fooddex import create_app
 from fooddex.builtin_stores import CHAINS, sync_builtin_chains
 from fooddex.config import Settings
 from fooddex.models import Aisle, StoreChain
-from tests.conftest import OWNER
+from tests.conftest import OWNER, TEST_DB
 
 CATEGORIES_IN_CATALOG = {
     "Fruit and veg", "Spices and sauces", "Meat and fish", "Drinks", "Dairy", "Pasta and rice", "Baking",
@@ -15,7 +15,7 @@ CATEGORIES_IN_CATALOG = {
 
 def make_app():
     return create_app(
-        Settings(database_url="sqlite://", off_enabled=False, off_builtin=False, open_prices_enabled=False),
+        Settings(database_url=TEST_DB, off_enabled=False, off_builtin=False, open_prices_enabled=False),
         create_tables=True,
     )
 
@@ -62,7 +62,7 @@ def test_api_shows_builtins_and_they_stay_deleted():
 def test_own_chain_with_the_same_name_becomes_the_builtin():
     app = create_app(
         Settings(
-            database_url="sqlite://",
+            database_url=TEST_DB,
             off_enabled=False,
             off_builtin=False,
             open_prices_enabled=False,

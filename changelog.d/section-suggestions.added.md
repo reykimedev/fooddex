@@ -1,0 +1,1 @@
+The shopping list suggests the store section an item probably sits in, from its main tag, and places it there with one tap. The list can be grouped by section, main tag or category, and store aisles are now called sections.

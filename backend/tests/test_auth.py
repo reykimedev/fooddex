@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 from fooddex.models import AuthSession
-from tests.conftest import OWNER
+from tests.conftest import OWNER, TEST_DB
 
 
 def test_everything_needs_sign_in(anon):
@@ -79,7 +79,7 @@ def test_proxy_hops_read_the_client_address():
     from fooddex.app import create_app
     from fooddex.config import Settings
 
-    app = create_app(Settings(database_url="sqlite://", proxy_hops=1), create_tables=True)
+    app = create_app(Settings(database_url=TEST_DB, proxy_hops=1), create_tables=True)
     seen = {}
 
     @app.get("/whoami")

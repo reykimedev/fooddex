@@ -50,10 +50,15 @@ export const Product = z.object({
   nutriscore: z.string().nullable().default(null),
   nova: z.number().nullable().default(null),
   storage: z.string().nullable().default(null),
+  // Days an opened package keeps (its own rule), and what the storage text suggests.
+  opened_days: z.number().nullable().default(null),
+  opened_days_suggested: z.number().nullable().default(null),
   form: z.string().nullable().default(null),
   // Its brand, and whether it is sold anywhere whatever its brand's store rules say.
   brand_id: z.number().nullable().default(null),
   sold_anywhere: z.boolean().default(false),
+  // Starred by the household: on Home and offered on the shopping list.
+  favourite: z.boolean().default(false),
   // Read-only Open Food Facts details (ingredients, all brands, photos, Eco-Score). Empty on hand-made products.
   details: z.lazy(() => OffDetails).default(() => OffDetails.parse({})),
 });
@@ -72,6 +77,8 @@ export const StockItem = z.object({
   expires_on: z.string().nullable(),
   days_left: z.number().nullable(),
   opened_on: z.string().nullable(),
+  // Opened: the day it must be used by from its rule (days_left already counts it).
+  opened_use_by: z.string().nullable().default(null),
   colour: Colour.nullable().optional(),
   // One package's size ("500 g") and how full the open one is (0-100, null = full).
   package_amount: z.number().nullable().default(null),
@@ -185,6 +192,22 @@ export const ListDetail = ShoppingList.extend({
 });
 export type ListDetail = z.infer<typeof ListDetail>;
 
+/** A starred item (kind type) or exact product, with how many are at home and whether one is on a list. */
+export const Favourite = z.object({
+  kind: z.enum(['type', 'product']),
+  id: z.number(),
+  name_de: z.string(),
+  name_en: z.string(),
+  brand: z.string().nullable(),
+  category: z.string(),
+  icon: z.string().nullable(),
+  colour: Colour.nullable(),
+  unit: z.string().nullable(),
+  in_stock: z.number(),
+  on_list: z.boolean(),
+});
+export type Favourite = z.infer<typeof Favourite>;
+
 export const Overview = z.object({
   item_count: z.number(),
   use_soon: z.array(StockItem),
@@ -194,6 +217,8 @@ export const Overview = z.object({
   open_twice: z.array(z.array(StockItem)).default([]),
   /** Used up but kept in their place at 0, and whether they are on a list yet. */
   used_up: z.array(StockItem.extend({ on_list: z.boolean() })).default([]),
+  /** Starred items and products, by name. */
+  favourites: z.array(Favourite).default([]),
 });
 export type Overview = z.infer<typeof Overview>;
 
@@ -265,9 +290,12 @@ export const ItemType = z.object({
   list_id: z.number().nullable(),
   preferred_product_id: z.number().nullable(),
   hidden: z.boolean(),
+  favourite: z.boolean().default(false),
   product_count: z.number(),
   in_stock: z.number(),
   unit: z.string().nullable().default(null),
+  /** Days an opened package keeps (milk 4); its products follow unless they have their own. */
+  opened_days: z.number().nullable().default(null),
 });
 export type ItemType = z.infer<typeof ItemType>;
 export const ItemTypeDetail = ItemType.extend({ products: z.array(Product) });
