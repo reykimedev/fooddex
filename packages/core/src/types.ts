@@ -50,6 +50,9 @@ export const Product = z.object({
   nutriscore: z.string().nullable().default(null),
   nova: z.number().nullable().default(null),
   storage: z.string().nullable().default(null),
+  // Days an opened package keeps (its own rule), and what the storage text suggests.
+  opened_days: z.number().nullable().default(null),
+  opened_days_suggested: z.number().nullable().default(null),
   form: z.string().nullable().default(null),
   // Its brand, and whether it is sold anywhere whatever its brand's store rules say.
   brand_id: z.number().nullable().default(null),
@@ -72,6 +75,8 @@ export const StockItem = z.object({
   expires_on: z.string().nullable(),
   days_left: z.number().nullable(),
   opened_on: z.string().nullable(),
+  // Opened: the day it must be used by from its rule (days_left already counts it).
+  opened_use_by: z.string().nullable().default(null),
   colour: Colour.nullable().optional(),
   // One package's size ("500 g") and how full the open one is (0-100, null = full).
   package_amount: z.number().nullable().default(null),
@@ -268,6 +273,8 @@ export const ItemType = z.object({
   product_count: z.number(),
   in_stock: z.number(),
   unit: z.string().nullable().default(null),
+  /** Days an opened package keeps (milk 4); its products follow unless they have their own. */
+  opened_days: z.number().nullable().default(null),
 });
 export type ItemType = z.infer<typeof ItemType>;
 export const ItemTypeDetail = ItemType.extend({ products: z.array(Product) });

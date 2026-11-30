@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, object_session
 
 from fooddex import availability as av
-from fooddex import history, well_rated
+from fooddex import history, opened, well_rated
 from fooddex.errors import ApiError
 from fooddex.models import Aisle, Category, ItemPlacement, ItemType, ListEntry, Product, ShoppingList, StockItem, Store
 from fooddex.off import FORM_CATEGORY, SHOWN_LABELS
@@ -110,9 +110,14 @@ def add_stock(
 
 
 def update_stock(item: StockItem, fields: dict) -> None:
-    """Set package size and fill level. Clearing the amount clears the unit too."""
+    """Set package size, fill level and opened-on. Clearing the amount clears the unit too.
+
+    A fill level below full means the package is open: it counts as opened today unless a date is given.
+    """
     for k, v in fields.items():
         setattr(item, k, v)
+    if "opened_on" not in fields and item.opened_on is None and (item.fill_percent or 100) < 100:
+        item.opened_on = date.today()
     if item.package_amount is None:
         item.package_unit = None
 
@@ -469,11 +474,13 @@ def on_list(s: Session, product: Product) -> bool:
 
 
 def use_soon(s: Session, days: int, today: date | None = None) -> list[StockItem]:
+    """Batches to use within `days`: by best-before, or by the opened countdown (fooddex.opened), soonest first."""
     limit = (today or date.today()) + timedelta(days=days)
     q = select(StockItem).where(
-        StockItem.expires_on.is_not(None), StockItem.expires_on <= limit, StockItem.quantity > 0
+        (StockItem.expires_on.is_not(None) | StockItem.opened_on.is_not(None)), StockItem.quantity > 0
     )
-    return list(s.scalars(q.order_by(StockItem.expires_on)))
+    due = [(d, i) for i in s.scalars(q) if (d := opened.use_by(i)) is not None and d <= limit]
+    return [i for _, i in sorted(due, key=lambda x: (x[0], x[1].id))]
 
 
 def store_aisles(s: Session, store: Store) -> list[Aisle]:

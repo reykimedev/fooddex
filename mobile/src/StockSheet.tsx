@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, View } from 'react-native';
 import { api } from './api';
 import { useNav } from './nav';
-import { Button, Choice, Field, Glyph, Icon, s, SectionTitle, Sheet, Text } from './ui';
+import { Button, Check, Choice, Field, Glyph, Icon, s, SectionTitle, Sheet, Text } from './ui';
 
 /** Quick steps for how full the open package is; null is full (or not tracked). */
 const fillSteps = [null, 75, 50, 25, 10] as const;
@@ -100,6 +100,12 @@ export function StockSheet({ item, onClose, onOpenPlace }: { item: StockItem | n
     save.mutate({ package_amount: next, package_unit: next === null ? null : d.unit });
   };
   const close = () => { saveOther(); saveSize(); setDraft(null); onClose(); };
+  // Opened: the countdown from the item's rule starts (#48). The saved batch is fresher than the one passed in.
+  const now = save.data && save.data.id === item?.id ? save.data : item;
+  const day = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  const openedSub = !now?.opened_on ? t('stock.openedHint')
+    : now.opened_use_by ? t('stock.openedUseBy', { opened: day(now.opened_on), date: day(now.opened_use_by) })
+    : t('stock.openedNoRule', { opened: day(now.opened_on) });
 
   return (
     <Sheet open={!!item} onClose={close}>
@@ -117,6 +123,8 @@ export function StockSheet({ item, onClose, onOpenPlace }: { item: StockItem | n
               <FillBar percent={d.fill} width={80} />
             </View>
           </View>
+          <Check label={t('stock.opened')} value={!!now?.opened_on} sub={openedSub}
+            onChange={(v) => save.mutate({ opened_on: v ? new Date().toISOString().slice(0, 10) : null })} />
           <View style={{ gap: 6 }}>
             <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
               <View style={{ width: 110 }}>

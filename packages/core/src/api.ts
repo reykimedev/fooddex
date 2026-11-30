@@ -18,12 +18,12 @@ type ProductPatch = Partial<
   Pick<
     Product,
     | 'name' | 'category' | 'icon' | 'colour' | 'min_stock' | 'auto_list' | 'type_id' | 'package_amount' | 'package_unit' | 'pack_count'
-    | 'labels' | 'allergens' | 'traces' | 'nutrition' | 'nutriscore' | 'nova' | 'storage' | 'form' | 'brand' | 'sold_anywhere'
+    | 'labels' | 'allergens' | 'traces' | 'nutrition' | 'nutriscore' | 'nova' | 'storage' | 'opened_days' | 'form' | 'brand' | 'sold_anywhere'
   >
 >;
 type EntryFields = { form?: string | null; labels?: string[]; amount?: number | null; unit?: string | null };
 /** Package size and how full the open one is; amounts change only through add and use. */
-export type StockPatch = { package_amount?: number | null; package_unit?: string | null; fill_percent?: number | null };
+export type StockPatch = { package_amount?: number | null; package_unit?: string | null; fill_percent?: number | null; opened_on?: string | null };
 type StockFields = { package_amount?: number | null; package_unit?: string | null; fill_percent?: number | null };
 type TypeFields = {
   name_de?: string;
@@ -36,6 +36,7 @@ type TypeFields = {
   tags?: string[];
   min_stock?: number;
   auto_list?: boolean;
+  opened_days?: number | null;
   list_id?: number | null;
 };
 

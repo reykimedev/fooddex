@@ -9,6 +9,7 @@ import { Image, Pressable, ScrollView, Share, useWindowDimensions, View } from '
 import { api, onWeb } from './api';
 import { Ingredients } from './Ingredients';
 import { useNav } from './nav';
+import { OpenedDays } from './OpenedDays';
 import { storage } from './storage';
 import {
   BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, Pill, s, SectionTitle, Segmented, Sheet, Stepper, Text, useWide,
@@ -391,6 +392,8 @@ export function TypeScreen({ id }: { id: number }) {
             </View>
             <Stepper value={x.min_stock} onMinus={() => update.mutate({ min_stock: Math.max(0, x.min_stock - 1) })} onPlus={() => update.mutate({ min_stock: x.min_stock + 1 })} />
           </View>
+          <View style={s.divider} />
+          <OpenedDays value={x.opened_days} onChange={(d) => update.mutate({ opened_days: d })} />
         </Card>
         {x.products.length > 1 && (
           <Choice label={t('type.usual')} value={x.preferred_product_id} onChange={(v) => update.mutate({ preferred_product_id: v })}
