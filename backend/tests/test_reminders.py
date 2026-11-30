@@ -47,6 +47,19 @@ def test_out_low_expiring_expired_and_checks(client, fridge, milk):
     assert out["detail"]["on_list"] is True  # using the last one put it on the list
 
 
+def test_expiring_ones_come_by_what_to_use_first(client, fridge):
+    """Same day: an opened one is mentioned before a closed one (fooddex.due, #56)."""
+    soon = (today() + timedelta(days=2)).isoformat()
+    for name in ("Zorbo cheese", "Zorbo yoghurt"):
+        p = client.post("/api/products", json={"name": name, "type_id": None}).get_json()
+        b = client.post(
+            "/api/stock", json={"product_id": p["id"], "place_id": fridge["id"], "expires_on": soon}
+        ).get_json()
+        if name == "Zorbo yoghurt":
+            client.patch(f"/api/stock/{b['id']}", json={"opened_on": today().isoformat()})
+    assert [t for k, t in kinds(client) if k == "expiring"] == ["Zorbo yoghurt", "Zorbo cheese"]
+
+
 def test_a_reminder_goes_when_its_reason_does_and_comes_back(client, fridge):
     bull = client.post("/api/products", json={"name": "Red Bull"}).get_json()
     can = client.post("/api/stock", json={"product_id": bull["id"], "place_id": fridge["id"]}).get_json()

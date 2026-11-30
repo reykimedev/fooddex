@@ -75,6 +75,8 @@ export const api: Client = onWeb ? client : {
   me: remembered(syncStorage, 'me', client.me),
   members: remembered(syncStorage, 'members', client.members),
   devices: remembered(syncStorage, 'devices', client.devices),
+  // Store cards show at the till without signal too (#55).
+  cards: remembered(syncStorage, 'cards', client.cards),
 };
 
 /** Servers this phone has signed in to, newest first, so switching back is one tap. */

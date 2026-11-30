@@ -13,6 +13,7 @@ import { AddressResult, Brand, OnlyHere, StoreRule, WhereToGet, type RuleInput }
 import { Category } from './types.ts';
 import { HistoryEntry, StoreMatch } from './history.ts';
 import { NotifyResult, Reminder, ReminderSettings } from './reminders.ts';
+import { type CardFields, LoyaltyCard } from './cards.ts';
 import { OffShareFields, OffSharePreview, OffShareResult } from './offShare.ts';
 
 /** What the item screen can change on a product (everything Open Food Facts filled in is editable). */
@@ -191,6 +192,11 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     dismissAllReminders: () => call(none, 'POST', '/reminders/dismiss'),
     /** Fields left out stay; null turns quiet hours or the daily summary off. */
     setReminderSettings: (r: Partial<ReminderSettings>) => call(ReminderSettings, 'PUT', '/reminders/settings', r),
+    // Loyalty cards (#55): own ones and the household's shared ones. Online; the app keeps a copy for the till.
+    cards: () => call(z.array(LoyaltyCard), 'GET', '/cards'),
+    createCard: (c: CardFields) => call(LoyaltyCard, 'POST', '/cards', c),
+    updateCard: (id: number, c: Partial<CardFields>) => call(LoyaltyCard, 'PATCH', `/cards/${id}`, c),
+    deleteCard: (id: number) => call(none, 'DELETE', `/cards/${id}`),
 
     stock: (filter: { place_id?: number; product_id?: number } = {}) => {
       const q = new URLSearchParams(Object.entries(filter).map(([k, v]) => [k, String(v)]));

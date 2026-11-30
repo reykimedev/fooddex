@@ -20,6 +20,7 @@ def settings():
 
 from fooddex import auth  # noqa: E402,F401
 from fooddex.api import (  # noqa: E402  (routes register on import)
+    cards,  # noqa: F401
     categories,  # noqa: F401
     history,  # noqa: F401
     inventory,  # noqa: F401

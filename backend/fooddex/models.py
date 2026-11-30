@@ -464,6 +464,27 @@ class ReminderSettings(Owned, Base):
     last_digest_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class LoyaltyCard(Owned, Base):
+    """A store card (Cumulus, Supercard, IKEA Family) shown as its barcode at the till (#55).
+
+    The member's own, or shared with the household. The number is personal data: it stays on the server
+    and the member's phones, never sent anywhere else.
+    """
+
+    __tablename__ = "loyalty_cards"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Who added it; None once that member is gone (a shared card stays for the others).
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    chain_id: Mapped[int | None] = mapped_column(ForeignKey("store_chains.id", ondelete="SET NULL"))
+    chain: Mapped["StoreChain | None"] = relationship()
+    number: Mapped[str] = mapped_column(String(80))
+    # How the till reads it: ean13 | code128 | qr.
+    format: Mapped[str] = mapped_column(String(10), default="code128")
+    shared: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class SyncState(Base):
     """One row per household: its change counter. Writers lock it, so revs become visible in order."""
 

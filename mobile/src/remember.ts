@@ -6,7 +6,7 @@ export interface Keep {
 }
 
 /** The answers kept so that the account still shows without the server (who you are, your household). */
-export const rememberedKeys = ['me', 'members', 'devices'] as const;
+export const rememberedKeys = ['me', 'members', 'devices', 'cards'] as const;
 
 /**
  * A server call that remembers its last answer. Without a connection (no answer, or the server or its

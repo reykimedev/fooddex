@@ -9,6 +9,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, type ComponentR
 import { useTranslation } from 'react-i18next';
 import { Keyboard, Platform, Pressable, RefreshControl, ScrollView, Share, TextInput, View } from 'react-native';
 import { api } from './api';
+import { CardShortcut } from './CardsScreen';
 import { usePullToClose } from './PullToClose';
 import { packSize } from './StockSheet';
 import { useNav } from './nav';
@@ -236,6 +237,7 @@ export function ListScreen() {
       ) : (
         <ScrollView contentContainerStyle={[s.content, { paddingBottom: 24 }]}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={accents.mint} />}>
+          {l?.store && <CardShortcut chainId={l.store.chain_id} />}
           {l && open.length > 0 && openGrid}
           {l && open.length > 0 && grouping === 'sections' && (
             <Text style={s.muted}>{l.store ? t('list.aisleOrder', { store: l.store.label }) : t('list.categoryOrder')}</Text>
