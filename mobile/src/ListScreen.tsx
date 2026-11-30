@@ -1107,7 +1107,8 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose, onMove }: {
   const [category, setCategory] = useState(entry?.category ?? 'Other');
   const [onlyAt, setOnlyAt] = useState<number | null>(entry?.chain_id ?? null);
   // How many: starts from the entry, else in the unit the item was last asked in.
-  const type = useQuery({ queryKey: ['type', entry?.type_id], queryFn: () => api.itemType(entry!.type_id!), enabled: entry?.type_id != null && entry?.unit == null });
+  // The item also lists every product of it the household has had, to pick one or keep it generic.
+  const type = useQuery({ queryKey: ['type', entry?.type_id], queryFn: () => api.itemType(entry!.type_id!), enabled: entry?.type_id != null });
   const [amount, setAmount] = useState<number | null>(entry?.amount ?? null);
   const [pickedUnit, setUnit] = useState<string | null>(entry?.unit ?? null);
   const unit = pickedUnit ?? type.data?.unit ?? 'pcs';
@@ -1124,6 +1125,15 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose, onMove }: {
     mutationFn: () => api.updateEntry(entry!.id, { product_id: null }),
     onSuccess: () => { qc.invalidateQueries(); onClose(); },
   });
+  // Which one: a product of this item, or null for any brand. Stays open so the choice shows.
+  const [chosen, setChosen] = useState<number | null>(entry?.product_id ?? null);
+  const choose = useMutation({
+    mutationFn: (id: number | null) => api.updateEntry(entry!.id, { product_id: id }),
+    onMutate: (id) => setChosen(id),
+    onSuccess: () => qc.invalidateQueries(),
+    onError: () => setChosen(entry?.product_id ?? null),
+  });
+  const kinds = type.data?.products ?? [];
   const product = useQuery({ queryKey: ['product', entry?.product_id], queryFn: () => api.product(entry!.product_id!), enabled: entry?.product_id != null });
   if (!entry) return null;
   const c = accents[categoryColour(category)];
@@ -1133,7 +1143,7 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose, onMove }: {
     <Sheet open={!!entry} onClose={onClose}>
       <View style={s.row}>
         <View style={{ width: 56, height: 56, borderRadius: radii.card, borderWidth: 1.5, borderColor: c, backgroundColor: dark.ground, alignItems: 'center', justifyContent: 'center' }}>
-          <Icon name={product.data?.icon ?? suggestIcon(entry.name)} size={30} color={c} />
+          <Icon name={itemIcon(product.data?.icon ?? type.data?.icon, entry.name, category)} size={30} color={c} />
         </View>
         <View style={{ flex: 1 }}>
           <Text style={[s.h2, { fontSize: 20 }]}>{entry.name}</Text>
@@ -1149,7 +1159,31 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose, onMove }: {
           </Pressable>
         )}
       </View>
-      {p && (
+      {kinds.length > 0 && (
+        <View style={{ gap: 6 }}>
+          <Text style={{ color: dark.muted, fontSize: 13 }}>{t('list.whichOne')}</Text>
+          {[null, ...kinds].map((k) => {
+            const on = (k?.id ?? null) === chosen;
+            const title = k ? [k.brand, k.name].filter(Boolean).join(' · ') : t('list.anyBrand');
+            const sub = k
+              ? [packSize(k), k.id === type.data?.preferred_product_id ? t('list.usual') : '', k.in_stock ? t('list.leftAtHome', { count: k.in_stock }) : ''].filter(Boolean).join(' · ')
+              : t('list.anyBrandHint');
+            return (
+              <Pressable key={k?.id ?? 'any'} onPress={() => !on && choose.mutate(k?.id ?? null)} accessibilityRole="radio" accessibilityState={{ selected: on }}
+                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 12, paddingVertical: 8, borderRadius: radii.card,
+                  backgroundColor: dark.ground, borderWidth: 1.5, borderColor: on ? accents.mint : 'transparent', opacity: pressed ? 0.7 : 1 })}>
+                <Icon name={k ? itemIcon(k.icon, k.name, k.category) : 'basket'} size={20} color={on ? accents.mint : dark.muted} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 15, fontWeight: '600' }} numberOfLines={1}>{title}</Text>
+                  {!!sub && <Text style={s.muted} numberOfLines={1}>{sub}</Text>}
+                </View>
+                {on && <Glyph name="check" size={18} color={accents.mint} />}
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+      {p && kinds.length === 0 && (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: radii.card, backgroundColor: dark.ground }}>
           <Glyph name="check" size={20} color={accents.mint} />
           <View style={{ flex: 1 }}>
