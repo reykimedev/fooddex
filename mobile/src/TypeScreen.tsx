@@ -2,10 +2,10 @@ import {
   accents, categoryColour, categoryIcon, colourNames, dark, filterProducts, filterTypesByTag, formNames, householdTags, icons, productGroups, productTypeName, radii, shownLabels, suggestIcon, typeName,
   type Colour, type ItemType, type Product, type ProductFilter,
 } from '@fooddex/core';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Image, Pressable, ScrollView, Share, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, Share, useWindowDimensions, View } from 'react-native';
 import { api, onWeb } from './api';
 import { FavouriteStar } from './Favourites';
 import { Ingredients } from './Ingredients';
@@ -136,20 +136,27 @@ export function CatalogScreen() {
   const [q, setQ] = useState('');
   const [tab, setTab] = useState<'items' | 'products'>('items');
   const swipeTabs = useTabSwipe(['items', 'products'] as const, tab, setTab);
+  // The tab button switches at once; the long list under it is drawn afterwards, in the background,
+  // with a spinner in between, so a tap never waits for hundreds of rows.
+  const paneTab = useDeferredValue(tab);
   const [editing, setEditing] = useState<ItemType | null>(null);
   const [creating, setCreating] = useState(false);
   const [tag, setTag] = useState<string | null>(null);
   const [filter, setFilter] = useState<ProductFilter>({});
-  const types = useQuery({ queryKey: ['types', q], queryFn: () => api.types(q) });
+  const types = useQuery({ queryKey: ['types', q], queryFn: () => api.types(q), placeholderData: keepPreviousData });
   // Every item, for the household's tags; every product, filtered here by what is in it (works offline too).
   const allTypes = useQuery({ queryKey: ['types', ''], queryFn: () => api.types('') });
-  const allProducts = useQuery({ queryKey: ['products', ''], queryFn: () => api.products(''), enabled: tab === 'products' });
-  const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories, enabled: tab === 'products' });
+  // Fetched right away, not on the first switch to Products, so that tab usually has its data ready.
+  const allProducts = useQuery({ queryKey: ['products', ''], queryFn: () => api.products('') });
+  const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories });
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const share = useMutation({ mutationFn: () => api.exportCustomTypes().then(shareExport) });
   const tags = householdTags(allTypes.data ?? []);
-  const tagsById = new Map((allTypes.data ?? []).map((x) => [x.id, x.tags]));
-  const products = filterProducts(allProducts.data ?? [], { ...filter, q }, (id) => tagsById.get(id) ?? []);
+  const products = useMemo(() => {
+    const tagsById = new Map((allTypes.data ?? []).map((x) => [x.id, x.tags]));
+    return filterProducts(allProducts.data ?? [], { ...filter, q }, (id) => tagsById.get(id) ?? []);
+  }, [allProducts.data, allTypes.data, filter, q]);
+  const pgroups = useMemo(() => productGroups(products, cats.data), [products, cats.data]);
   const filtering = !!q.trim() || !!filter.labels?.length || !!filter.without?.length || !!filter.tag;
   const shown = filterTypesByTag(types.data ?? [], tag);
   const own = shown.filter((x) => x.key === null);
@@ -215,6 +222,7 @@ export function CatalogScreen() {
     </ScrollView>
   );
   const onItems = tab === 'items';
+  const loading = <View style={{ paddingVertical: 48, alignItems: 'center' }}><ActivityIndicator size="large" color={accents.mint} /></View>;
   return (
     <View style={s.screen}>
       <BackHeader title={t('catalog.title')}
@@ -225,10 +233,11 @@ export function CatalogScreen() {
           options={[['items', t('catalog.tabItems'), shown.length], ['products', t('catalog.tabProducts'), allProducts.data ? products.length : undefined]]} />
       </BackHeader>
       <View {...swipeTabs} style={{ flex: 1 }}>
-      {onItems ? (
+      {paneTab !== tab ? loading : onItems ? (
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
         <Text style={s.muted}>{t('catalog.hint')}</Text>
         <TagRow tags={tags} value={tag} onChange={setTag} />
+        {types.isPending && loading}
         {types.data?.length === 0 && <Empty>{q ? t('catalog.none') : t('catalog.empty')}</Empty>}
         {!!types.data?.length && shown.length === 0 && <Empty>{t('filter.noItem')}</Empty>}
         {chipRow([...groups.keys()])}
@@ -247,11 +256,12 @@ export function CatalogScreen() {
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
         <Text style={s.muted}>{t('catalog.productsHint')} {t('filter.searchHint')}</Text>
         <ProductFilters value={filter} onChange={setFilter} tags={tags} />
+        {allProducts.isPending && loading}
         {allProducts.isError && <Empty>{t('common.error')}</Empty>}
         {allProducts.data?.length === 0 && <Empty>{t('catalog.productsEmpty')}</Empty>}
         {!!allProducts.data?.length && products.length === 0 && <Empty>{filtering && !q ? t('filter.none') : t('catalog.noProductMatch')}</Empty>}
-        {chipRow(productGroups(products, cats.data).map((g) => g.category))}
-        {productGroups(products, cats.data).filter((g) => !only || g.category === only).map((g) => (
+        {chipRow(pgroups.map((g) => g.category))}
+        {pgroups.filter((g) => !only || g.category === only).map((g) => (
           <View key={g.category} style={{ gap: 8 }}>
             {heading(g.category, accents[categoryColour(g.category)], g.products.length)}
             {isOpen(g.category) && (
