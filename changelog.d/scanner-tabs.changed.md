@@ -1,0 +1,1 @@
+The scanner has two tabs at the bottom, Items and Check, with icons and labels; swipe sideways over the camera to switch. Scanning a Fooddex place label in either opens that place or box. Linking other codes as labels is gone: each place and box gets its own code when you print its label.
