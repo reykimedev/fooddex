@@ -101,6 +101,13 @@ def list_history():
         return jsonify([_entry(s, h.product, h) for h in s.scalars(stmt.limit(limit))])
 
 
+@api.get("/history/buy-again")
+def buy_again():
+    """Buy again? suggestions for the shopping list: the products only, no ratings or notes."""
+    with db().session() as s:
+        return jsonify([serialize.product(p) for p in history.buy_again(s)])
+
+
 @api.get("/history/product/<int:pid>")
 def check_product(pid: int):
     """The check view for one product, also for one without history yet."""
