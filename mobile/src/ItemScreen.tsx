@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Image, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { api } from './api';
+import { useManualRefresh } from './refresh';
 import { FavouriteStar } from './Favourites';
 import { ItemIdentity } from './ItemIdentity';
 import { useNav } from './nav';
@@ -45,8 +46,8 @@ export function ItemScreen({ id }: { id: number }) {
   const [batch, setBatch] = useState<StockItem | null>(null);
   const swipeTabs = useTabSwipe(['stock', 'details', 'prices'] as const, tab, setTab);
   const refresh = () => qc.invalidateQueries();
-  const [pulling, setPulling] = useState(false);
-  const pull = () => { setPulling(true); void qc.invalidateQueries().finally(() => setPulling(false)); };
+  // Pull down and Retry give up waiting after a few seconds when the server is down.
+  const { refreshing: pulling, refresh: pull } = useManualRefresh();
 
   const batches = stock.data ?? [];
   const total = batches.reduce((n, b) => n + b.quantity, 0);

@@ -9,6 +9,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, type ComponentR
 import { useTranslation } from 'react-i18next';
 import { Keyboard, Platform, Pressable, RefreshControl, ScrollView, Share, TextInput, View } from 'react-native';
 import { api } from './api';
+import { useManualRefresh } from './refresh';
 import { CardShortcut } from './CardsScreen';
 import { usePullToClose } from './PullToClose';
 import { packSize } from './StockSheet';
@@ -147,8 +148,9 @@ export function ListScreen() {
     return () => { live = false; };
   }, [listId, current?.auto_store, linked]);
 
-  const [refreshing, setRefreshing] = useState(false);
-  const refresh = () => { setRefreshing(true); void qc.invalidateQueries().finally(() => setRefreshing(false)); };
+  // After a change: reload. Pull down gives up waiting after a few seconds when the server is down.
+  const refresh = () => qc.invalidateQueries();
+  const pull = useManualRefresh();
   const toggle = useMutation({ mutationFn: (e: ListEntry) => api.updateEntry(e.id, { done: !e.done }), onSuccess: refresh });
   const clear = useMutation({ mutationFn: () => api.clearDone(listId!), onSuccess: refresh });
   // X on a tile: off the list without buying it, so it doesn't count as bought. The toast can undo it.
@@ -236,7 +238,7 @@ export function ListScreen() {
         </AddPanel>
       ) : (
         <ScrollView contentContainerStyle={[s.content, { paddingBottom: 24 }]}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={accents.mint} />}>
+          refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.refresh} tintColor={accents.mint} />}>
           {l?.store && <CardShortcut chainId={l.store.chain_id} />}
           {l && open.length > 0 && openGrid}
           {l && open.length > 0 && grouping === 'sections' && (

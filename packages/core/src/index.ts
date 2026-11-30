@@ -22,5 +22,6 @@ export * from './listLook.ts';
 export * from './listText.ts';
 export * from './catalog.ts';
 export * from './updates.ts';
+export * from './refresh.ts';
 export * from './filters.ts';
 export * from './sync/index.ts';

@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { api } from './api';
+import { useManualRefresh } from './refresh';
 import { SwipeRow, swipeColours } from './SwipeRow';
 import { checkDue } from './HomeScreen';
 import { itemColour, ItemSheetById } from './ItemScreen';
@@ -67,8 +68,8 @@ export function PlaceScreen({ id }: { id: number }) {
   const place = useQuery({ queryKey: ['place', id], queryFn: () => api.place(id), enabled: id > 0 });
   const places = useQuery({ queryKey: ['places'], queryFn: api.places });
   const refresh = () => qc.invalidateQueries();
-  const [pulling, setPulling] = useState(false);
-  const pull = () => { setPulling(true); void qc.invalidateQueries().finally(() => setPulling(false)); };
+  // Pull down and Retry give up waiting after a few seconds when the server is down.
+  const { refreshing: pulling, refresh: pull } = useManualRefresh();
   // Taking the last one leaves the row at 0 and asks: on the shopping list, or out of here?
   const [usedUp, setUsedUp] = useState<{ item: StockItem; listed: ListEntry | null; stars?: number } | null>(null);
   const use = useMutation({
