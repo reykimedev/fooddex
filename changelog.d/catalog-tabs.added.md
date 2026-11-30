@@ -1,0 +1,1 @@
+The catalog has two tabs: Items, as before, and Products, which lists every exact product by category with its brand, its item and how many are at home. Tapping a product opens its page, and searching for an item name such as milk finds all its products.

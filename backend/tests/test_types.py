@@ -193,6 +193,14 @@ def test_product_search_matches_brand(client):
     assert [p["name"] for p in client.get("/api/products?q=thomy").get_json()] == ["Mayonnaise 265 g"]
 
 
+def test_product_search_matches_item_name(client):
+    milk = type_named(client, "Milk")
+    client.post("/api/products", json={"name": "Lait entier UHT", "type_id": milk["id"]})
+    client.post("/api/products", json={"name": "Thomy Senf mild", "type_id": None})
+    assert [p["name"] for p in client.get("/api/products?q=milk").get_json()] == ["Lait entier UHT"]
+    assert [p["name"] for p in client.get("/api/products?q=Milch").get_json()] == ["Lait entier UHT"]
+
+
 # Open Food Facts
 
 
