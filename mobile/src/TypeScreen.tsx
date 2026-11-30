@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Image, Pressable, ScrollView, Share, useWindowDimensions, View } from 'react-native';
 import { api, onWeb } from './api';
+import { FavouriteStar } from './Favourites';
 import { Ingredients } from './Ingredients';
 import { useNav } from './nav';
 import { OpenedDays } from './OpenedDays';
@@ -363,7 +364,7 @@ export function TypeScreen({ id }: { id: number }) {
   return (
     <View style={s.screen}>
       <BackHeader title="" crumb={name} kicker={t(x.key ? 'type.starter' : 'type.own')}
-        right={<IconButton glyph="edit" label={t('item.edit')} onPress={() => setEditing(true)} />}>
+        right={<View style={{ flexDirection: 'row', gap: 6 }}><FavouriteStar on={x.favourite} onPress={() => update.mutate({ favourite: !x.favourite })} /><IconButton glyph="edit" label={t('item.edit')} onPress={() => setEditing(true)} /></View>}>
         <View style={[s.row, { alignItems: 'flex-start', gap: 14 }]}>
           <LookTile icon={typeIcon(x)} colour={c} size={88} onPress={() => setEditing(true)} label={t('item.editLook')} />
           <View style={{ flex: 1, gap: 4 }}>

@@ -104,6 +104,7 @@ class ProductPatch(ProductDetails):
     brand: str | None = Field(default=None, max_length=120)
     # True: sold anywhere, whatever its brand's or type's store rules say.
     sold_anywhere: bool | None = None
+    favourite: bool | None = None
 
 
 class TypeIn(In):
@@ -136,6 +137,7 @@ class TypePatch(In):
     list_id: int | None = None
     preferred_product_id: int | None = None
     hidden: bool | None = None
+    favourite: bool | None = None
 
 
 class TypeAssignment(In):
@@ -385,6 +387,7 @@ class SyncProductUpdate(ProductDetails):
     colour: Colour | None = None
     min_stock: float | None = Field(default=None, ge=0)
     auto_list: bool | None = None
+    favourite: bool | None = None
     list_uid: Uid | None = None
     type_uid: Uid | None = None
 
@@ -415,6 +418,7 @@ class SyncTypeUpdate(In):
     min_stock: float | None = Field(default=None, ge=0)
     auto_list: bool | None = None
     hidden: bool | None = None
+    favourite: bool | None = None
     list_uid: Uid | None = None
     preferred_product_uid: Uid | None = None
 

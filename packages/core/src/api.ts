@@ -19,6 +19,7 @@ type ProductPatch = Partial<
     Product,
     | 'name' | 'category' | 'icon' | 'colour' | 'min_stock' | 'auto_list' | 'type_id' | 'package_amount' | 'package_unit' | 'pack_count'
     | 'labels' | 'allergens' | 'traces' | 'nutrition' | 'nutriscore' | 'nova' | 'storage' | 'opened_days' | 'form' | 'brand' | 'sold_anywhere'
+    | 'favourite'
   >
 >;
 type EntryFields = { form?: string | null; labels?: string[]; amount?: number | null; unit?: string | null };
@@ -222,7 +223,7 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
       call(z.array(ItemType), 'GET', `/types?q=${encodeURIComponent(q)}${withHidden ? '&hidden=1' : ''}`),
     itemType: (id: number) => call(ItemTypeDetail, 'GET', `/types/${id}`),
     createType: (t: TypeFields & { name_de: string }) => call(ItemType, 'POST', '/types', t),
-    updateType: (id: number, t: TypeFields & { preferred_product_id?: number | null; hidden?: boolean }) =>
+    updateType: (id: number, t: TypeFields & { preferred_product_id?: number | null; hidden?: boolean; favourite?: boolean }) =>
       call(ItemTypeDetail, 'PATCH', `/types/${id}`, t),
     /** A starter item is hidden, the household's own deleted; its products stay without a type. */
     deleteType: (id: number) => call(none, 'DELETE', `/types/${id}`),

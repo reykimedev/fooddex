@@ -1,5 +1,6 @@
 import {
-  accents, ApiError, brand, type Aisle, categoryColour, dark, itemIcon, nearbyStores, radii, suggestIcon, type Colour, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
+  accents, ApiError, brand, browseByCategory, type Aisle, categoryColour, categoryLook, type CategoryLook, dark, entryLook, itemIcon, nearbyStores, radii, suggestIcon, type Colour, type ItemType, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
+  groupItems, groupTag, groupTagNames, LIST_GROUPINGS, type ListGrouping, type Placement, suggestSection,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
@@ -10,9 +11,9 @@ import { Platform, Pressable, RefreshControl, ScrollView, TextInput, View } from
 import { api } from './api';
 import { packSize } from './StockSheet';
 import { useNav } from './nav';
-import { Button, Choice, Empty, Field, Glyph, Header, Icon, s, Sheet, Stepper, Text } from './ui';
-import { lookColour } from './ItemLook';
+import { Button, Choice, Empty, Field, Glyph, Header, Icon, s, Segmented, Sheet, Stepper, Text } from './ui';
 import { ListTotalLine } from './ListTotalLine';
+import { favouriteColour, favouriteIcon, favouriteName } from './Favourites';
 
 /** Tiles are at least this wide; a phone gets 4 per row, wider windows more. */
 const TILE = 96;
@@ -27,6 +28,9 @@ interface Tile {
   sub?: string;
   badge?: string;
 }
+
+/** A colour with a little of it as a fill: list tiles are tinted so the list doesn't look bare. */
+const tinted = (colour: string) => `${colour}24`;
 
 /** What tapping a match or suggestion adds. */
 interface Pick { name: string; category?: string; product_id?: number; type_id?: number; amount?: number; unit?: string }
@@ -48,6 +52,48 @@ export function parseAmount(text: string): Pick {
   if (!m) return { name: text.trim() };
   const unit = m[2]?.toLowerCase();
   return { name: m[3].trim(), amount: Number(m[1].replace(',', '.')), unit: unit && unit !== 'x' && unit !== '×' ? unit : undefined };
+}
+
+/** The list's grouping, kept while the app is open. */
+let lastGrouping: ListGrouping = 'sections';
+
+/** Each list item's main tag, from its item type (by id, else by name), and the main-tag names of any item name. */
+function useMainTags(enabled: boolean) {
+  const { i18n } = useTranslation();
+  const lang = i18n.language;
+  const types = useQuery({ queryKey: ['types', ''], queryFn: () => api.types(''), enabled });
+  return useMemo(() => {
+    const byId = new Map<number, ItemType>();
+    const byName = new Map<string, ItemType>();
+    for (const x of types.data ?? []) {
+      byId.set(x.id, x);
+      for (const n of [x.name_en, x.name_de]) if (!byName.has(itemKey(n))) byName.set(itemKey(n), x);
+    }
+    const typeOf = (e: { type_id?: number | null; name: string }) => (e.type_id != null ? byId.get(e.type_id) : undefined) ?? byName.get(itemKey(e.name));
+    return {
+      ready: !!types.data,
+      tagOf: (e: ListEntry) => groupTag(typeOf(e), lang),
+      namesOf: (e: ListEntry) => groupTagNames(typeOf(e)),
+      namesOfItem: (item: string) => groupTagNames(byName.get(itemKey(item))),
+    };
+  }, [types.data, lang]);
+}
+
+/**
+ * A section suggested from the item's main tag, for a store that has not placed the item itself: one named
+ * after the tag, else where its other items with that tag are. Shown until confirmed or moved elsewhere.
+ */
+function useSuggestedSection(entry: ListEntry | null, current: string | null, store: Store | null) {
+  const detail = useQuery({ queryKey: ['store', store?.id], queryFn: () => api.store(store!.id), enabled: !!store && !!entry });
+  const tags = useMainTags(!!store && !!entry);
+  if (!entry || !store || !detail.data || !tags.ready) return null;
+  const placements: Placement[] = [...detail.data.placements, ...detail.data.chain_placements];
+  const key = itemKey(entry.name);
+  if (placements.some((p) => itemKey(p.item) === key)) return null; // the store has its own spot for it
+  const found = suggestSection(tags.namesOf(entry), detail.data.aisles, placements, tags.namesOfItem, entry.name);
+  // With a section already, only one named after the tag is worth moving to.
+  if (!found || found.section.name === current || (current && found.why !== 'name')) return null;
+  return found;
 }
 
 export function ListScreen() {
@@ -74,6 +120,11 @@ export function ListScreen() {
   const [sorting, setSorting] = useState(false);
   const [moving, setMoving] = useState<ListEntry | null>(null);
   const [aisleEdit, setAisleEdit] = useState<Aisle | 'new' | null>(null);
+  // Flat in the store's section order, or under headings by main tag or category.
+  const [grouping, setGroupingState] = useState<ListGrouping>(lastGrouping);
+  const setGrouping = (g: ListGrouping) => { lastGrouping = g; setGroupingState(g); };
+  const mainTags = useMainTags(grouping === 'tag');
+  const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories, enabled: grouping === 'category' });
 
   // Nearest of this list's stores; the position stays on the phone.
   useEffect(() => {
@@ -111,25 +162,45 @@ export function ListScreen() {
     return () => clearTimeout(timer);
   }, [removed]);
   const l = list.data;
-  const { open, done, aisleOf } = useMemo(() => split(l), [l]);
-  // Brands of the exact products on the list (picked from scanned items).
-  const catalog = useQuery({ queryKey: ['products', ''], queryFn: () => api.products(''), enabled: open.some((o) => o.entry.product_id != null) });
+  // Products (for brands), items and categories: without a store each tile shows its own item's colour.
+  const catalog = useQuery({ queryKey: ['products', ''], queryFn: () => api.products('') });
+  const allTypes = useQuery({ queryKey: ['types', ''], queryFn: () => api.types('') });
+  const categories = useQuery({ queryKey: ['categoryRows'], queryFn: () => api.categoryRows() });
+  const { open, done, aisleOf } = useMemo(() => split(l, categories.data ?? []), [l, categories.data]);
   const amountLabel = useAmountLabel();
   const brandOf = (e: ListEntry) => catalog.data?.find((p) => p.id === e.product_id)?.brand ?? undefined;
+  const look = (e: ListEntry) => entryLook(e, { products: catalog.data, types: allTypes.data, categories: categories.data });
 
   const subtitle = l
     ? [l.open_count ? t('list.toBuy', { count: l.open_count }) : t('list.toBuyEmpty'),
       l.store ? `${l.store.label}, ${t('list.sortedByAisle')}` : t('list.sortedByCategory')].join(' · ')
     : '';
 
-  const openGrid = (
+  const tiles = (items: typeof open) => (
     <Grid>
-      {open.map(({ entry: e, colour, onlyAt }) => (
-        <EntryTile key={e.id} entry={e} colour={colour} sub={[amountLabel(e.amount, e.unit), packSize(e), e.note || brandOf(e) || (onlyAt ? t('list.onlyAtShort', { chain: onlyAt }) : '')].filter(Boolean).join(' · ') || undefined}
+      {items.map(({ entry: e, colour, onlyAt }) => (
+        <EntryTile key={e.id} entry={e} icon={look(e).icon} colour={l?.store || onlyAt ? colour : accents[look(e).colour]} sub={[amountLabel(e.amount, e.unit), packSize(e), e.note || brandOf(e) || (onlyAt ? t('list.onlyAtShort', { chain: onlyAt }) : '')].filter(Boolean).join(' · ') || undefined}
           badge={e.reason === 'used_up' ? '0' : e.reason === 'restock' ? 'min' : undefined}
           hint={t('list.longPress')} onPress={() => toggle.mutate(e)} onLongPress={() => setEditing(e)} onRemove={() => remove.mutate(e)} />
       ))}
     </Grid>
+  );
+  // Under headings, each group keeps the store's walking order.
+  const order = new Map((cats.data ?? []).map((c, i) => [c, i]));
+  const openGrid = grouping === 'sections' ? tiles(open) : (
+    <View style={{ gap: 12 }}>
+      {groupItems(open, (o) => (grouping === 'tag' ? mainTags.tagOf(o.entry) : o.entry.category), grouping === 'tag' ? t('list.noTag') : 'Other', order)
+        .map((g) => (
+          <View key={g.title} style={{ gap: 8 }}>
+            <Text style={label} accessibilityRole="header">{`${g.title} · ${g.items.length}`.toUpperCase()}</Text>
+            {tiles(g.items)}
+          </View>
+        ))}
+    </View>
+  );
+  const groupChoice = (
+    <Choice label={t('list.groupBy')} value={grouping} onChange={setGrouping}
+      options={LIST_GROUPINGS.map((g) => [g, t(`list.group.${g}`)] as [ListGrouping, string])} />
   );
 
   return (
@@ -151,24 +222,22 @@ export function ListScreen() {
       {sorting && l?.store ? (
         <SortPanel list={l} store={l.store} onMove={setMoving} onEditAisle={setAisleEdit} onDone={() => setSorting(false)} />
       ) : adding ? (
-        <AddPanel list={l} text={text} onAdded={() => setText('')}>
-          {/* What is on the list stays in view while adding, so each new item shows up at once. */}
-          {open.length > 0 && (
-            <>
-              <Text style={[label, { marginTop: 6 }]}>{t('list.onTheList', { count: open.length }).toUpperCase()}</Text>
-              {openGrid}
-            </>
-          )}
+        // Adding is its own panel, apart from the list: the list folds into one row at its end.
+        <AddPanel list={l} text={text} onAdded={() => setText('')} types={allTypes.data ?? []} categories={categories.data ?? []}
+          openNames={open.map((o) => o.entry.name)} onList={openGrid}>
+          <FavouriteTiles list={l} />
         </AddPanel>
       ) : (
         <ScrollView contentContainerStyle={[s.content, { paddingBottom: 24 }]}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={accents.mint} />}>
           {l && open.length > 0 && openGrid}
-          {l && open.length > 0 && (
+          {l && open.length > 0 && grouping === 'sections' && (
             <Text style={s.muted}>{l.store ? t('list.aisleOrder', { store: l.store.label }) : t('list.categoryOrder')}</Text>
           )}
+          {l && open.length > 1 && groupChoice}
           {l && open.length > 0 && <ListTotalLine listId={l.id} storeId={l.store?.id} />}
           {l && open.length === 0 && <Empty>{t('list.empty')}</Empty>}
+          <FavouriteTiles list={l} />
 
           {done.length > 0 && (
             <View style={{ gap: 10, marginTop: 6 }}>
@@ -180,7 +249,7 @@ export function ListScreen() {
               </View>
               <Grid>
                 {done.map((e) => (
-                  <EntryTile key={e.id} entry={e} colour={dark.lineStrong} onPress={() => toggle.mutate(e)} onLongPress={() => setEditing(e)} />
+                  <EntryTile key={e.id} entry={e} icon={look(e).icon} colour={dark.lineStrong} onPress={() => toggle.mutate(e)} onLongPress={() => setEditing(e)} />
                 ))}
               </Grid>
             </View>
@@ -222,12 +291,12 @@ export function ListScreen() {
 const label = { color: dark.muted, fontSize: 12, fontWeight: '700' as const, letterSpacing: 1 };
 
 /** Open entries in walking order (no aisle headers) with their aisle colour; bought ones apart, latest first. */
-function split(l: ListDetail | undefined) {
+function split(l: ListDetail | undefined, categories: readonly CategoryLook[]) {
   const open: { entry: ListEntry; colour: string; onlyAt: string | null }[] = [];
   const done: ListEntry[] = [];
   const aisleOf = new Map<number, string>();
   for (const g of l?.groups ?? []) {
-    const colour = g.only_at ? dark.muted : accents[categoryColour(g.entries[0]?.category ?? g.title)];
+    const colour = g.only_at ? dark.muted : accents[categoryLook(categories, g.entries[0]?.category ?? g.title)];
     for (const e of g.entries) {
       if (g.aisle_id != null) aisleOf.set(e.id, g.title);
       if (e.done) done.push(e);
@@ -261,19 +330,19 @@ function Grid({ children }: { children: ReactNode }) {
   );
 }
 
-function EntryTile({ entry: e, colour, sub, badge, hint, onPress, onLongPress, onRemove }: {
-  entry: ListEntry; colour: string; sub?: string; badge?: string; hint?: string; onPress: () => void; onLongPress: () => void; onRemove?: () => void;
+function EntryTile({ entry: e, icon, colour, sub, badge, hint, onPress, onLongPress, onRemove }: {
+  entry: ListEntry; icon: string; colour: string; sub?: string; badge?: string; hint?: string; onPress: () => void; onLongPress: () => void; onRemove?: () => void;
 }) {
   const { t } = useTranslation();
   return (
-    <TileView tile={{ key: String(e.id), name: e.name, icon: suggestIcon(e.name), colour, sub, badge }} done={e.done}
+    <TileView tile={{ key: String(e.id), name: e.name, icon, colour, sub, badge }} done={e.done} tint
       onPress={onPress} onLongPress={onLongPress} onRemove={onRemove} removeLabel={t('list.removeItem', { name: e.name })} editLabel={t('list.editItem', { name: e.name })}
       role="checkbox" checked={e.done} hint={hint} />
   );
 }
 
-function TileView({ tile, done, dashed, plus, onPress, onLongPress, onRemove, removeLabel, editLabel, role = 'button', checked, hint }: {
-  tile: Tile; done?: boolean; dashed?: boolean; plus?: boolean; onPress: () => void; onLongPress?: () => void;
+function TileView({ tile, done, dashed, plus, tint, onList, onPress, onLongPress, onRemove, removeLabel, editLabel, role = 'button', checked, hint }: {
+  tile: Tile; done?: boolean; dashed?: boolean; plus?: boolean; tint?: boolean; onList?: boolean; onPress: () => void; onLongPress?: () => void;
   onRemove?: () => void; removeLabel?: string; editLabel?: string; role?: 'button' | 'checkbox'; checked?: boolean; hint?: string;
 }) {
   const fg = done ? dark.faint : dark.text;
@@ -286,12 +355,13 @@ function TileView({ tile, done, dashed, plus, onPress, onLongPress, onRemove, re
       accessibilityState={role === 'checkbox' ? { checked } : undefined} accessibilityHint={hint}
       style={({ pressed }) => ({
         flex: 1, borderRadius: radii.card, borderWidth: 1.5, borderStyle: done || dashed ? 'dashed' : 'solid',
-        borderColor: done ? dark.line : tile.colour, backgroundColor: done ? 'transparent' : dark.surface,
+        // On the list: filled with a tint of its colour. Suggestions: an outline only, with a +.
+        borderColor: done ? dark.line : tile.colour, backgroundColor: done ? 'transparent' : tint || onList ? tinted(tile.colour) : plus ? 'transparent' : dark.surface,
         alignItems: 'center', justifyContent: 'center', gap: 2, padding: 4, opacity: pressed ? 0.7 : 1,
       })}>
-      {plus && (
+      {(plus || onList) && (
         <View style={{ position: 'absolute', top: 5, left: 5, width: 18, height: 18, borderRadius: radii.badge, backgroundColor: tile.colour, alignItems: 'center', justifyContent: 'center' }}>
-          <Glyph name="plus" size={13} color={dark.ink} stroke={2.6} />
+          <Glyph name={onList ? 'check' : 'plus'} size={13} color={dark.ink} stroke={2.6} />
         </View>
       )}
       {onRemove && !done && (
@@ -337,23 +407,32 @@ function useAdd(list: ListDetail | undefined, listId: number) {
   });
 }
 
-/** While typing: catalog matches and things bought before, then what you might need. */
-function AddPanel({ list, text, onAdded, children }: { list: ListDetail | undefined; text: string; onAdded: () => void; children?: ReactNode }) {
+/**
+ * Adding, as its own panel apart from the list: catalog matches and things bought before, what you
+ * might need, then the catalog by category in collapsed rows (as in Bring). With a query the rows hold
+ * only what matches. The list itself folds into one row at the end, which opens to show it.
+ */
+function AddPanel({ list, text, onAdded, types, categories, openNames, onList, children }: {
+  list: ListDetail | undefined; text: string; onAdded: () => void; types: ItemType[]; categories: CategoryLook[];
+  openNames: string[]; onList: ReactNode; children?: ReactNode;
+}) {
   const { t, i18n } = useTranslation();
   const q = text.trim();
   const listId = list?.id ?? 0;
   const add = useAdd(list, listId);
+  const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
+  const [listShown, setListShown] = useState(false);
   const products = useQuery({ queryKey: ['products', q], queryFn: () => api.products(q), enabled: !!q });
-  // The item catalog (starter items and the household's own), so "beans" finds Beans without a scan first.
-  const types = useQuery({ queryKey: ['types', q], queryFn: () => api.types(q), enabled: !!q });
   const overview = useQuery({ queryKey: ['overview'], queryFn: api.overview });
   // Online only; offline it simply shows nothing.
   const again = useQuery({ queryKey: ['history', 'buy-again'], queryFn: api.buyAgain, retry: false });
   const entries = list?.groups.flatMap((g) => g.entries) ?? [];
-  const openNames = new Set(entries.filter((e) => !e.done).map((e) => e.name.toLowerCase()));
+  const openLower = new Set(entries.filter((e) => !e.done).map((e) => e.name.toLowerCase()));
   const openProducts = new Set(entries.filter((e) => !e.done && e.product_id != null).map((e) => e.product_id));
   const openTypes = new Set(entries.filter((e) => !e.done && e.type_id != null).map((e) => e.type_id));
-  const colourOf = (category: string) => accents[categoryColour(category)];
+  const colourOf = (category: string) => accents[categoryLook(categories, category)];
+  const de = i18n.language.startsWith('de');
+  const nameOf = (ty: ItemType) => (de ? ty.name_de : ty.name_en) || ty.name_de;
 
   const matches: (Tile & Pick)[] = [];
   if (q) {
@@ -363,41 +442,40 @@ function AddPanel({ list, text, onAdded, children }: { list: ListDetail | undefi
     for (const p of products.data ?? []) {
       if (openProducts.has(p.id)) continue;
       seen.add(p.name.toLowerCase());
-      matches.push({ key: `p${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: lookColour(p), sub: p.brand || t('list.inCatalog'), category: p.category, product_id: p.id });
+      matches.push({ key: `p${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: accents[p.colour ?? categoryLook(categories, p.category)], sub: p.brand || t('list.inCatalog'), category: p.category, product_id: p.id });
     }
-    const de = i18n.language.startsWith('de');
     // "beans" puts Beans first, then names that start with it, then the rest.
     const rank = (n: string) => (n.toLowerCase() === lower ? 0 : n.toLowerCase().startsWith(lower) ? 1 : 2);
-    const typed = (types.data ?? []).map((ty) => ({ ty, name: (de ? ty.name_de : ty.name_en) || ty.name_de }))
-      .sort((x, y) => rank(x.name) - rank(y.name));
+    const typed = types.filter((ty) => ty.name_de.toLowerCase().includes(lower) || ty.name_en.toLowerCase().includes(lower))
+      .map((ty) => ({ ty, name: nameOf(ty) })).sort((x, y) => rank(x.name) - rank(y.name));
     for (const { ty, name } of typed) {
       const k = name.toLowerCase();
-      if (openTypes.has(ty.id) || openNames.has(k) || seen.has(k)) continue;
+      if (openTypes.has(ty.id) || openLower.has(k) || seen.has(k)) continue;
       seen.add(k);
-      matches.push({ key: `t${ty.id}`, name, icon: itemIcon(ty.icon, name, ty.category), colour: lookColour({ ...ty, name }), sub: ty.in_stock ? t('list.leftAtHome', { count: ty.in_stock }) : t('list.inCatalog'), category: ty.category, type_id: ty.id });
+      matches.push({ key: `t${ty.id}`, name, icon: itemIcon(ty.icon, name, ty.category), colour: accents[ty.colour ?? categoryLook(categories, ty.category)], sub: ty.in_stock ? t('list.leftAtHome', { count: ty.in_stock }) : t('list.inCatalog'), category: ty.category, type_id: ty.id });
     }
     for (const e of entries) {
       const k = e.name.toLowerCase();
       if (!e.done || seen.has(k) || !k.includes(lower)) continue;
       seen.add(k);
-      matches.push({ key: `e${e.id}`, name: e.name, icon: suggestIcon(e.name), colour: colourOf(e.category), sub: t('list.boughtBefore'), category: e.category });
+      matches.push({ key: `e${e.id}`, name: e.name, icon: itemIcon(null, e.name, e.category), colour: colourOf(e.category), sub: t('list.boughtBefore'), category: e.category });
     }
     matches.splice(8);
   }
 
   const might: (Tile & Pick)[] = [];
-  const seen = new Set(openNames);
+  const seen = new Set(openLower);
   for (const p of overview.data?.low_stock ?? []) {
     const k = p.name.toLowerCase();
     if (seen.has(k)) continue;
     seen.add(k);
-    might.push({ key: `l${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: lookColour(p), sub: t('list.leftAtHome', { count: p.in_stock }), category: p.category, product_id: p.id });
+    might.push({ key: `l${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: accents[p.colour ?? categoryLook(categories, p.category)], sub: t('list.leftAtHome', { count: p.in_stock }), category: p.category, product_id: p.id });
   }
   for (const p of again.data ?? []) {
     const k = p.name.toLowerCase();
     if (seen.has(k)) continue;
     seen.add(k);
-    might.push({ key: `a${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: lookColour(p), sub: t('list.buyAgain'), category: p.category, product_id: p.id });
+    might.push({ key: `a${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: accents[p.colour ?? categoryLook(categories, p.category)], sub: t('list.buyAgain'), category: p.category, product_id: p.id });
   }
   for (const st of overview.data?.use_soon ?? []) {
     const k = st.product_name.toLowerCase();
@@ -407,11 +485,17 @@ function AddPanel({ list, text, onAdded, children }: { list: ListDetail | undefi
     const sub = d <= 0 ? t('list.expiresToday') : d === 1 ? t('list.expiresTomorrow') : t('list.expiresIn', { count: d });
     might.push({ key: `s${st.id}`, name: st.product_name, icon: st.icon ?? suggestIcon(st.product_name), colour: accents.rose, sub, category: st.category, product_id: st.product_id });
   }
-  const shown = q ? might.filter((m) => m.name.toLowerCase().includes(q.toLowerCase()) || matches.length < 2).slice(0, 8) : might.slice(0, 12);
+  const shown = q ? might.filter((m) => m.name.toLowerCase().includes(q.toLowerCase())).slice(0, 8) : might.slice(0, 8);
+  const groups = useMemo(() => browseByCategory(types, categories, q, i18n.language), [types, categories, q, i18n.language]);
+  const fold = (key: string) => setUnfolded((u) => {
+    const next = new Set(u);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
 
   const pick = (p: Pick) => add.mutate(p, { onSuccess: onAdded });
   return (
-    <ScrollView contentContainerStyle={[s.content, { paddingBottom: 24 }]} keyboardShouldPersistTaps="handled">
+    <ScrollView style={{ backgroundColor: dark.bar }} contentContainerStyle={[s.content, { paddingBottom: 24 }]} keyboardShouldPersistTaps="handled">
       {!!q && (
         <>
           <Text style={label}>{t('list.matches').toUpperCase()}</Text>
@@ -431,7 +515,83 @@ function AddPanel({ list, text, onAdded, children }: { list: ListDetail | undefi
         </>
       )}
       {children}
+      {groups.length > 0 && (
+        <View style={{ gap: 6, marginTop: 6 }}>
+          <Text style={label}>{(q ? t('list.inCategories') : t('list.allCategories')).toUpperCase()}</Text>
+          {groups.map((g) => {
+            const on = unfolded.has(g.key);
+            const colour = accents[g.colour];
+            return (
+              <View key={g.key} style={{ gap: 8 }}>
+                <Pressable onPress={() => fold(g.key)} accessibilityRole="button" accessibilityState={{ expanded: on }}
+                  style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingHorizontal: 12, borderRadius: radii.card,
+                    backgroundColor: dark.surface, borderLeftWidth: 4, borderLeftColor: colour, opacity: pressed ? 0.7 : 1 })}>
+                  <Icon name={g.icon ?? itemIcon(null, g.name, g.key)} size={20} color={colour} />
+                  <Text style={{ flex: 1, fontWeight: '600', fontSize: 15 }} numberOfLines={1}>{g.name}</Text>
+                  <Text style={s.muted}>{g.items.length}</Text>
+                  <Glyph name={on ? 'down' : 'next'} size={18} color={dark.muted} />
+                </Pressable>
+                {on && (
+                  <Grid>
+                    {g.items.map((ty) => {
+                      const name = nameOf(ty);
+                      const here = openTypes.has(ty.id) || openLower.has(name.toLowerCase());
+                      const tile = { key: `c${ty.id}`, name, icon: itemIcon(ty.icon, name, ty.category), colour: accents[ty.colour ?? g.colour],
+                        sub: here ? t('list.onListShort') : ty.in_stock ? t('list.leftAtHome', { count: ty.in_stock }) : undefined };
+                      return here
+                        ? <TileView key={tile.key} tile={tile} onList onPress={() => undefined} />
+                        : <TileView key={tile.key} tile={tile} dashed plus onPress={() => pick({ name, category: ty.category, type_id: ty.id })} />;
+                    })}
+                  </Grid>
+                )}
+              </View>
+            );
+          })}
+        </View>
+      )}
+      {openNames.length > 0 && (
+        <View style={{ gap: 8, marginTop: 10 }}>
+          <Pressable onPress={() => setListShown(!listShown)} accessibilityRole="button" accessibilityState={{ expanded: listShown }}
+            style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 12, borderRadius: radii.card,
+              borderWidth: 1, borderColor: dark.lineStrong, opacity: pressed ? 0.7 : 1 })}>
+            <Glyph name="list" size={20} color={accents.mint} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontWeight: '600', fontSize: 15 }}>{t('list.onTheList', { count: openNames.length })}</Text>
+              {!listShown && <Text style={s.muted} numberOfLines={1}>{openNames.join(', ')}</Text>}
+            </View>
+            <Glyph name={listShown ? 'down' : 'next'} size={18} color={dark.muted} />
+          </Pressable>
+          {listShown && onList}
+        </View>
+      )}
     </ScrollView>
+  );
+}
+
+/** Starred items and products not on this list yet: one tap adds them. Shown on the list and while adding. */
+function FavouriteTiles({ list }: { list: ListDetail | undefined }) {
+  const { t, i18n } = useTranslation();
+  const overview = useQuery({ queryKey: ['overview'], queryFn: api.overview });
+  const add = useAdd(list, list?.id ?? 0);
+  const open = list?.groups.flatMap((g) => g.entries).filter((e) => !e.done) ?? [];
+  const favs = (overview.data?.favourites ?? []).filter((f) => !open.some((e) => f.kind === 'product'
+    ? e.product_id === f.id
+    : e.type_id === f.id || [f.name_de, f.name_en].some((n) => n.toLowerCase() === e.name.toLowerCase())));
+  if (!list || favs.length === 0) return null;
+  return (
+    <View style={{ gap: 10, marginTop: 6 }}>
+      <Text style={label}>{t('fav.title').toUpperCase()}</Text>
+      <Grid>
+        {favs.map((f) => {
+          const name = favouriteName(f, i18n.language);
+          return (
+            <TileView key={`${f.kind}${f.id}`} dashed plus
+              tile={{ key: `${f.kind}${f.id}`, name, icon: favouriteIcon(f), colour: favouriteColour(f), sub: f.in_stock ? t('fav.atHome', { count: f.in_stock }) : f.brand ?? t('fav.noneAtHome') }}
+              onPress={() => add.mutate({ name, category: f.category, ...(f.kind === 'product' ? { product_id: f.id } : { type_id: f.id }) })} />
+          );
+        })}
+      </Grid>
+    </View>
   );
 }
 
@@ -451,7 +611,7 @@ function AddBar({ text, setText, adding, setAdding, list, listId, onScan }: {
     add.mutate({ ...parseAmount(name), category }, { onSuccess: () => { setText(''); setCategory(undefined); input.current?.focus(); } });
   };
   return (
-    <View style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10, gap: 10, borderTopWidth: adding ? 1 : 0, borderColor: dark.line }}>
+    <View style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10, gap: 10, borderTopWidth: adding ? 1 : 0, borderColor: dark.line, backgroundColor: adding ? dark.bar : undefined }}>
       {adding && !!text.trim() && !!cats.data?.length && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>
           {cats.data.map((c) => {
@@ -828,8 +988,8 @@ function SortButton({ glyph, label: name, disabled, onPress }: { glyph: Glyph; l
 const itemKey = (name: string) => name.toLowerCase().split(/\s+/).filter(Boolean).join(' ');
 
 /** Chips for picking an aisle, plus a dashed one that names a new aisle right there. */
-function AisleChips({ aisles, current, busy, onPick, onNew }: {
-  aisles: Aisle[]; current?: string | null; busy?: boolean; onPick: (a: Aisle) => void; onNew: (name: string) => void;
+function AisleChips({ aisles, current, suggested, busy, onPick, onNew }: {
+  aisles: Aisle[]; current?: string | null; suggested?: string; busy?: boolean; onPick: (a: Aisle) => void; onNew: (name: string) => void;
 }) {
   const { t } = useTranslation();
   const [name, setName] = useState<string | null>(null);
@@ -838,10 +998,11 @@ function AisleChips({ aisles, current, busy, onPick, onNew }: {
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {aisles.map((a) => {
           const on = a.name === current;
+          const tip = !on && a.name === suggested;
           return (
             <Pressable key={a.id} onPress={() => onPick(a)} disabled={busy} accessibilityRole="button" accessibilityState={{ selected: on }}
-              style={{ height: 40, paddingHorizontal: 14, borderRadius: radii.chip, justifyContent: 'center', backgroundColor: on ? dark.text : dark.ground, borderWidth: 1, borderColor: on ? dark.text : dark.line }}>
-              <Text style={{ fontWeight: '600', color: on ? dark.ink : dark.text }}>{a.name}</Text>
+              style={{ height: 40, paddingHorizontal: 14, borderRadius: radii.chip, justifyContent: 'center', backgroundColor: on ? dark.text : dark.ground, borderWidth: 1, borderColor: on ? dark.text : tip ? accents.mint : dark.line }}>
+              <Text style={{ fontWeight: '600', color: on ? dark.ink : tip ? accents.mint : dark.text }}>{tip ? t('list.suggestedChip', { section: a.name }) : a.name}</Text>
             </Pressable>
           );
         })}
@@ -874,6 +1035,7 @@ function MoveSheet({ entry, current, store, onClose }: { entry: ListEntry | null
   const { detail, forChain, owner } = useStoreOrder(store);
   const [error, setError] = useState<string | null>(null);
   const [whole, setWhole] = useState<boolean | null>(null);
+  const suggested = useSuggestedSection(entry, current, store);
   const key = entry ? itemKey(entry.name) : '';
   // The item's own spot, at the branch or its chain; moving the whole category lets it follow again.
   const own = [...(detail.data?.placements ?? []), ...(detail.data?.chain_placements ?? [])].filter((p) => itemKey(p.item) === key);
@@ -900,7 +1062,7 @@ function MoveSheet({ entry, current, store, onClose }: { entry: ListEntry | null
       <Text style={s.muted}>{forChain ? t('list.savedForChain', { chain: store.chain_name ?? '' }) : t('list.savedForBranch')}</Text>
       <Choice value={all ? 'all' : 'one'} onChange={(v) => setWhole(v === 'all')}
         options={[['all', t('list.moveAll', { category: cat })], ['one', t('list.moveOnly', { name: entry.name })]]} />
-      <AisleChips aisles={detail.data?.aisles ?? []} current={current} busy={move.isPending} onPick={(a) => move.mutate(a)} onNew={(n) => move.mutate(n)} />
+      <AisleChips aisles={detail.data?.aisles ?? []} current={current} suggested={suggested?.section.name} busy={move.isPending} onPick={(a) => move.mutate(a)} onNew={(n) => move.mutate(n)} />
       {!!error && <Text style={{ color: accents.rose }}>{error}</Text>}
       <Button kind="quiet" label={t('common.cancel')} onPress={onClose} />
     </Sheet>
@@ -1047,6 +1209,151 @@ function listIcon(name: string): string {
   return 'basket';
 }
 
+/** "Probably in Pasta (Pasta)": one tap places the item there for this store, as Move > Only this item would. */
+function SuggestedSection({ entry, current, store }: { entry: ListEntry; current: string | null; store: Store }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const { owner } = useStoreOrder(store);
+  const found = useSuggestedSection(entry, current, store);
+  const [error, setError] = useState<string | null>(null);
+  const place = useMutation({
+    mutationFn: () => api.placeItem({ ...owner, item: entry.name, aisle_name: found!.section.name }),
+    onSuccess: () => { setError(null); void qc.invalidateQueries(); },
+    onError: (e) => setError(e instanceof ApiError ? e.message : t('list.sortOffline')),
+  });
+  if (!found) return null;
+  const text = t(found.why === 'name' ? 'list.suggested' : 'list.suggestedNeighbours', { section: found.section.name, tag: found.tag });
+  return (
+    <View style={{ gap: 6 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: radii.card, borderWidth: 1, borderStyle: 'dashed', borderColor: accents.mint }}>
+        <Glyph name="pin" size={20} color={accents.mint} />
+        <Text style={{ flex: 1, fontSize: 14 }}>{text}</Text>
+        <Pressable onPress={() => place.mutate()} disabled={place.isPending} hitSlop={8} accessibilityRole="button">
+          <Text style={s.link}>{t('list.putThere')}</Text>
+        </Pressable>
+      </View>
+      {!!error && <Text style={{ color: accents.rose }}>{error}</Text>}
+    </View>
+  );
+}
+
+/** A field that opens into a list to pick one value from: for long lists, where chips would fill the sheet. */
+function Dropdown<T extends string | number>({ label, value, valueLabel, options, onChange }: {
+  label: string; value: T; valueLabel: string; options: [T, string][]; onChange: (v: T) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={{ gap: 8 }}>
+      <Text style={{ color: dark.muted, fontSize: 13 }}>{label}</Text>
+      <Pressable onPress={() => setOpen(!open)} accessibilityRole="button" accessibilityState={{ expanded: open }}
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 12, borderRadius: radii.card,
+          backgroundColor: dark.ground, borderWidth: 1, borderColor: open ? accents.mint : dark.lineStrong, opacity: pressed ? 0.7 : 1 })}>
+        <Text style={{ flex: 1, fontSize: 15, fontWeight: '600' }} numberOfLines={1}>{valueLabel}</Text>
+        <Glyph name={open ? 'up' : 'down'} size={18} color={dark.muted} />
+      </Pressable>
+      {open && (
+        <ScrollView style={{ maxHeight: 260, borderRadius: radii.card, backgroundColor: dark.ground }} contentContainerStyle={{ padding: 6 }} nestedScrollEnabled>
+          {options.map(([v, name]) => {
+            const on = v === value;
+            return (
+              <Pressable key={String(v)} onPress={() => { onChange(v); setOpen(false); }} accessibilityRole="radio" accessibilityState={{ selected: on }}
+                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingHorizontal: 8, borderRadius: radii.button, backgroundColor: pressed ? dark.surface : 'transparent' })}>
+                <Text style={{ flex: 1, fontSize: 15, fontWeight: on ? '700' : '500', color: on ? accents.mint : dark.text }}>{name}</Text>
+                {on && <Glyph name="check" size={18} color={accents.mint} />}
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      )}
+    </View>
+  );
+}
+
+type OnlyScope = 'entry' | 'product' | 'type';
+
+/**
+ * "Only at" as one dropdown: this time only (the entry), or always for the exact product or for the
+ * item in any brand (store rules). Shows what the product, brand or item already says when the
+ * entry has no choice of its own.
+ */
+function OnlyAtPicker({ entry, productName }: { entry: ListEntry; productName: string | null }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const chains = useQuery({ queryKey: ['chains'], queryFn: api.chains });
+  const rules = useQuery({ queryKey: ['rules', 'all'], queryFn: () => api.rules({}) });
+  const where = useQuery({ queryKey: ['where', entry.id], queryFn: () => api.whereToGet(entry.id) });
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const only = (rules.data ?? []).filter((r) => r.kind === 'only' && r.chain_id != null);
+  const productRules = entry.product_id != null ? only.filter((r) => r.product_id === entry.product_id) : [];
+  const typeRules = entry.type_id != null ? only.filter((r) => r.type_id === entry.type_id) : [];
+  const from: OnlyScope = entry.chain_id != null ? 'entry' : productRules.length ? 'product' : typeRules.length ? 'type' : 'entry';
+  const [scope, setScope] = useState<OnlyScope>(from);
+  const all = [...(chains.data?.chains ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  const nameOf = (id: number | null) => all.find((c) => c.id === id)?.name;
+  const current = entry.chain_id != null ? [entry.chain_id]
+    : (productRules.length ? productRules : typeRules).map((r) => r.chain_id!);
+  // A brand's chains (Coop brands only at Coop) come from the server's "where to get it".
+  const fromBrand = !current.length ? (where.data?.chains ?? []).map((c) => c.name) : [];
+  const value = current.length ? current.map(nameOf).filter(Boolean).join(', ') : fromBrand.length ? fromBrand.join(', ') : t('list.anyChain');
+  const source = entry.chain_id != null ? t('list.onlyThisTime') : productRules.length ? t('list.onlyFromProduct')
+    : typeRules.length ? t('list.onlyFromItem') : fromBrand.length ? t('list.onlyFromBrand') : '';
+
+  const pick = useMutation({
+    mutationFn: async (chainId: number | null) => {
+      if (scope === 'entry') return api.updateEntry(entry.id, { chain_id: chainId });
+      // Always: replace the product's or item's "only" chains, and drop this entry's own choice.
+      const old = scope === 'product' ? productRules : typeRules;
+      for (const r of old) await api.deleteRule(r.id);
+      if (chainId != null) {
+        await api.addRule({ kind: 'only', chain_id: chainId, ...(scope === 'product' ? { product_id: entry.product_id } : { type_id: entry.type_id }) });
+      }
+      if (entry.chain_id != null) await api.updateEntry(entry.id, { chain_id: null });
+    },
+    onSuccess: () => { setOpen(false); setQuery(''); qc.invalidateQueries(); },
+  });
+  const scopes: [OnlyScope, string][] = [['entry', t('list.onlyThisTime')]];
+  if (entry.product_id != null) scopes.push(['product', productName ?? t('list.exactProduct')]);
+  if (entry.type_id != null) scopes.push(['type', t('list.onlyAnyBrand', { name: entry.name })]);
+  const q = query.trim().toLowerCase();
+  const shown = all.filter((c) => !q || c.name.toLowerCase().includes(q));
+
+  return (
+    <View style={{ gap: 8 }}>
+      <Text style={{ color: dark.muted, fontSize: 13 }}>{t('list.onlyAtLabel')}</Text>
+      <Pressable onPress={() => setOpen(!open)} accessibilityRole="button" accessibilityState={{ expanded: open }}
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 12, paddingVertical: 8, borderRadius: radii.card,
+          backgroundColor: dark.ground, borderWidth: 1, borderColor: open ? accents.mint : dark.lineStrong, opacity: pressed ? 0.7 : 1 })}>
+        <Glyph name="store" size={18} color={current.length || fromBrand.length ? accents.mint : dark.muted} />
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontSize: 15, fontWeight: '600' }} numberOfLines={1}>{value}</Text>
+          {!!source && <Text style={s.muted} numberOfLines={1}>{source}</Text>}
+        </View>
+        <Glyph name={open ? 'up' : 'down'} size={18} color={dark.muted} />
+      </Pressable>
+      {open && (
+        <View style={{ gap: 8, padding: 10, borderRadius: radii.card, backgroundColor: dark.ground }}>
+          {scopes.length > 1 && <Segmented value={scope} onChange={setScope} options={scopes} />}
+          {all.length > 8 && <Field value={query} onChange={setQuery} placeholder={t('list.searchStores')} />}
+          <ScrollView style={{ maxHeight: 260 }} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+            {[null, ...shown.map((c) => c.id)].map((id) => {
+              const on = scope === from ? (id == null ? !current.length : current.includes(id)) : false;
+              return (
+                <Pressable key={id ?? 'any'} onPress={() => pick.mutate(id)} disabled={pick.isPending} accessibilityRole="radio" accessibilityState={{ selected: on }}
+                  style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingHorizontal: 8, borderRadius: radii.button,
+                    backgroundColor: pressed ? dark.surface : 'transparent' })}>
+                  <Text style={{ flex: 1, fontSize: 15, fontWeight: on ? '700' : '500', color: on ? accents.mint : dark.text }}>{id == null ? t('list.anyChain') : nameOf(id)}</Text>
+                  {on && <Glyph name="check" size={18} color={accents.mint} />}
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+      )}
+    </View>
+  );
+}
+
 /**
  * Hold a tile: where it is in the store you are in, what exactly to get, and the rest of its details.
  * Tick it off from here too.
@@ -1057,14 +1364,13 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose, onMove }: {
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const chains = useQuery({ queryKey: ['chains'], queryFn: api.chains });
   const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories });
   // Keyed by entry, so the form starts from the held entry each time.
   const [note, setNote] = useState(entry?.note ?? '');
   const [category, setCategory] = useState(entry?.category ?? 'Other');
-  const [onlyAt, setOnlyAt] = useState<number | null>(entry?.chain_id ?? null);
   // How many: starts from the entry, else in the unit the item was last asked in.
-  const type = useQuery({ queryKey: ['type', entry?.type_id], queryFn: () => api.itemType(entry!.type_id!), enabled: entry?.type_id != null && entry?.unit == null });
+  // The item also lists every product of it the household has had, to pick one or keep it generic.
+  const type = useQuery({ queryKey: ['type', entry?.type_id], queryFn: () => api.itemType(entry!.type_id!), enabled: entry?.type_id != null });
   const [amount, setAmount] = useState<number | null>(entry?.amount ?? null);
   const [pickedUnit, setUnit] = useState<string | null>(entry?.unit ?? null);
   const unit = pickedUnit ?? type.data?.unit ?? 'pcs';
@@ -1072,7 +1378,7 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose, onMove }: {
   const more = () => setAmount((a) => (a == null ? step[unit] : +(a + step[unit]).toFixed(2)));
   const less = () => setAmount((a) => (a == null || a <= step[unit] ? null : +(a - step[unit]).toFixed(2)));
   const save = useMutation({
-    mutationFn: () => api.updateEntry(entry!.id, { note: note.trim(), category, chain_id: onlyAt, amount, unit: amount == null ? null : unit }),
+    mutationFn: () => api.updateEntry(entry!.id, { note: note.trim(), category, amount, unit: amount == null ? null : unit }),
     onSuccess: () => { qc.invalidateQueries(); onClose(); },
   });
   const remove = useMutation({ mutationFn: () => api.deleteEntry(entry!.id), onSuccess: () => { qc.invalidateQueries(); onClose(); } });
@@ -1081,6 +1387,15 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose, onMove }: {
     mutationFn: () => api.updateEntry(entry!.id, { product_id: null }),
     onSuccess: () => { qc.invalidateQueries(); onClose(); },
   });
+  // Which one: a product of this item, or null for any brand. Stays open so the choice shows.
+  const [chosen, setChosen] = useState<number | null>(entry?.product_id ?? null);
+  const choose = useMutation({
+    mutationFn: (id: number | null) => api.updateEntry(entry!.id, { product_id: id }),
+    onMutate: (id) => setChosen(id),
+    onSuccess: () => qc.invalidateQueries(),
+    onError: () => setChosen(entry?.product_id ?? null),
+  });
+  const kinds = type.data?.products ?? [];
   const product = useQuery({ queryKey: ['product', entry?.product_id], queryFn: () => api.product(entry!.product_id!), enabled: entry?.product_id != null });
   if (!entry) return null;
   const c = accents[categoryColour(category)];
@@ -1090,7 +1405,7 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose, onMove }: {
     <Sheet open={!!entry} onClose={onClose}>
       <View style={s.row}>
         <View style={{ width: 56, height: 56, borderRadius: radii.card, borderWidth: 1.5, borderColor: c, backgroundColor: dark.ground, alignItems: 'center', justifyContent: 'center' }}>
-          <Icon name={product.data?.icon ?? suggestIcon(entry.name)} size={30} color={c} />
+          <Icon name={itemIcon(product.data?.icon ?? type.data?.icon, entry.name, category)} size={30} color={c} />
         </View>
         <View style={{ flex: 1 }}>
           <Text style={[s.h2, { fontSize: 20 }]}>{entry.name}</Text>
@@ -1106,7 +1421,32 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose, onMove }: {
           </Pressable>
         )}
       </View>
-      {p && (
+      {store && <SuggestedSection entry={entry} current={aisle} store={store} />}
+      {kinds.length > 0 && (
+        <View style={{ gap: 6 }}>
+          <Text style={{ color: dark.muted, fontSize: 13 }}>{t('list.whichOne')}</Text>
+          {[null, ...kinds].map((k) => {
+            const on = (k?.id ?? null) === chosen;
+            const title = k ? [k.brand, k.name].filter(Boolean).join(' · ') : t('list.anyBrand');
+            const sub = k
+              ? [packSize(k), k.id === type.data?.preferred_product_id ? t('list.usual') : '', k.in_stock ? t('list.leftAtHome', { count: k.in_stock }) : ''].filter(Boolean).join(' · ')
+              : t('list.anyBrandHint');
+            return (
+              <Pressable key={k?.id ?? 'any'} onPress={() => !on && choose.mutate(k?.id ?? null)} accessibilityRole="radio" accessibilityState={{ selected: on }}
+                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 12, paddingVertical: 8, borderRadius: radii.card,
+                  backgroundColor: dark.ground, borderWidth: 1.5, borderColor: on ? accents.mint : 'transparent', opacity: pressed ? 0.7 : 1 })}>
+                <Icon name={k ? itemIcon(k.icon, k.name, k.category) : 'basket'} size={20} color={on ? accents.mint : dark.muted} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 15, fontWeight: '600' }} numberOfLines={1}>{title}</Text>
+                  {!!sub && <Text style={s.muted} numberOfLines={1}>{sub}</Text>}
+                </View>
+                {on && <Glyph name="check" size={18} color={accents.mint} />}
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+      {p && kinds.length === 0 && (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: radii.card, backgroundColor: dark.ground }}>
           <Glyph name="check" size={20} color={accents.mint} />
           <View style={{ flex: 1 }}>
@@ -1126,7 +1466,7 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose, onMove }: {
             {amount == null ? t('list.some') : amountLabel(amount, unit)}
           </Text>
         </View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {units.map((u) => {
             const on = u === unit;
             return (
@@ -1136,16 +1476,12 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose, onMove }: {
               </Pressable>
             );
           })}
-        </ScrollView>
+        </View>
       </View>
       <Field label={t('list.whatExactly')} value={note} onChange={setNote} placeholder={t('list.notePlaceholder')} />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-        <Choice label={t('list.category')} value={category} onChange={setCategory} options={(cats.data ?? [entry.category]).map((x) => [x, x] as [string, string])} />
-      </ScrollView>
-      {!!chains.data?.chains.length && (
-        <Choice label={t('list.onlyAtLabel')} value={onlyAt} onChange={setOnlyAt}
-          options={[[null, t('list.anyChain')], ...chains.data.chains.map((ch) => [ch.id, ch.name] as [number, string])]} />
-      )}
+      <Dropdown label={t('list.category')} value={category} valueLabel={category} onChange={setCategory}
+        options={(cats.data ?? [entry.category]).map((x) => [x, x] as [string, string])} />
+      <OnlyAtPicker key={`${entry.id}-${entry.chain_id}-${entry.product_id}`} entry={entry} productName={p ? [p.brand, p.name].filter(Boolean).join(' ') : null} />
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Button kind="danger" icon="trash" label={t('common.delete')} style={{ flex: 1 }} onPress={() => remove.mutate()} />
         <Button kind="quiet" label={t('list.saveNote')} style={{ flex: 1 }} disabled={save.isPending} onPress={() => save.mutate()} />
