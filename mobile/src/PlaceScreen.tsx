@@ -189,12 +189,11 @@ export function PlaceScreen({ id }: { id: number }) {
           {checkDue(p) && <Chip tone="butter">{t('home.checkDue')}</Chip>}
         </View>
       </BackHeader>
-      <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={pulling} onRefresh={pull} tintColor={accents.mint} />}>
+      <ScrollView contentContainerStyle={[s.content, { paddingBottom: 96 }]} refreshControl={<RefreshControl refreshing={pulling} onRefresh={pull} tintColor={accents.mint} />}>
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Button kind="light" icon="scan" label={t('place.scanIn')} style={{ flex: 1 }} onPress={() => nav.go({ name: 'scan', mode: 'add', placeId: p.id })} />
+          <Button kind="quiet" icon="plus" label={t('place.addLoose')} style={{ flex: 1 }} onPress={() => setLoose(true)} />
           {p.kind === 'place' && <Button kind="quiet" icon="plus" label={t('place.addBox')} style={{ flex: 1 }} onPress={() => setNewBox(true)} />}
         </View>
-        <Button kind="quiet" icon="plus" label={t('place.addLoose')} onPress={() => setLoose(true)} />
 
         <SectionTitle action={t('catalog.title')} onAction={() => nav.go({ name: 'catalog' })}>{t('place.inHere')}</SectionTitle>
         {stock.length > 8 && <Field value={q} onChange={setQ} placeholder={t('place.search', { count: stock.length })} />}
@@ -264,6 +263,14 @@ export function PlaceScreen({ id }: { id: number }) {
           <Button kind="quiet" icon="clipboard" label={t('check.start', { place: p.name })} onPress={() => nav.go({ name: 'check', placeId: p.id })} />
         )}
       </ScrollView>
+      {/* Scanning in is what a place page is mostly for: a round button in thumb reach (#185). */}
+      {!picked && (
+        <Pressable onPress={() => nav.go({ name: 'scan', mode: 'add', placeId: p.id })} accessibilityRole="button" accessibilityLabel={t('place.scanIn')}
+          style={({ pressed }) => ({ position: 'absolute', right: 16, bottom: gone ? 76 : 16, width: 60, height: 60, borderRadius: 30, backgroundColor: dark.text,
+            alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.8 : 1, elevation: 4 })}>
+          <Glyph name="scan" size={26} color={dark.ink} />
+        </Pressable>
+      )}
       {gone && (
         <View accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 16, right: 16, bottom: 16, flexDirection: 'row', alignItems: 'center', gap: 10,
           paddingVertical: 10, paddingHorizontal: 14, borderRadius: radii.card, backgroundColor: dark.text }}>

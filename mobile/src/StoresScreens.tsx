@@ -7,6 +7,7 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { api } from './api';
 import { CatalogPicker } from './CatalogPicker';
 import { useNav } from './nav';
+import { SwipeRow, swipeColours } from './SwipeRow';
 import { BackHeader, Button, Card, Check, Choice, Empty, Field, Glyph, IconButton, Note, s, SectionTitle, Sheet, Text } from './ui';
 
 /** All chains with their branches, and stores without a chain. */
@@ -274,7 +275,8 @@ function AislesEditor({ owner, aisles }: { owner: Owner; aisles: Aisle[] }) {
     <>
       <Card style={{ gap: 0, paddingVertical: 4 }}>
         {aisles.map((a, i) => (
-          <View key={a.id} style={[s.row, { minHeight: 56, borderTopWidth: i ? 1 : 0, borderColor: dark.line }]}>
+          <SwipeRow key={a.id} left={{ label: t('stores.deleteAisle'), glyph: 'trash', colour: swipeColours.remove, run: () => setOpen(a) }}>
+          <View style={[s.row, { minHeight: 56, borderTopWidth: i ? 1 : 0, borderColor: dark.line }]}>
             <Text style={{ color: dark.faint, width: 22 }}>{i + 1}</Text>
             <Pressable onPress={() => setOpen(a)} style={{ flex: 1 }} accessibilityRole="button">
               <Text style={s.text}>{a.name}</Text>
@@ -283,6 +285,7 @@ function AislesEditor({ owner, aisles }: { owner: Owner; aisles: Aisle[] }) {
             <IconButton glyph="up" label={t('stores.up')} size={36} onPress={() => move(i, -1)} />
             <IconButton glyph="down" label={t('stores.down')} size={36} onPress={() => move(i, 1)} />
           </View>
+          </SwipeRow>
         ))}
         {aisles.length === 0 && <Text style={[s.muted, { paddingVertical: 12 }]}>{t('stores.noAisles')}</Text>}
       </Card>
@@ -336,11 +339,13 @@ function Placements({ owner, aisles, placements, inherited, chainName }: { owner
       {(placements.length > 0 || inherited.length > 0) && (
         <Card style={{ gap: 0, paddingVertical: 4 }}>
           {placements.map((p, n) => (
-            <View key={p.id} style={[s.row, { minHeight: 48, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
+            <SwipeRow key={p.id} left={{ label: t('common.delete'), glyph: 'trash', colour: swipeColours.remove, run: () => unplace.mutate(p.id) }}>
+            <View style={[s.row, { minHeight: 48, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
               <Text style={[s.text, { flex: 1 }]}>{p.item}</Text>
               <Text style={{ color: dark.muted }}>{p.aisle_name}</Text>
               <IconButton glyph="close" label={t('common.delete')} size={32} onPress={() => unplace.mutate(p.id)} />
             </View>
+            </SwipeRow>
           ))}
           {inherited.filter((p) => !own.has(p.item)).map((p) => (
             <View key={`c${p.id}`} style={[s.row, { minHeight: 48, borderTopWidth: 1, borderColor: dark.line }]}>
@@ -398,7 +403,9 @@ function OnlyHereCard({ chainId, storeId, chainName }: { chainId?: number; store
       <Text style={s.muted}>{t('stores.onlyHereHint')}</Text>
       <Card style={{ gap: 0, paddingVertical: 4 }}>
         {rows.map((o, n) => (
-          <View key={`${o.kind}-${o.id ?? o.name}-${o.rule_id}`} style={[s.row, { minHeight: 48, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
+          <SwipeRow key={`${o.kind}-${o.id ?? o.name}-${o.rule_id}`} left={o.rule_id != null && (storeId == null || o.at === 'store')
+            ? { label: t('stores.remove'), glyph: 'trash', colour: swipeColours.remove, run: () => drop.mutate(o.rule_id!) } : undefined}>
+          <View style={[s.row, { minHeight: 48, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
             <View style={{ flex: 1 }}>
               <Text style={s.text}>{o.name}</Text>
               <Text style={s.muted}>
@@ -411,6 +418,7 @@ function OnlyHereCard({ chainId, storeId, chainName }: { chainId?: number; store
               <IconButton glyph="close" label={t('stores.remove')} size={32} onPress={() => drop.mutate(o.rule_id!)} />
             )}
           </View>
+          </SwipeRow>
         ))}
         {only.isSuccess && rows.length === 0 && <Text style={[s.muted, { paddingVertical: 12 }]}>{t('stores.onlyHereEmpty')}</Text>}
         {chainId != null && <BrandHereRow chainId={chainId} />}
@@ -459,10 +467,12 @@ function ChainSettings({ chain }: { chain: Chain }) {
       <Text style={s.muted}>{t('stores.notSoldHint')}</Text>
       <Card style={{ gap: 0, paddingVertical: 4 }}>
         {never.map((r, n) => (
-          <View key={r.id} style={[s.row, { minHeight: 48, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
+          <SwipeRow key={r.id} left={{ label: t('stores.remove'), glyph: 'trash', colour: swipeColours.remove, run: () => drop.mutate(r.id) }}>
+          <View style={[s.row, { minHeight: 48, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
             <Text style={[s.text, { flex: 1 }]}>{ruleName(r, { brands: new Map(), tag })}</Text>
             <IconButton glyph="close" label={t('stores.remove')} size={32} onPress={() => drop.mutate(r.id)} />
           </View>
+          </SwipeRow>
         ))}
         {!hasAlcohol && (
           <Pressable onPress={() => noAlcohol.mutate()} style={[s.row, { minHeight: 48, borderTopWidth: never.length ? 1 : 0, borderColor: dark.line }]}>
@@ -496,7 +506,8 @@ function BranchRules({ storeId, chainName }: { storeId: number; chainName?: stri
         {rows.map((r, n) => {
           const inherited = r.from === 'chain';
           return (
-            <View key={r.id} style={[s.row, { minHeight: 48, borderTopWidth: n ? 1 : 0, borderColor: dark.line, opacity: inherited ? 0.6 : 1 }]}>
+            <SwipeRow key={r.id} left={inherited ? undefined : { label: t('stores.remove'), glyph: 'trash', colour: swipeColours.remove, run: () => drop.mutate(r.id) }}>
+            <View style={[s.row, { minHeight: 48, borderTopWidth: n ? 1 : 0, borderColor: dark.line, opacity: inherited ? 0.6 : 1 }]}>
               <View style={{ flex: 1 }}>
                 <Text style={s.text}>{ruleName(r, names)}</Text>
                 <Text style={s.muted}>
@@ -507,6 +518,7 @@ function BranchRules({ storeId, chainName }: { storeId: number; chainName?: stri
               </View>
               {!inherited && <IconButton glyph="close" label={t('stores.remove')} size={32} onPress={() => drop.mutate(r.id)} />}
             </View>
+            </SwipeRow>
           );
         })}
       </Card>
