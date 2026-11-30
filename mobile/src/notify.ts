@@ -60,9 +60,12 @@ async function startBackgroundCheck(): Promise<void> {
   if (!(await TaskManager.isTaskRegisteredAsync(TASK))) await BackgroundTask.registerTaskAsync(TASK, { minimumInterval: 15 });
 }
 
+/** Every reminder notification carries `source: 'reminders'`, so a tap on another kind (app updates) isn't taken for one. */
 async function show(title: string, body: string, data: Record<string, unknown> = {}): Promise<void> {
-  await Notifications.scheduleNotificationAsync({ content: { title, body, data }, trigger: { channelId: CHANNEL } });
+  await Notifications.scheduleNotificationAsync({ content: { title, body, data: { ...data, source: 'reminders' } }, trigger: { channelId: CHANNEL } });
 }
+
+const isReminder = (r: Notifications.NotificationResponse | null) => r?.notification.request.content.data?.source === 'reminders';
 
 export async function sendTestNotification(): Promise<void> {
   await channel();
@@ -100,8 +103,8 @@ export function useReminderNotifications(on: boolean, open: () => void): void {
     void notifyPermission().then((p) => { if (p === 'on') void startBackgroundCheck().catch(() => undefined); });
     void checkReminders();
     const app = AppState.addEventListener('change', (st) => st === 'active' && void checkReminders());
-    if (Notifications.getLastNotificationResponse()) open();
-    const tap = Notifications.addNotificationResponseReceivedListener(() => open());
+    if (isReminder(Notifications.getLastNotificationResponse())) open();
+    const tap = Notifications.addNotificationResponseReceivedListener((r) => { if (isReminder(r)) open(); });
     return () => { app.remove(); tap.remove(); };
   }, [on]);
 }
