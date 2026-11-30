@@ -11,6 +11,12 @@ def _reset_rate_limit():
     auth._failures.clear()
 
 
+@pytest.fixture(autouse=True)
+def _no_job_thread(monkeypatch):
+    """Tests run jobs themselves (fooddex.jobs.run_due); no background thread."""
+    monkeypatch.setenv("FOODDEX_JOBS_ENABLED", "false")
+
+
 @pytest.fixture()
 def app():
     return create_app(

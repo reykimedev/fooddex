@@ -64,8 +64,11 @@ test('category icons and colours', async () => {
   assert.equal(itemIcon(null, 'Something new', 'Snacks'), 'crisps');
   assert.equal(itemIcon(null, 'Vollmilch', 'Snacks'), 'milk');
   assert.equal(itemIcon('egg', 'Vollmilch', 'Snacks'), 'egg');
+  assert.equal(itemIcon(null, 'Handschuhe', 'Clothes'), 'glove');
+  assert.equal(itemIcon(null, 'Winterschuhe', 'Clothes'), 'shoe');
   for (const c of ['Bakery', 'Baking', 'Bathroom and pharmacy', 'Breakfast', 'Dairy', 'Drinks', 'Frozen', 'Fruit and veg', 'Household',
-    'Meat and fish', 'Pasta and rice', 'Pets and baby', 'Ready meals', 'Snacks', 'Spices and sauces', 'Tins and jars']) {
+    'Meat and fish', 'Pasta and rice', 'Pets and baby', 'Ready meals', 'Snacks', 'Spices and sauces', 'Tins and jars',
+    'Clothes', 'Free time', 'Furniture', 'Hobby', 'Sport', 'Tech']) {
     assert.ok(icons[categoryIcon(c)], c);
     assert.notEqual(categoryColour(c), 'grey', c);
   }
@@ -75,6 +78,7 @@ test('product details from Open Food Facts data, and older servers without them'
   const d = offDetails({ brands: 'Emmi, Migros', ingredients_text: 'Lait', ingredients_text_de: 'Milch &quot;UHT&quot; &#252;', ecoscore_grade: 'B', image_front_url: 'https://x/front.jpg', nova_group: 1 });
   assert.deepEqual(d.brands, ['Emmi', 'Migros']);
   assert.equal(d.ingredients, 'Milch "UHT" ü');
+  assert.equal(d.ingredients_en, 'Lait'); // no English text: the product's own language
   assert.equal(d.ecoscore, 'b');
   assert.equal(d.image_front, 'https://x/front.jpg');
   assert.equal(offDetails(null).generic_name, null);

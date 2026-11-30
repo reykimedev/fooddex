@@ -1,18 +1,20 @@
 import {
-  accents, categoryColour, categoryIcon, colourNames, dark, formNames, icons, productGroups, productTypeName, radii, shownLabels, suggestIcon, typeName,
-  type Colour, type ItemType, type Product,
+  accents, categoryColour, categoryIcon, colourNames, dark, filterProducts, filterTypesByTag, formNames, householdTags, icons, productGroups, productTypeName, radii, shownLabels, suggestIcon, typeName,
+  type Colour, type ItemType, type Product, type ProductFilter,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Image, Pressable, ScrollView, Share, View } from 'react-native';
 import { api, onWeb } from './api';
+import { Ingredients } from './Ingredients';
 import { useNav } from './nav';
 import { storage } from './storage';
 import {
-  BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Segmented, Sheet, Stepper, Text, useWide,
+  BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, Pill, s, SectionTitle, Segmented, Sheet, Stepper, Text, useWide,
 } from './ui';
 import { TypePriceRange } from './TypePriceRange';
+import { ProductFilters, TagEditor, TagRow } from './CatalogFilters';
 
 /** A type's colour, or its category's. */
 export const typeColour = (t: { colour: Colour | null; category: string }): Colour => t.colour ?? categoryColour(t.category);
@@ -128,14 +130,23 @@ export function CatalogScreen() {
   const [tab, setTab] = useState<'items' | 'products'>('items');
   const [editing, setEditing] = useState<ItemType | null>(null);
   const [creating, setCreating] = useState(false);
+  const [tag, setTag] = useState<string | null>(null);
+  const [filter, setFilter] = useState<ProductFilter>({});
   const types = useQuery({ queryKey: ['types', q], queryFn: () => api.types(q) });
-  const products = useQuery({ queryKey: ['products', q], queryFn: () => api.products(q), enabled: tab === 'products' });
+  // Every item, for the household's tags; every product, filtered here by what is in it (works offline too).
+  const allTypes = useQuery({ queryKey: ['types', ''], queryFn: () => api.types('') });
+  const allProducts = useQuery({ queryKey: ['products', ''], queryFn: () => api.products(''), enabled: tab === 'products' });
   const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories, enabled: tab === 'products' });
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const share = useMutation({ mutationFn: () => api.exportCustomTypes().then(shareExport) });
-  const own = (types.data ?? []).filter((x) => x.key === null);
+  const tags = householdTags(allTypes.data ?? []);
+  const tagsById = new Map((allTypes.data ?? []).map((x) => [x.id, x.tags]));
+  const products = filterProducts(allProducts.data ?? [], { ...filter, q }, (id) => tagsById.get(id) ?? []);
+  const filtering = !!q.trim() || !!filter.labels?.length || !!filter.without?.length || !!filter.tag;
+  const shown = filterTypesByTag(types.data ?? [], tag);
+  const own = shown.filter((x) => x.key === null);
   const groups = new Map<string, ItemType[]>();
-  for (const x of types.data ?? []) if (x.key !== null) groups.set(x.category, [...(groups.get(x.category) ?? []), x]);
+  for (const x of shown) if (x.key !== null) groups.set(x.category, [...(groups.get(x.category) ?? []), x]);
   // Collapsed categories, remembered on this device (#93); a search opens them all.
   const [closed, setClosed] = useState<Set<string>>(new Set());
   useEffect(() => {
@@ -196,16 +207,18 @@ export function CatalogScreen() {
   return (
     <View style={s.screen}>
       <BackHeader title={t('catalog.title')}
-        kicker={onItems ? t('place.items', { count: types.data?.length ?? 0 }) : t('catalog.products', { count: products.data?.length ?? 0 })}
+        kicker={onItems ? t('place.items', { count: shown.length }) : t('catalog.products', { count: products.length })}
         right={onItems ? <IconButton glyph="plus" label={t('type.new')} onPress={() => setCreating(true)} /> : undefined}>
         <Field value={q} onChange={setQ} placeholder={t(onItems ? 'catalog.search' : 'catalog.searchProducts')} />
         <Segmented value={tab} onChange={setTab} style={{ marginTop: 10 }}
-          options={[['items', t('catalog.tabItems'), types.data?.length], ['products', t('catalog.tabProducts'), products.data?.length]]} />
+          options={[['items', t('catalog.tabItems'), shown.length], ['products', t('catalog.tabProducts'), allProducts.data ? products.length : undefined]]} />
       </BackHeader>
       {onItems ? (
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
         <Text style={s.muted}>{t('catalog.hint')}</Text>
+        <TagRow tags={tags} value={tag} onChange={setTag} />
         {types.data?.length === 0 && <Empty>{q ? t('catalog.none') : t('catalog.empty')}</Empty>}
+        {!!types.data?.length && shown.length === 0 && <Empty>{t('filter.noItem')}</Empty>}
         {chipRow([...groups.keys()])}
         {own.length > 0 && !only && <View style={{ gap: 8 }}>{heading(t('catalog.own'), accents.mint, own.length)}{isOpen(t('catalog.own')) && tiles(own)}</View>}
         {own.length > 0 && !q && !only && isOpen(t('catalog.own')) && me.data?.user.role === 'owner' && (
@@ -220,11 +233,13 @@ export function CatalogScreen() {
       </ScrollView>
       ) : (
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
-        <Text style={s.muted}>{t('catalog.productsHint')}</Text>
-        {products.isError && <Empty>{t('common.error')}</Empty>}
-        {products.data?.length === 0 && <Empty>{q ? t('catalog.noProductMatch') : t('catalog.productsEmpty')}</Empty>}
-        {chipRow(productGroups(products.data ?? [], cats.data).map((g) => g.category))}
-        {productGroups(products.data ?? [], cats.data).filter((g) => !only || g.category === only).map((g) => (
+        <Text style={s.muted}>{t('catalog.productsHint')} {t('filter.searchHint')}</Text>
+        <ProductFilters value={filter} onChange={setFilter} tags={tags} />
+        {allProducts.isError && <Empty>{t('common.error')}</Empty>}
+        {allProducts.data?.length === 0 && <Empty>{t('catalog.productsEmpty')}</Empty>}
+        {!!allProducts.data?.length && products.length === 0 && <Empty>{filtering && !q ? t('filter.none') : t('catalog.noProductMatch')}</Empty>}
+        {chipRow(productGroups(products, cats.data).map((g) => g.category))}
+        {productGroups(products, cats.data).filter((g) => !only || g.category === only).map((g) => (
           <View key={g.category} style={{ gap: 8 }}>
             {heading(g.category, accents[categoryColour(g.category)], g.products.length)}
             {isOpen(g.category) && (
@@ -298,7 +313,9 @@ function TypeForm({ type, initialName, onDone }: { type: ItemType | null; initia
   const [icon, setIcon] = useState(type ? typeIcon(type) : suggestIcon(initialName));
   const [colour, setColour] = useState<Colour | null>(type?.colour ?? null);
   const [form, setForm] = useState<string | null>(type?.form ?? null);
-  const fields = () => ({ name_de: (nameDe || nameEn).trim(), name_en: (nameEn || nameDe).trim(), category, icon, colour, form });
+  const [tags, setTags] = useState<string[]>(type?.tags ?? []);
+  const known = householdTags(useQuery({ queryKey: ['types', ''], queryFn: () => api.types('') }).data ?? []);
+  const fields = () => ({ name_de: (nameDe || nameEn).trim(), name_en: (nameEn || nameDe).trim(), category, icon, colour, form, tags });
   const save = useMutation({
     mutationFn: async () => (type ? api.updateType(type.id, fields()) : api.createType(fields())),
     onSuccess: (x) => { qc.invalidateQueries(); onDone(x.id); },
@@ -318,6 +335,7 @@ function TypeForm({ type, initialName, onDone }: { type: ItemType | null; initia
       <CategorySelect label={t('type.category')} value={category} onChange={setCategory} />
       <LookPicker name={`${nameEn} ${nameDe}`} icon={icon} colour={colour} auto={categoryColour(category)} onIcon={setIcon} onColour={setColour} />
       <Choice label={t('type.form')} value={form} onChange={setForm} options={[[null, t('form.none')], ...formNames.map((f) => [f, t(`form.${f}`)] as [string, string])]} />
+      <TagEditor value={tags} onChange={setTags} known={known} />
       <Button label={type ? t('common.save') : t('type.new')} disabled={!ok} onPress={() => save.mutate()} />
     </ScrollView>
   );
@@ -350,6 +368,7 @@ export function TypeScreen({ id }: { id: number }) {
               <Chip>{t('type.atHome', { count: x.in_stock })}</Chip>
               <Chip>{t('type.products', { count: x.product_count })}</Chip>
               {x.hidden && <Chip tone="butter">{t('catalog.hidden')}</Chip>}
+              {x.tags.map((tag) => <Pill key={tag} colour={accents.lilac}>{tag}</Pill>)}
             </View>
           </View>
         </View>
@@ -528,12 +547,7 @@ export function ProductDetails({ product: p }: { product: Product }) {
             <Text style={[s.muted, { flex: 1, textAlign: 'right', fontSize: 14 }]}>{v}</Text>
           </View>
         ))}
-        {!!x.ingredients && (
-          <View style={{ gap: 4 }}>
-            <Text style={{ fontSize: 12, color: dark.muted }}>{t('details.ingredients')}</Text>
-            <Text style={{ fontSize: 14, lineHeight: 20 }}>{x.ingredients}</Text>
-          </View>
-        )}
+        <Ingredients product={p} />
         {nutrients.length > 0 && (
           <View style={{ gap: 4 }}>
             <Text style={{ fontSize: 12, color: dark.muted }}>{t('details.nutrition')}</Text>

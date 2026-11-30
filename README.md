@@ -29,6 +29,10 @@ The mockups and the plan are linked from the project; this repo is the app.
 docker compose up -d          # http://localhost:8000
 ```
 
+The server runs its scheduled jobs (clean-up now; backups and reminders later) in a background thread,
+at local times in `FOODDEX_TIMEZONE` (default `Europe/Zurich`). To run them from cron instead, set
+`FOODDEX_JOBS_ENABLED=false` and call `python -m fooddex jobs` every few minutes.
+
 ## Develop
 
 ```sh

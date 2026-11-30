@@ -35,6 +35,23 @@ def test_starter_categories_come_in_shop_order(client):
     assert client.get("/api/categories").get_json() == [c["key"] for c in rows]
 
 
+def test_a_starter_category_from_an_update_goes_before_other(app, client):
+    from sqlalchemy import delete
+
+    from fooddex.categories import sync_categories
+    from fooddex.models import Category, ItemType
+
+    client.post("/api/categories", json={"name_de": "Party"})
+    with app.extensions["fooddex_db"].session() as s:
+        s.execute(delete(ItemType).where(ItemType.category == "Tech"))
+        s.execute(delete(Category).where(Category.key == "Tech"))
+        s.commit()
+        assert sync_categories(s) == 1
+        s.commit()
+    keys = [c["key"] for c in cats(client)]
+    assert keys[-3:] == ["Tech", "Other", "Party"]
+
+
 def test_every_category_in_use_has_a_row(app):
     from fooddex.categories import sync_categories
 

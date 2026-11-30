@@ -40,6 +40,8 @@ export const Product = z.object({
   type_name_en: z.string().nullable().default(null),
   package_amount: z.number().nullable().default(null),
   package_unit: z.string().nullable().default(null),
+  // Pieces in one pack (a 6-pack: 6); null: sold one by one.
+  pack_count: z.number().nullable().default(null),
   off_categories: z.array(z.string()).default([]),
   labels: z.array(z.string()).default([]),
   allergens: z.array(z.string()).default([]),
@@ -253,6 +255,8 @@ export const ItemType = z.object({
   icon: z.string().nullable(),
   colour: Colour.nullable(),
   off_tags: z.array(z.string()),
+  /** The household's own tags to group and filter by ("Raclette", "Cleaning"). */
+  tags: z.array(z.string()).default([]),
   form: z.string().nullable(),
   min_stock: z.number(),
   auto_list: z.boolean(),
@@ -495,6 +499,7 @@ export const OffDetails = z.object({
   brands: z.array(z.string()).default([]),
   brand_owner: z.string().nullable().default(null),
   ingredients: z.string().nullable().default(null),
+  ingredients_en: z.string().nullable().default(null),
   origins: z.string().nullable().default(null),
   serving_size: z.string().nullable().default(null),
   ecoscore: z.string().nullable().default(null),
@@ -527,6 +532,7 @@ export function offDetails(offData: Record<string, unknown> | null | undefined):
     brands: (text(2000, 'brands') ?? '').split(',').map((b) => b.trim()).filter(Boolean),
     brand_owner: text(200, 'brand_owner'),
     ingredients: text(2000, 'ingredients_text_de', 'ingredients_text'),
+    ingredients_en: text(2000, 'ingredients_text_en', 'ingredients_text'),
     origins: text(300, 'origins'),
     serving_size: text(60, 'serving_size'),
     ecoscore: ['a', 'b', 'c', 'd', 'e'].includes(grade) ? grade : null,

@@ -40,6 +40,7 @@ FIELDS = ",".join(
         "conservation_conditions_en",
         "ingredients_text",
         "ingredients_text_de",
+        "ingredients_text_en",
         "image_front_small_url",
         "image_front_url",
         "serving_size",
@@ -124,6 +125,7 @@ def parse(p: dict) -> dict | None:
         "image_url": p.get("image_front_small_url"),
         "package_amount": amount,
         "package_unit": unit,
+        "pack_count": pack_count(p),
         "off_categories": tags,
         "labels": _tags(p.get("labels_tags")),
         "allergens": _tags(p.get("allergens_tags")),
@@ -162,6 +164,8 @@ def details(off_data: dict | None) -> dict:
         "brands": brands,
         "brand_owner": text("brand_owner", limit=200),
         "ingredients": text("ingredients_text_de", "ingredients_text"),
+        # In English when Open Food Facts has it, else the product's own language.
+        "ingredients_en": text("ingredients_text_en", "ingredients_text"),
         "origins": text("origins", limit=300),
         "serving_size": text("serving_size", limit=60),
         "ecoscore": grade if grade in ("a", "b", "c", "d", "e") else None,
@@ -198,8 +202,22 @@ def _tags(value) -> list[str]:
 UNITS = {"g": "g", "kg": "kg", "mg": "mg", "ml": "ml", "cl": "cl", "dl": "dl", "l": "l"}
 
 
+# A multipack quantity text: "6 x 1,5 l", "4 × 125 g".
+MULTIPACK = re.compile(r"\s*(\d+)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*(kg|mg|g|ml|cl|dl|l)\s*")
+
+
+def pack_count(p: dict) -> int | None:
+    """How many pieces a multipack holds ("6 x 1,5 l" -> 6); None for a single pack."""
+    m = MULTIPACK.fullmatch(str(p.get("quantity") or "").lower())
+    return int(m.group(1)) if m and 1 < int(m.group(1)) <= 1000 else None
+
+
 def package_size(p: dict) -> tuple[float | None, str | None]:
-    """1000 ml, 265 g: from product_quantity and its unit, else from a simple quantity text ("1 l", "500 g")."""
+    """1000 ml, 265 g: one piece of a multipack ("6 x 1,5 l" -> 1.5 l), else from product_quantity and its
+    unit, else from a simple quantity text ("1 l", "500 g").
+    """
+    if m := MULTIPACK.fullmatch(str(p.get("quantity") or "").lower()):
+        return float(m.group(2).replace(",", ".")), UNITS[m.group(3)]
     amount, unit = p.get("product_quantity"), str(p.get("product_quantity_unit") or "").lower()
     try:
         value = float(str(amount).replace(",", ".")) if amount not in (None, "") else None
