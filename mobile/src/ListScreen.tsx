@@ -1,5 +1,5 @@
 import {
-  accents, ApiError, brand, type Aisle, categoryColour, dark, nearbyStores, radii, suggestIcon, type Colour, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
+  accents, ApiError, brand, type Aisle, categoryColour, dark, itemIcon, nearbyStores, radii, suggestIcon, type Colour, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
@@ -11,6 +11,7 @@ import { api } from './api';
 import { packSize } from './StockSheet';
 import { useNav } from './nav';
 import { Button, Choice, Empty, Field, Glyph, Header, Icon, s, Sheet, Stepper, Text } from './ui';
+import { lookColour } from './ItemLook';
 import { ListTotalLine } from './ListTotalLine';
 
 /** Tiles are at least this wide; a phone gets 4 per row, wider windows more. */
@@ -348,7 +349,7 @@ function AddPanel({ list, text, onAdded, children }: { list: ListDetail | undefi
     for (const p of products.data ?? []) {
       if (openProducts.has(p.id)) continue;
       seen.add(p.name.toLowerCase());
-      matches.push({ key: `p${p.id}`, name: p.name, icon: p.icon ?? suggestIcon(p.name), colour: colourOf(p.category), sub: p.brand || t('list.inCatalog'), category: p.category, product_id: p.id });
+      matches.push({ key: `p${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: lookColour(p), sub: p.brand || t('list.inCatalog'), category: p.category, product_id: p.id });
     }
     const de = i18n.language.startsWith('de');
     // "beans" puts Beans first, then names that start with it, then the rest.
@@ -359,7 +360,7 @@ function AddPanel({ list, text, onAdded, children }: { list: ListDetail | undefi
       const k = name.toLowerCase();
       if (openTypes.has(ty.id) || openNames.has(k) || seen.has(k)) continue;
       seen.add(k);
-      matches.push({ key: `t${ty.id}`, name, icon: ty.icon ?? suggestIcon(name), colour: colourOf(ty.category), sub: ty.in_stock ? t('list.leftAtHome', { count: ty.in_stock }) : t('list.inCatalog'), category: ty.category, type_id: ty.id });
+      matches.push({ key: `t${ty.id}`, name, icon: itemIcon(ty.icon, name, ty.category), colour: lookColour({ ...ty, name }), sub: ty.in_stock ? t('list.leftAtHome', { count: ty.in_stock }) : t('list.inCatalog'), category: ty.category, type_id: ty.id });
     }
     for (const e of entries) {
       const k = e.name.toLowerCase();
@@ -376,7 +377,7 @@ function AddPanel({ list, text, onAdded, children }: { list: ListDetail | undefi
     const k = p.name.toLowerCase();
     if (seen.has(k)) continue;
     seen.add(k);
-    might.push({ key: `l${p.id}`, name: p.name, icon: p.icon ?? suggestIcon(p.name), colour: colourOf(p.category), sub: t('list.leftAtHome', { count: p.in_stock }), category: p.category, product_id: p.id });
+    might.push({ key: `l${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: lookColour(p), sub: t('list.leftAtHome', { count: p.in_stock }), category: p.category, product_id: p.id });
   }
   for (const st of overview.data?.use_soon ?? []) {
     const k = st.product_name.toLowerCase();
