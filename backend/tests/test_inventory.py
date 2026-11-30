@@ -202,6 +202,15 @@ def test_stock_takes_the_product_package_size(client, fridge):
     assert c["id"] != a["id"] and (c["package_amount"], c["package_unit"]) == (1, "kg")
 
 
+def test_product_keeps_how_many_pieces_a_pack_holds(client):
+    six = {"name": "Mineral 6 x 1.5 l", "package_amount": 1.5, "package_unit": "l", "pack_count": 6}
+    p = client.post("/api/products", json=six).get_json()
+    assert (p["pack_count"], p["package_amount"], p["package_unit"]) == (6, 1.5, "l")
+    assert client.patch(f"/api/products/{p['id']}", json={"pack_count": None}).get_json()["pack_count"] is None
+    assert client.patch(f"/api/products/{p['id']}", json={"pack_count": 0}).status_code == 422
+    assert client.post("/api/products", json={"name": "Pasta"}).get_json()["pack_count"] is None
+
+
 def test_fill_level_is_set_kept_on_top_up_and_cleared_when_one_is_used(client, fridge):
     p = client.post("/api/products", json={"name": "Paprika", "package_amount": 40, "package_unit": "g"}).get_json()
     item = client.post("/api/stock", json={"product_id": p["id"], "place_id": fridge["id"]}).get_json()

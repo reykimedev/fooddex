@@ -119,6 +119,8 @@ class Product(Synced, Base):
     # From Open Food Facts, editable. Package size as a number: 1000 ml, 265 g.
     package_amount: Mapped[float | None] = mapped_column(Float)
     package_unit: Mapped[str | None] = mapped_column(String(16))
+    # Pieces in one pack (a 6-pack of 1.5 l bottles: 6, package size 1.5 l). Null: sold one by one.
+    pack_count: Mapped[int | None] = mapped_column(Integer)
     off_categories: Mapped[list[str]] = mapped_column(JSON, default=list)
     labels: Mapped[list[str]] = mapped_column(JSON, default=list)  # en:organic, en:vegan, ...
     allergens: Mapped[list[str]] = mapped_column(JSON, default=list)  # en:milk, en:gluten, ...

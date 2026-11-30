@@ -44,6 +44,7 @@ class ProductDetails(In):
 
     package_amount: float | None = Field(default=None, gt=0, le=100000)
     package_unit: str | None = Field(default=None, max_length=16)
+    pack_count: int | None = Field(default=None, ge=1, le=1000)
     labels: list[Tag] | None = Field(default=None, max_length=100)
     allergens: list[Tag] | None = Field(default=None, max_length=100)
     traces: list[Tag] | None = Field(default=None, max_length=100)

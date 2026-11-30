@@ -40,6 +40,8 @@ export const Product = z.object({
   type_name_en: z.string().nullable().default(null),
   package_amount: z.number().nullable().default(null),
   package_unit: z.string().nullable().default(null),
+  // Pieces in one pack (a 6-pack: 6); null: sold one by one.
+  pack_count: z.number().nullable().default(null),
   off_categories: z.array(z.string()).default([]),
   labels: z.array(z.string()).default([]),
   allergens: z.array(z.string()).default([]),

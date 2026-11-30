@@ -106,6 +106,7 @@ type EntryExtras = { form?: string | null; labels?: string[]; amount?: number | 
 export type ProductDetails = {
   package_amount?: number | null;
   package_unit?: string | null;
+  pack_count?: number | null;
   labels?: string[];
   allergens?: string[];
   traces?: string[];
