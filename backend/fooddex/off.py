@@ -40,6 +40,7 @@ FIELDS = ",".join(
         "conservation_conditions_en",
         "ingredients_text",
         "ingredients_text_de",
+        "ingredients_text_en",
         "image_front_small_url",
         "image_front_url",
         "serving_size",
@@ -162,6 +163,8 @@ def details(off_data: dict | None) -> dict:
         "brands": brands,
         "brand_owner": text("brand_owner", limit=200),
         "ingredients": text("ingredients_text_de", "ingredients_text"),
+        # In English when Open Food Facts has it, else the product's own language.
+        "ingredients_en": text("ingredients_text_en", "ingredients_text"),
         "origins": text("origins", limit=300),
         "serving_size": text("serving_size", limit=60),
         "ecoscore": grade if grade in ("a", "b", "c", "d", "e") else None,

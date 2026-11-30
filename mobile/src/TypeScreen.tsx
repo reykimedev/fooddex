@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Image, Pressable, ScrollView, Share, View } from 'react-native';
 import { api, onWeb } from './api';
+import { Ingredients } from './Ingredients';
 import { useNav } from './nav';
 import {
   BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Segmented, Sheet, Stepper, Text, useWide,
@@ -490,12 +491,7 @@ export function ProductDetails({ product: p }: { product: Product }) {
             <Text style={[s.muted, { flex: 1, textAlign: 'right', fontSize: 14 }]}>{v}</Text>
           </View>
         ))}
-        {!!x.ingredients && (
-          <View style={{ gap: 4 }}>
-            <Text style={{ fontSize: 12, color: dark.muted }}>{t('details.ingredients')}</Text>
-            <Text style={{ fontSize: 14, lineHeight: 20 }}>{x.ingredients}</Text>
-          </View>
-        )}
+        <Ingredients product={p} />
         {nutrients.length > 0 && (
           <View style={{ gap: 4 }}>
             <Text style={{ fontSize: 12, color: dark.muted }}>{t('details.nutrition')}</Text>

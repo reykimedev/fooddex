@@ -125,6 +125,7 @@ def test_details_of_a_hand_made_product_are_empty():
         "brands": [],
         "brand_owner": None,
         "ingredients": None,
+        "ingredients_en": None,
         "origins": None,
         "serving_size": None,
         "ecoscore": None,

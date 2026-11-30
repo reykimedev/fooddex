@@ -75,6 +75,7 @@ test('product details from Open Food Facts data, and older servers without them'
   const d = offDetails({ brands: 'Emmi, Migros', ingredients_text: 'Lait', ingredients_text_de: 'Milch &quot;UHT&quot; &#252;', ecoscore_grade: 'B', image_front_url: 'https://x/front.jpg', nova_group: 1 });
   assert.deepEqual(d.brands, ['Emmi', 'Migros']);
   assert.equal(d.ingredients, 'Milch "UHT" ü');
+  assert.equal(d.ingredients_en, 'Lait'); // no English text: the product's own language
   assert.equal(d.ecoscore, 'b');
   assert.equal(d.image_front, 'https://x/front.jpg');
   assert.equal(offDetails(null).generic_name, null);
