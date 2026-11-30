@@ -10,7 +10,7 @@ import { Platform, Pressable, RefreshControl, ScrollView, TextInput, View } from
 import { api } from './api';
 import { packSize } from './StockSheet';
 import { useNav } from './nav';
-import { Button, Choice, Empty, Field, Glyph, Header, Icon, s, Sheet, Stepper, Text } from './ui';
+import { Button, Choice, Empty, Field, Glyph, Header, Icon, s, Segmented, Sheet, Stepper, Text } from './ui';
 import { ListTotalLine } from './ListTotalLine';
 
 /** Tiles are at least this wide; a phone gets 4 per row, wider windows more. */
@@ -1090,6 +1090,123 @@ function listIcon(name: string): string {
   return 'basket';
 }
 
+/** A field that opens into a list to pick one value from: for long lists, where chips would fill the sheet. */
+function Dropdown<T extends string | number>({ label, value, valueLabel, options, onChange }: {
+  label: string; value: T; valueLabel: string; options: [T, string][]; onChange: (v: T) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={{ gap: 8 }}>
+      <Text style={{ color: dark.muted, fontSize: 13 }}>{label}</Text>
+      <Pressable onPress={() => setOpen(!open)} accessibilityRole="button" accessibilityState={{ expanded: open }}
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 12, borderRadius: radii.card,
+          backgroundColor: dark.ground, borderWidth: 1, borderColor: open ? accents.mint : dark.lineStrong, opacity: pressed ? 0.7 : 1 })}>
+        <Text style={{ flex: 1, fontSize: 15, fontWeight: '600' }} numberOfLines={1}>{valueLabel}</Text>
+        <Glyph name={open ? 'up' : 'down'} size={18} color={dark.muted} />
+      </Pressable>
+      {open && (
+        <ScrollView style={{ maxHeight: 260, borderRadius: radii.card, backgroundColor: dark.ground }} contentContainerStyle={{ padding: 6 }} nestedScrollEnabled>
+          {options.map(([v, name]) => {
+            const on = v === value;
+            return (
+              <Pressable key={String(v)} onPress={() => { onChange(v); setOpen(false); }} accessibilityRole="radio" accessibilityState={{ selected: on }}
+                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingHorizontal: 8, borderRadius: radii.button, backgroundColor: pressed ? dark.surface : 'transparent' })}>
+                <Text style={{ flex: 1, fontSize: 15, fontWeight: on ? '700' : '500', color: on ? accents.mint : dark.text }}>{name}</Text>
+                {on && <Glyph name="check" size={18} color={accents.mint} />}
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      )}
+    </View>
+  );
+}
+
+type OnlyScope = 'entry' | 'product' | 'type';
+
+/**
+ * "Only at" as one dropdown: this time only (the entry), or always for the exact product or for the
+ * item in any brand (store rules). Shows what the product, brand or item already says when the
+ * entry has no choice of its own.
+ */
+function OnlyAtPicker({ entry, productName }: { entry: ListEntry; productName: string | null }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const chains = useQuery({ queryKey: ['chains'], queryFn: api.chains });
+  const rules = useQuery({ queryKey: ['rules', 'all'], queryFn: () => api.rules({}) });
+  const where = useQuery({ queryKey: ['where', entry.id], queryFn: () => api.whereToGet(entry.id) });
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const only = (rules.data ?? []).filter((r) => r.kind === 'only' && r.chain_id != null);
+  const productRules = entry.product_id != null ? only.filter((r) => r.product_id === entry.product_id) : [];
+  const typeRules = entry.type_id != null ? only.filter((r) => r.type_id === entry.type_id) : [];
+  const from: OnlyScope = entry.chain_id != null ? 'entry' : productRules.length ? 'product' : typeRules.length ? 'type' : 'entry';
+  const [scope, setScope] = useState<OnlyScope>(from);
+  const all = [...(chains.data?.chains ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  const nameOf = (id: number | null) => all.find((c) => c.id === id)?.name;
+  const current = entry.chain_id != null ? [entry.chain_id]
+    : (productRules.length ? productRules : typeRules).map((r) => r.chain_id!);
+  // A brand's chains (Coop brands only at Coop) come from the server's "where to get it".
+  const fromBrand = !current.length ? (where.data?.chains ?? []).map((c) => c.name) : [];
+  const value = current.length ? current.map(nameOf).filter(Boolean).join(', ') : fromBrand.length ? fromBrand.join(', ') : t('list.anyChain');
+  const source = entry.chain_id != null ? t('list.onlyThisTime') : productRules.length ? t('list.onlyFromProduct')
+    : typeRules.length ? t('list.onlyFromItem') : fromBrand.length ? t('list.onlyFromBrand') : '';
+
+  const pick = useMutation({
+    mutationFn: async (chainId: number | null) => {
+      if (scope === 'entry') return api.updateEntry(entry.id, { chain_id: chainId });
+      // Always: replace the product's or item's "only" chains, and drop this entry's own choice.
+      const old = scope === 'product' ? productRules : typeRules;
+      for (const r of old) await api.deleteRule(r.id);
+      if (chainId != null) {
+        await api.addRule({ kind: 'only', chain_id: chainId, ...(scope === 'product' ? { product_id: entry.product_id } : { type_id: entry.type_id }) });
+      }
+      if (entry.chain_id != null) await api.updateEntry(entry.id, { chain_id: null });
+    },
+    onSuccess: () => { setOpen(false); setQuery(''); qc.invalidateQueries(); },
+  });
+  const scopes: [OnlyScope, string][] = [['entry', t('list.onlyThisTime')]];
+  if (entry.product_id != null) scopes.push(['product', productName ?? t('list.exactProduct')]);
+  if (entry.type_id != null) scopes.push(['type', t('list.onlyAnyBrand', { name: entry.name })]);
+  const q = query.trim().toLowerCase();
+  const shown = all.filter((c) => !q || c.name.toLowerCase().includes(q));
+
+  return (
+    <View style={{ gap: 8 }}>
+      <Text style={{ color: dark.muted, fontSize: 13 }}>{t('list.onlyAtLabel')}</Text>
+      <Pressable onPress={() => setOpen(!open)} accessibilityRole="button" accessibilityState={{ expanded: open }}
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 12, paddingVertical: 8, borderRadius: radii.card,
+          backgroundColor: dark.ground, borderWidth: 1, borderColor: open ? accents.mint : dark.lineStrong, opacity: pressed ? 0.7 : 1 })}>
+        <Glyph name="store" size={18} color={current.length || fromBrand.length ? accents.mint : dark.muted} />
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontSize: 15, fontWeight: '600' }} numberOfLines={1}>{value}</Text>
+          {!!source && <Text style={s.muted} numberOfLines={1}>{source}</Text>}
+        </View>
+        <Glyph name={open ? 'up' : 'down'} size={18} color={dark.muted} />
+      </Pressable>
+      {open && (
+        <View style={{ gap: 8, padding: 10, borderRadius: radii.card, backgroundColor: dark.ground }}>
+          {scopes.length > 1 && <Segmented value={scope} onChange={setScope} options={scopes} />}
+          {all.length > 8 && <Field value={query} onChange={setQuery} placeholder={t('list.searchStores')} />}
+          <ScrollView style={{ maxHeight: 260 }} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+            {[null, ...shown.map((c) => c.id)].map((id) => {
+              const on = scope === from ? (id == null ? !current.length : current.includes(id)) : false;
+              return (
+                <Pressable key={id ?? 'any'} onPress={() => pick.mutate(id)} disabled={pick.isPending} accessibilityRole="radio" accessibilityState={{ selected: on }}
+                  style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingHorizontal: 8, borderRadius: radii.button,
+                    backgroundColor: pressed ? dark.surface : 'transparent' })}>
+                  <Text style={{ flex: 1, fontSize: 15, fontWeight: on ? '700' : '500', color: on ? accents.mint : dark.text }}>{id == null ? t('list.anyChain') : nameOf(id)}</Text>
+                  {on && <Glyph name="check" size={18} color={accents.mint} />}
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+      )}
+    </View>
+  );
+}
+
 /**
  * Hold a tile: where it is in the store you are in, what exactly to get, and the rest of its details.
  * Tick it off from here too.
@@ -1100,12 +1217,10 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose, onMove }: {
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const chains = useQuery({ queryKey: ['chains'], queryFn: api.chains });
   const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories });
   // Keyed by entry, so the form starts from the held entry each time.
   const [note, setNote] = useState(entry?.note ?? '');
   const [category, setCategory] = useState(entry?.category ?? 'Other');
-  const [onlyAt, setOnlyAt] = useState<number | null>(entry?.chain_id ?? null);
   // How many: starts from the entry, else in the unit the item was last asked in.
   // The item also lists every product of it the household has had, to pick one or keep it generic.
   const type = useQuery({ queryKey: ['type', entry?.type_id], queryFn: () => api.itemType(entry!.type_id!), enabled: entry?.type_id != null });
@@ -1116,7 +1231,7 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose, onMove }: {
   const more = () => setAmount((a) => (a == null ? step[unit] : +(a + step[unit]).toFixed(2)));
   const less = () => setAmount((a) => (a == null || a <= step[unit] ? null : +(a - step[unit]).toFixed(2)));
   const save = useMutation({
-    mutationFn: () => api.updateEntry(entry!.id, { note: note.trim(), category, chain_id: onlyAt, amount, unit: amount == null ? null : unit }),
+    mutationFn: () => api.updateEntry(entry!.id, { note: note.trim(), category, amount, unit: amount == null ? null : unit }),
     onSuccess: () => { qc.invalidateQueries(); onClose(); },
   });
   const remove = useMutation({ mutationFn: () => api.deleteEntry(entry!.id), onSuccess: () => { qc.invalidateQueries(); onClose(); } });
@@ -1203,7 +1318,7 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose, onMove }: {
             {amount == null ? t('list.some') : amountLabel(amount, unit)}
           </Text>
         </View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {units.map((u) => {
             const on = u === unit;
             return (
@@ -1213,16 +1328,12 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose, onMove }: {
               </Pressable>
             );
           })}
-        </ScrollView>
+        </View>
       </View>
       <Field label={t('list.whatExactly')} value={note} onChange={setNote} placeholder={t('list.notePlaceholder')} />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-        <Choice label={t('list.category')} value={category} onChange={setCategory} options={(cats.data ?? [entry.category]).map((x) => [x, x] as [string, string])} />
-      </ScrollView>
-      {!!chains.data?.chains.length && (
-        <Choice label={t('list.onlyAtLabel')} value={onlyAt} onChange={setOnlyAt}
-          options={[[null, t('list.anyChain')], ...chains.data.chains.map((ch) => [ch.id, ch.name] as [number, string])]} />
-      )}
+      <Dropdown label={t('list.category')} value={category} valueLabel={category} onChange={setCategory}
+        options={(cats.data ?? [entry.category]).map((x) => [x, x] as [string, string])} />
+      <OnlyAtPicker key={`${entry.id}-${entry.chain_id}-${entry.product_id}`} entry={entry} productName={p ? [p.brand, p.name].filter(Boolean).join(' ') : null} />
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Button kind="danger" icon="trash" label={t('common.delete')} style={{ flex: 1 }} onPress={() => remove.mutate()} />
         <Button kind="quiet" label={t('list.saveNote')} style={{ flex: 1 }} disabled={save.isPending} onPress={() => save.mutate()} />
