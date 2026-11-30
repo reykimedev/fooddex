@@ -3,12 +3,13 @@ import {
   type Colour, type ItemType, type Product, type ProductFilter,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Image, Pressable, ScrollView, Share, View } from 'react-native';
+import { Image, Pressable, ScrollView, Share, useWindowDimensions, View } from 'react-native';
 import { api, onWeb } from './api';
 import { Ingredients } from './Ingredients';
 import { useNav } from './nav';
+import { storage } from './storage';
 import {
   BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, Pill, s, SectionTitle, Segmented, Sheet, Stepper, Text, useWide,
 } from './ui';
@@ -115,6 +116,8 @@ export function LookTile({ icon, colour, size = 40, onPress, label }: { icon: st
   return onPress ? <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={4}>{inner}</Pressable> : inner;
 }
 
+const CLOSED_KEY = 'fooddex.catalogClosed';
+
 /**
  * The catalog in two tabs: Items (Milk, Mustard, the household's own) as tiles by category, like the list
  * mockup, your own first; and Products, every exact product by category, each opening its product page.
@@ -144,8 +147,25 @@ export function CatalogScreen() {
   const own = shown.filter((x) => x.key === null);
   const groups = new Map<string, ItemType[]>();
   for (const x of shown) if (x.key !== null) groups.set(x.category, [...(groups.get(x.category) ?? []), x]);
-  // Small tiles: four a row on the phone, eight on a wide screen.
-  const tile = wide ? '11.6%' : '23.4%';
+  // Collapsed categories, remembered on this device (#93); a search opens them all.
+  const [closed, setClosed] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    storage.get(CLOSED_KEY).then((v) => { if (v?.startsWith('[')) setClosed(new Set(JSON.parse(v) as string[])); }).catch(() => {});
+  }, []);
+  const toggle = (cat: string) => {
+    const n = new Set(closed);
+    if (n.has(cat)) n.delete(cat); else n.add(cat);
+    setClosed(n);
+    storage.set(CLOSED_KEY, JSON.stringify([...n])).catch(() => {});
+  };
+  // One category only, picked from the chip row.
+  const [only, setOnly] = useState<string | null>(null);
+  const isOpen = (cat: string) => !!q.trim() || !!only || !closed.has(cat);
+  // Small tiles: four a row on the phone; on a wide window as many as fit at about 96 px (#94).
+  const { width: screen } = useWindowDimensions();
+  const room = Math.min(1240, screen - 248) - 28;
+  const cols = wide ? Math.max(8, Math.floor((room + 8) / 104)) : 4;
+  const tile = wide ? (room - 8 * (cols - 1)) / cols : '23.4%';
   const tiles = (list: ItemType[]) => (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
       {list.map((x) => {
@@ -163,11 +183,28 @@ export function CatalogScreen() {
       })}
     </View>
   );
-  const heading = (title: string, colour: string) => (
-    <View style={[s.row, { gap: 8 }]}>
+  const heading = (title: string, colour: string, count?: number) => (
+    <Pressable onPress={() => toggle(title)} hitSlop={6} accessibilityRole="button" accessibilityState={{ expanded: isOpen(title) }}
+      style={[s.row, { gap: 8, minHeight: 28 }]}>
       <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: colour }} />
-      <Text style={{ fontSize: 12, fontWeight: '700', letterSpacing: 1, color: dark.muted }}>{title.toUpperCase()}</Text>
-    </View>
+      <Text style={{ flex: 1, fontSize: 12, fontWeight: '700', letterSpacing: 1, color: dark.muted }}>{title.toUpperCase()}</Text>
+      {count != null && <Text style={{ fontSize: 12, color: dark.faint }}>{count}</Text>}
+      <Glyph name={isOpen(title) ? 'up' : 'down'} size={14} color={dark.faint} />
+    </Pressable>
+  );
+  const shownCats = (cats: string[]) => (only ? cats.filter((c) => c === only) : cats);
+  const chipRow = (cats: string[]) => cats.length > 1 && (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }} style={{ flexGrow: 0 }}>
+      {[null, ...cats].map((c) => {
+        const on = only === c;
+        return (
+          <Pressable key={c ?? '*'} onPress={() => setOnly(c)} accessibilityRole="radio" accessibilityState={{ selected: on }}
+            style={{ height: 32, paddingHorizontal: 12, borderRadius: radii.chip, justifyContent: 'center', backgroundColor: on ? dark.text : dark.ground, borderWidth: 1, borderColor: on ? dark.text : dark.lineStrong }}>
+            <Text style={{ color: on ? dark.ink : dark.text, fontWeight: '600', fontSize: 13 }}>{c ?? t('catalog.allCategories')}</Text>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
   );
   const onItems = tab === 'items';
   return (
@@ -185,15 +222,16 @@ export function CatalogScreen() {
         <TagRow tags={tags} value={tag} onChange={setTag} />
         {types.data?.length === 0 && <Empty>{q ? t('catalog.none') : t('catalog.empty')}</Empty>}
         {!!types.data?.length && shown.length === 0 && <Empty>{t('filter.noItem')}</Empty>}
-        {own.length > 0 && <View style={{ gap: 8 }}>{heading(t('catalog.own'), accents.mint)}{tiles(own)}</View>}
-        {own.length > 0 && !q && me.data?.user.role === 'owner' && (
+        {chipRow([...groups.keys()])}
+        {own.length > 0 && !only && <View style={{ gap: 8 }}>{heading(t('catalog.own'), accents.mint, own.length)}{isOpen(t('catalog.own')) && tiles(own)}</View>}
+        {own.length > 0 && !q && !only && isOpen(t('catalog.own')) && me.data?.user.role === 'owner' && (
           <View style={{ gap: 6 }}>
             <Button kind="quiet" icon="link" label={t('catalog.export')} disabled={share.isPending} onPress={() => share.mutate()} />
             <Text style={s.muted}>{share.isError ? t('common.error') : t('catalog.exportHint')}</Text>
           </View>
         )}
-        {[...groups].map(([cat, list]) => (
-          <View key={cat} style={{ gap: 8 }}>{heading(cat, accents[categoryColour(cat)])}{tiles(list)}</View>
+        {shownCats([...groups.keys()]).map((cat) => (
+          <View key={cat} style={{ gap: 8 }}>{heading(cat, accents[categoryColour(cat)], groups.get(cat)!.length)}{isOpen(cat) && tiles(groups.get(cat)!)}</View>
         ))}
       </ScrollView>
       ) : (
@@ -203,12 +241,15 @@ export function CatalogScreen() {
         {allProducts.isError && <Empty>{t('common.error')}</Empty>}
         {allProducts.data?.length === 0 && <Empty>{t('catalog.productsEmpty')}</Empty>}
         {!!allProducts.data?.length && products.length === 0 && <Empty>{filtering && !q ? t('filter.none') : t('catalog.noProductMatch')}</Empty>}
-        {productGroups(products, cats.data).map((g) => (
+        {chipRow(productGroups(products, cats.data).map((g) => g.category))}
+        {productGroups(products, cats.data).filter((g) => !only || g.category === only).map((g) => (
           <View key={g.category} style={{ gap: 8 }}>
-            {heading(g.category, accents[categoryColour(g.category)])}
-            <Card style={{ paddingVertical: 4, gap: 0 }}>
-              {g.products.map((p, n) => <ProductRow key={p.id} p={p} first={n === 0} />)}
-            </Card>
+            {heading(g.category, accents[categoryColour(g.category)], g.products.length)}
+            {isOpen(g.category) && (
+              <Card style={{ paddingVertical: 4, gap: 0 }}>
+                {g.products.map((p, n) => <ProductRow key={p.id} p={p} first={n === 0} />)}
+              </Card>
+            )}
           </View>
         ))}
       </ScrollView>
@@ -319,7 +360,7 @@ export function TypeScreen({ id }: { id: number }) {
   const name = typeName(x, i18n.language);
   return (
     <View style={s.screen}>
-      <BackHeader title="" kicker={t(x.key ? 'type.starter' : 'type.own')}
+      <BackHeader title="" crumb={name} kicker={t(x.key ? 'type.starter' : 'type.own')}
         right={<IconButton glyph="edit" label={t('item.edit')} onPress={() => setEditing(true)} />}>
         <View style={[s.row, { alignItems: 'flex-start', gap: 14 }]}>
           <LookTile icon={typeIcon(x)} colour={c} size={88} onPress={() => setEditing(true)} label={t('item.editLook')} />
