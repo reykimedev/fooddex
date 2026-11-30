@@ -154,6 +154,8 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     history: (q = '', o: { never_buy?: boolean } = {}) =>
       call(z.array(HistoryEntry), 'GET', `/history?q=${encodeURIComponent(q)}${o.never_buy ? '&never_buy=1' : ''}`),
     checkProduct: (productId: number) => call(HistoryEntry, 'GET', `/history/product/${productId}`),
+    /** Liked products due again by their usual gap, none at home or listed (#111). */
+    buyAgain: () => call(z.array(Product), 'GET', '/history/buy-again'),
     /** Into the history by hand: no stock, no rating. Already there: unchanged. */
     addToHistory: (productId: number) => call(HistoryEntry, 'POST', `/history/product/${productId}`),
     /** Products like this one the household has had (type, name, tags, ingredients), with ratings and never-buy. */

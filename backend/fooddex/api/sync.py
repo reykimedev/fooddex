@@ -210,6 +210,8 @@ def entry_create(s: Session, uid: str, data: dict) -> Result:
     product_id = _opt_id(s, Product, d.product_uid)
     chain_id = _opt_id(s, StoreChain, d.chain_uid)
     t = services.entry_type(s, d.name, _opt_id(s, ItemType, d.type_uid), d.category, create=product_id is None)
+    # The item's usual product, as when added online.
+    product_id = product_id or (t.preferred_product_id if t else None)
     if t:
         same = ListEntry.type_id == t.id
     elif product_id:

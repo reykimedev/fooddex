@@ -91,6 +91,9 @@ def add_entry(lid: int):
             if "category" not in data.model_fields_set:
                 fields["category"] = t.category
             fields["form"] = data.form or t.form
+            # "Mayo" typed or tapped is the household's usual mayo when the item has one ("Any brand" clears it).
+            if data.product_id is None and t.preferred_product_id:
+                fields["product_id"] = t.preferred_product_id
             services.listed(t)
         elif data.type_id is not None:
             raise not_found("Item type")

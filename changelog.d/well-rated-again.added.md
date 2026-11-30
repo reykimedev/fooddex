@@ -1,0 +1,1 @@
+When the last one of a product you rated 4 stars or more runs out and nothing put it on the list, the app offers to add it again. A list entry for an item now links its best-rated product when there is no usual one, and never a never-buy product.

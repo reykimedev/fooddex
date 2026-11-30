@@ -1,4 +1,4 @@
-import { accents, dark, light, radii, type Place } from '@fooddex/core';
+import { accents, dark, light, placeMatches, radii, type Place } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Print from 'expo-print';
 import { useEffect, useMemo, useState } from 'react';
@@ -8,7 +8,7 @@ import Svg, { Path } from 'react-native-svg';
 import { api, onWeb, serverUrl } from './api';
 import { useNav } from './nav';
 import { formats, labelLink, labelsHtml, perSheet, qrPath, type LabelData, type LabelFormat } from './labels';
-import { BackHeader, Button, Card, Check, Choice, Empty, Glyph, Icon, s, SectionTitle, Stepper, Text } from './ui';
+import { BackHeader, Button, Card, Check, Choice, Empty, Field, Glyph, Icon, s, SectionTitle, Stepper, Text } from './ui';
 
 /** Print labels for places and boxes: A4 sticker sheets in three sizes, or a label-printer roll. */
 export function LabelsScreen() {
@@ -19,10 +19,13 @@ export function LabelsScreen() {
   const [skip, setSkip] = useState(0);
   const [onlyNew, setOnlyNew] = useState(false);
   const [off, setOff] = useState<Set<number>>(new Set());
+  // A long list of places and boxes: the search narrows it, and only what it shows is printed (#98).
+  const [q, setQ] = useState('');
 
   const all = useMemo(() => places.data ?? [], [places.data]);
   const byId = useMemo(() => new Map(all.map((p) => [p.id, p])), [all]);
-  const shown = all.filter((p) => !onlyNew || !p.label_code);
+  const key = q.trim();
+  const shown = all.filter((p) => (!onlyNew || !p.label_code) && placeMatches(p, byId, key));
   const tops = all.filter((p) => p.parent_id === null);
   const picked = shown.filter((p) => !off.has(p.id));
   const toggle = (id: number) => setOff((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -73,7 +76,8 @@ export function LabelsScreen() {
         <Card style={{ paddingVertical: 4, gap: 0 }}>
           <Check label={t('labels.onlyNew')} value={onlyNew} onChange={setOnlyNew} />
         </Card>
-        {places.isSuccess && shown.length === 0 && <Empty>{t('labels.nothing')}</Empty>}
+        {all.length > 8 && <Field value={q} onChange={setQ} placeholder={t('labels.search')} />}
+        {places.isSuccess && shown.length === 0 && <Empty>{key ? t('labels.noMatch', { q: key }) : t('labels.nothing')}</Empty>}
         {shown.length > 0 && (
           <Card style={{ paddingVertical: 4, gap: 0 }}>
             {tops.map((p) => {
