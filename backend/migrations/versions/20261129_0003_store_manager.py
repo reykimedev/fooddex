@@ -77,13 +77,18 @@ def upgrade() -> None:
 
     _move_store_data()
 
-    with op.batch_alter_table("stores", schema=None, recreate="always") as batch_op:
+    with op.batch_alter_table("stores", schema=None, recreate=_recreate()) as batch_op:
         batch_op.drop_index("ix_stores_list_id")
         batch_op.drop_column("category_order")
         batch_op.drop_column("list_id")
         batch_op.drop_column("branch")
         batch_op.create_index("ix_stores_chain_id", ["chain_id"], unique=False)
         batch_op.create_foreign_key("fk_stores_chain_id", "store_chains", ["chain_id"], ["id"], ondelete="CASCADE")
+
+
+def _recreate() -> str:
+    """SQLite rebuilds the table to drop the old foreign key; Postgres alters it in place."""
+    return "always" if op.get_bind().dialect.name == "sqlite" else "auto"
 
 
 def _move_store_data() -> None:
@@ -171,7 +176,7 @@ def downgrade() -> None:
             },
         )
     conn.execute(sa.text("DELETE FROM stores WHERE list_id IS NULL"))
-    with op.batch_alter_table("stores", schema=None, recreate="always") as batch_op:
+    with op.batch_alter_table("stores", schema=None, recreate=_recreate()) as batch_op:
         batch_op.drop_index("ix_stores_chain_id")
         batch_op.drop_column("own_aisles")
         batch_op.drop_column("chain_id")

@@ -5,6 +5,7 @@ import pytest
 
 from fooddex import off
 from fooddex.config import Settings
+from tests.conftest import TEST_DB
 
 MILK_TAGS = ["en:dairies", "en:milks", "en:uht-milks"]
 
@@ -296,7 +297,7 @@ def test_pack_count(quantity, count):
 def off_client(monkeypatch):
     from fooddex import create_app
 
-    app = create_app(Settings(database_url="sqlite://", off_enabled=True, off_builtin=False), create_tables=True)
+    app = create_app(Settings(database_url=TEST_DB, off_enabled=True, off_builtin=False), create_tables=True)
     products = {"7610000000001": UHT}
     real = off.lookup
 
