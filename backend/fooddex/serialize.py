@@ -82,6 +82,7 @@ def item_type(t: ItemType, in_stock: float | None = None, products: bool = False
         "icon": t.icon,
         "colour": t.colour,
         "off_tags": list(t.off_tags or []),
+        "tags": list(t.tags or []),
         "form": t.form,
         "min_stock": t.min_stock,
         "auto_list": t.auto_list,

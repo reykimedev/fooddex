@@ -88,6 +88,7 @@ export type TypeRow = Base & {
   icon: string | null;
   colour: string | null;
   off_tags: string[];
+  tags?: string[];
   form: string | null;
   min_stock: number;
   auto_list: boolean;
