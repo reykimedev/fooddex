@@ -30,6 +30,7 @@ export function HomieScreen() {
     { glyph: 'home', title: t('homie.food'), meta: t('homie.foodMeta', { count: o?.item_count ?? 0 }), go: () => nav.tab('home'), colour: accents.mint },
     { glyph: 'list', title: t('homie.lists'), meta: t('homie.listsMeta', { count: o?.open_list_entries ?? 0 }), go: () => nav.tab('list'), colour: accents.butter },
     { glyph: 'store', title: t('homie.stores'), meta: t('homie.storesMeta'), go: () => nav.go({ name: 'stores' }), colour: accents.sky },
+    { glyph: 'qr', title: t('homie.cards'), meta: t('homie.cardsMeta'), go: () => nav.go({ name: 'cards' }), colour: accents.butter },
     { glyph: 'qr', title: t('homie.labels'), meta: t('homie.labelsMeta'), go: () => nav.go({ name: 'scan', mode: 'label' }), colour: accents.lilac },
     { glyph: 'search', title: t('homie.catalog'), meta: t('homie.catalogMeta'), go: () => nav.go({ name: 'search' }), colour: accents.aqua },
     { glyph: 'alert', title: t('reminders.title'), meta: t('reminders.meta'), go: () => nav.go({ name: 'reminders' }), colour: accents.butter },
