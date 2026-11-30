@@ -1,5 +1,5 @@
 import { accents, ApiError, brand, dark, itemIcon, radii, starsLabel, type HistoryEntry, type Product } from '@fooddex/core';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Image, Pressable, View } from 'react-native';
@@ -186,8 +186,9 @@ function SimilarProducts({ productId, onOpen }: { productId: number; onOpen: (pr
 /** Search results in the Check tab: every product (in stock, in the history or not), with what the history says. */
 export function CheckResults({ q, onPick }: { q: string; onPick: (productId: number, entry?: HistoryEntry) => void }) {
   const { t } = useTranslation();
-  const products = useQuery({ queryKey: ['products', q], queryFn: () => api.products(q), enabled: !!q });
-  const hist = useQuery({ queryKey: ['history', 'search', q], queryFn: () => api.history(q), enabled: !!q });
+  // The last answer stays while the next letter is looked up, so the rows don't blink away on every key.
+  const products = useQuery({ queryKey: ['products', q], queryFn: () => api.products(q), enabled: !!q, placeholderData: keepPreviousData });
+  const hist = useQuery({ queryKey: ['history', 'search', q], queryFn: () => api.history(q), enabled: !!q, placeholderData: keepPreviousData });
   const byId = new Map((hist.data ?? []).map((h) => [h.product.id, h]));
   // History first (last bought first), then the other products that matched.
   const rows = [...(hist.data ?? []).map((h) => h.product), ...(products.data ?? []).filter((p) => !byId.has(p.id))];
