@@ -1,14 +1,14 @@
-import { accents, ApiError, brand, dark, itemIcon, radii, starsLabel, type HistoryEntry, type Product } from '@fooddex/core';
+import { accents, ApiError, brand, dark, itemIcon, radii, starsLabel, typeName, type HistoryEntry, type ItemType, type Product } from '@fooddex/core';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Image, Pressable, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { api } from './api';
-import { lookColour } from './ItemLook';
+import { ItemLook, lookColour } from './ItemLook';
 import { AddPhoto } from './NewProduct';
 import { useNav } from './nav';
-import { Button, Chip, Field, Icon, IconButton, Note, s, Text } from './ui';
+import { Button, Chip, Field, Glyph, Icon, IconButton, Note, s, Text } from './ui';
 
 const STAR = 'M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z';
 
@@ -184,18 +184,48 @@ function SimilarProducts({ productId, onOpen }: { productId: number; onOpen: (pr
 }
 
 /** Search results in the Check tab: every product (in stock, in the history or not), with what the history says. */
-export function CheckResults({ q, onPick }: { q: string; onPick: (productId: number, entry?: HistoryEntry) => void }) {
-  const { t } = useTranslation();
+export function CheckResults({ q, onPick, onPickItem }: {
+  q: string; onPick: (productId: number, entry?: HistoryEntry) => void; onPickItem?: (typeId: number) => void;
+}) {
+  const { t, i18n } = useTranslation();
   // The last answer stays while the next letter is looked up, so the rows don't blink away on every key.
   const products = useQuery({ queryKey: ['products', q], queryFn: () => api.products(q), enabled: !!q, placeholderData: keepPreviousData });
   const hist = useQuery({ queryKey: ['history', 'search', q], queryFn: () => api.history(q), enabled: !!q, placeholderData: keepPreviousData });
+  // Items (Milk, Mustard) too, when the caller can open one; a barcode only finds products.
+  const wantItems = !!onPickItem && !/^\d{8,14}$/.test(q);
+  const types = useQuery({ queryKey: ['types', q], queryFn: () => api.types(q), enabled: !!q && wantItems, placeholderData: keepPreviousData });
+  // The closest names first: "milk" puts Milk before Milk rolls.
+  const lower = q.toLowerCase();
+  const rank = (ty: ItemType) => Math.min(...[ty.name_de, ty.name_en].map((n) => (n.toLowerCase() === lower ? 0 : n.toLowerCase().startsWith(lower) ? 1 : 2)));
+  const items = wantItems ? [...(types.data ?? [])].sort((a, b) => rank(a) - rank(b)).slice(0, 8) : [];
   const byId = new Map((hist.data ?? []).map((h) => [h.product.id, h]));
   // History first (last bought first), then the other products that matched.
   const rows = [...(hist.data ?? []).map((h) => h.product), ...(products.data ?? []).filter((p) => !byId.has(p.id))];
   if (!q) return null;
-  if (!products.isLoading && !hist.isLoading && rows.length === 0) return <Text style={s.muted}>{t('history.searchNone', { q })}</Text>;
+  if (!products.isLoading && !hist.isLoading && !(wantItems && types.isLoading) && rows.length + items.length === 0) {
+    return <Text style={s.muted}>{t('history.searchNone', { q })}</Text>;
+  }
+  const both = items.length > 0 && rows.length > 0;
   return (
     <View>
+      {both && <Text style={[s.muted, { fontSize: 12, fontWeight: '700' }]}>{t('scan.checkItems')}</Text>}
+      {items.map((ty) => {
+        const name = typeName(ty, i18n.language) || ty.name_de;
+        return (
+          <Pressable key={`t${ty.id}`} onPress={() => onPickItem?.(ty.id)} accessibilityRole="button"
+            style={({ pressed }) => [s.row, { minHeight: 58, borderBottomWidth: 1, borderColor: dark.line, opacity: pressed ? 0.7 : 1 }]}>
+            <ItemLook item={{ name, category: ty.category, icon: ty.icon, colour: ty.colour }} dim={ty.in_stock <= 0} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={s.text} numberOfLines={1}>{name}</Text>
+              <Text style={[s.muted, { fontSize: 13 }]} numberOfLines={1}>
+                {ty.in_stock > 0 ? t('history.atHome', { count: ty.in_stock }) : t('history.noneAtHome')}
+              </Text>
+            </View>
+            <Glyph name="next" size={18} color={dark.muted} />
+          </Pressable>
+        );
+      })}
+      {both && <Text style={[s.muted, { fontSize: 12, fontWeight: '700', marginTop: 12 }]}>{t('scan.checkProducts')}</Text>}
       {rows.map((p) => {
         const h = byId.get(p.id);
         return (

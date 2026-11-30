@@ -173,9 +173,16 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
           barcodeScannerSettings={{ barcodeTypes: [...productCodes, 'qr'] as never }}
           onBarcodeScanned={found || manual ? undefined : onScan} />
       )}
-      {/* Top bar: close and torch; the tabs are at the bottom */}
+      {/* Top bar: close, in Check the search, and torch; the tabs are at the bottom. A barcode typed in the
+          search is looked up as if scanned. */}
       <View style={{ paddingTop: insets.top + 10, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <IconButton glyph="close" label={t('common.close')} onPress={nav.back} />
+        {tab === 'check' && !found && !manual && (
+          <View style={{ flex: 1 }}>
+            <Field value={search} onChange={setSearch} placeholder={t('scan.checkSearch')} style={{ height: 44 }}
+              onSubmit={() => { const v = search.trim(); if (/^\d{8,14}$/.test(v)) lookup(v); }} />
+          </View>
+        )}
         {!web && <IconButton glyph="torch" label={t('scan.torch')} light={torch} onPress={() => setTorch((v) => !v)} />}
       </View>
 
@@ -206,15 +213,14 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
         </View>
       )}
 
-      {/* Check: a search field under the camera; a barcode typed here is looked up as if scanned. */}
-      {tab === 'check' && !found && !manual && (
+      {/* Check: the matches of the top bar search, items first, then products. */}
+      {tab === 'check' && !found && !manual && (!!search.trim() || !!message) && (
         // A pull down from the top of the results ends the search and brings the viewfinder back.
         <Sheet onPullClose={() => { setSearch(''); Keyboard.dismiss(); }}>
-          <Field value={search} onChange={setSearch} placeholder={t('history.searchPlaceholder')}
-            onSubmit={() => { const v = search.trim(); if (/^\d{8,14}$/.test(v)) lookup(v); }} />
           {message && <Note tone={message.tone}>{message.text}</Note>}
           {/* Picking a result ends the search: put the keyboard away, Android leaves it open over the panel. */}
-          <CheckResults q={search.trim()} onPick={(productId, entry) => { Keyboard.dismiss(); setFound({ kind: 'check', productId, entry }); }} />
+          <CheckResults q={search.trim()} onPick={(productId, entry) => { Keyboard.dismiss(); setFound({ kind: 'check', productId, entry }); }}
+            onPickItem={(id) => { Keyboard.dismiss(); nav.go({ name: 'type', id }); }} />
         </Sheet>
       )}
 
