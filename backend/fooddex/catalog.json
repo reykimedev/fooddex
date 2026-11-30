@@ -428,6 +428,8 @@
 {"key": "ground_almonds", "en": "Ground almonds", "de": "Gemahlene Mandeln", "category": "Baking", "icon": "nut", "colour": "butter", "off_tags": ["en:ground-almonds"]},
 {"key": "chocolate_chips", "en": "Chocolate chips", "de": "Schokoladenstückchen", "category": "Baking", "icon": "chocolate", "colour": "butter"},
 {"key": "gelatine", "en": "Gelatine", "de": "Gelatine", "category": "Baking", "icon": "sachet", "colour": "butter", "off_tags": ["en:gelatin"]},
+{"key": "agar_agar", "en": "Agar agar", "de": "Agar-Agar", "category": "Baking", "icon": "sachet", "colour": "butter", "off_tags": ["en:agar-agar", "en:agar", "en:gelling-agents", "en:thickening-agents"]},
+{"key": "seaweed", "en": "Seaweed", "de": "Algen", "category": "Other", "icon": "leaf", "colour": "mint", "off_tags": ["en:nori", "en:seaweeds", "en:algae"]},
 {"key": "breadcrumbs", "en": "Breadcrumbs", "de": "Paniermehl", "category": "Baking", "icon": "sack", "colour": "butter", "off_tags": ["en:bread-crumbs"]},
 {"key": "baking_soda", "en": "Baking soda", "de": "Natron", "category": "Baking", "icon": "sachet", "colour": "butter", "off_tags": ["en:bicarbonates-of-soda"]},
 {"key": "potato_starch", "en": "Potato starch", "de": "Kartoffelstärke", "category": "Baking", "icon": "sack", "colour": "butter", "off_tags": ["en:potato-starches"]},

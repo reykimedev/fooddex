@@ -51,6 +51,12 @@ def test_api_shows_builtins_and_they_stay_deleted():
         assert sync_builtin_chains(s) == 0
     names = {ch["name"] for ch in c.get("/api/chains").get_json()["chains"]}
     assert "Denner" not in names and "Coop Bahnhofstrasse" in names and "Coop" not in names
+    # "Add the Swiss chains again" brings Denner back with its aisles; the renamed Coop stays as it is.
+    assert c.post("/api/chains/builtin").get_json() == {"added": 1}
+    chains = c.get("/api/chains").get_json()["chains"]
+    names = [ch["name"] for ch in chains]
+    assert names.count("Denner") == 1 and "Coop" not in names and len(chains) == len(CHAINS)
+    assert c.post("/api/chains/builtin").get_json() == {"added": 0}
 
 
 def test_own_chain_with_the_same_name_becomes_the_builtin():

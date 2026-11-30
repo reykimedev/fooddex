@@ -1,5 +1,5 @@
 import {
-  accents, categoryColour, categoryIcon, colourNames, dark, formNames, icons, radii, shownLabels, suggestIcon, typeName,
+  accents, categoryColour, categoryIcon, colourNames, dark, formNames, icons, productGroups, productTypeName, radii, shownLabels, suggestIcon, typeName,
   type Colour, type ItemType, type Product,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -114,33 +114,40 @@ export function LookTile({ icon, colour, size = 40, onPress, label }: { icon: st
   return onPress ? <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={4}>{inner}</Pressable> : inner;
 }
 
-/** All items (Milk, Mustard, the household's own) as tiles by category, like the list mockup. Your own come first. */
+/**
+ * The catalog in two tabs: Items (Milk, Mustard, the household's own) as tiles by category, like the list
+ * mockup, your own first; and Products, every exact product by category, each opening its product page.
+ */
 export function CatalogScreen() {
   const { t, i18n } = useTranslation();
   const nav = useNav();
   const wide = useWide();
   const [q, setQ] = useState('');
+  const [tab, setTab] = useState<'items' | 'products'>('items');
   const [editing, setEditing] = useState<ItemType | null>(null);
   const [creating, setCreating] = useState(false);
   const types = useQuery({ queryKey: ['types', q], queryFn: () => api.types(q) });
+  const products = useQuery({ queryKey: ['products', q], queryFn: () => api.products(q), enabled: tab === 'products' });
+  const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories, enabled: tab === 'products' });
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const share = useMutation({ mutationFn: () => api.exportCustomTypes().then(shareExport) });
   const own = (types.data ?? []).filter((x) => x.key === null);
   const groups = new Map<string, ItemType[]>();
   for (const x of types.data ?? []) if (x.key !== null) groups.set(x.category, [...(groups.get(x.category) ?? []), x]);
-  const tile = wide ? '18.6%' : '31.5%';
+  // Small tiles: four a row on the phone, eight on a wide screen.
+  const tile = wide ? '11.6%' : '23.4%';
   const tiles = (list: ItemType[]) => (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
       {list.map((x) => {
         const c = accents[typeColour(x)];
         return (
           <Pressable key={x.id} onPress={() => nav.go({ name: 'type', id: x.id })} onLongPress={() => setEditing(x)}
             accessibilityRole="button" accessibilityLabel={typeName(x, i18n.language)}
-            style={({ pressed }) => ({ width: tile, aspectRatio: 1, borderRadius: radii.card, borderWidth: 1.5, borderColor: c, backgroundColor: dark.surface,
-              alignItems: 'center', justifyContent: 'center', gap: 6, padding: 6, opacity: pressed ? 0.8 : 1 })}>
-            <Icon name={typeIcon(x)} size={30} color={c} />
-            <Text numberOfLines={2} style={{ fontSize: 13, fontWeight: '600', textAlign: 'center' }}>{typeName(x, i18n.language)}</Text>
-            {x.in_stock > 0 && <Text style={{ fontSize: 11, color: dark.muted }}>{t('catalog.atHome', { n: x.in_stock })}</Text>}
+            style={({ pressed }) => ({ width: tile, aspectRatio: 1, borderRadius: radii.button, borderWidth: 1.5, borderColor: c, backgroundColor: dark.surface,
+              alignItems: 'center', justifyContent: 'center', gap: 3, padding: 4, opacity: pressed ? 0.8 : 1 })}>
+            <Icon name={typeIcon(x)} size={22} color={c} />
+            <Text numberOfLines={2} style={{ fontSize: 11, fontWeight: '600', textAlign: 'center' }}>{typeName(x, i18n.language)}</Text>
+            {x.in_stock > 0 && <Text style={{ fontSize: 10, color: dark.muted }}>{t('catalog.atHome', { n: x.in_stock })}</Text>}
           </Pressable>
         );
       })}
@@ -152,12 +159,17 @@ export function CatalogScreen() {
       <Text style={{ fontSize: 12, fontWeight: '700', letterSpacing: 1, color: dark.muted }}>{title.toUpperCase()}</Text>
     </View>
   );
+  const onItems = tab === 'items';
   return (
     <View style={s.screen}>
-      <BackHeader title={t('catalog.title')} kicker={t('place.items', { count: types.data?.length ?? 0 })}
-        right={<IconButton glyph="plus" label={t('type.new')} onPress={() => setCreating(true)} />}>
-        <Field value={q} onChange={setQ} placeholder={t('catalog.search')} />
+      <BackHeader title={t('catalog.title')}
+        kicker={onItems ? t('place.items', { count: types.data?.length ?? 0 }) : t('catalog.products', { count: products.data?.length ?? 0 })}
+        right={onItems ? <IconButton glyph="plus" label={t('type.new')} onPress={() => setCreating(true)} /> : undefined}>
+        <Field value={q} onChange={setQ} placeholder={t(onItems ? 'catalog.search' : 'catalog.searchProducts')} />
+        <Segmented value={tab} onChange={setTab} style={{ marginTop: 10 }}
+          options={[['items', t('catalog.tabItems'), types.data?.length], ['products', t('catalog.tabProducts'), products.data?.length]]} />
       </BackHeader>
+      {onItems ? (
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
         <Text style={s.muted}>{t('catalog.hint')}</Text>
         {types.data?.length === 0 && <Empty>{q ? t('catalog.none') : t('catalog.empty')}</Empty>}
@@ -172,9 +184,44 @@ export function CatalogScreen() {
           <View key={cat} style={{ gap: 8 }}>{heading(cat, accents[categoryColour(cat)])}{tiles(list)}</View>
         ))}
       </ScrollView>
+      ) : (
+      <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+        <Text style={s.muted}>{t('catalog.productsHint')}</Text>
+        {products.isError && <Empty>{t('common.error')}</Empty>}
+        {products.data?.length === 0 && <Empty>{q ? t('catalog.noProductMatch') : t('catalog.productsEmpty')}</Empty>}
+        {productGroups(products.data ?? [], cats.data).map((g) => (
+          <View key={g.category} style={{ gap: 8 }}>
+            {heading(g.category, accents[categoryColour(g.category)])}
+            <Card style={{ paddingVertical: 4, gap: 0 }}>
+              {g.products.map((p, n) => <ProductRow key={p.id} p={p} first={n === 0} />)}
+            </Card>
+          </View>
+        ))}
+      </ScrollView>
+      )}
       <TypeSheet type={editing} open={!!editing} onClose={() => setEditing(null)} />
       <TypeSheet open={creating} onClose={() => setCreating(false)} initialName={q} onCreated={(id) => nav.go({ name: 'type', id })} />
     </View>
+  );
+}
+
+/** One exact product in the catalog: its brand, the item it belongs to and how many are at home. Opens its page. */
+function ProductRow({ p, first }: { p: Product; first: boolean }) {
+  const { t, i18n } = useTranslation();
+  const nav = useNav();
+  const item = productTypeName(p, i18n.language);
+  return (
+    <Pressable onPress={() => nav.go({ name: 'item', id: p.id })} accessibilityRole="button" accessibilityLabel={p.name}
+      style={[s.row, { paddingVertical: 10, borderTopWidth: first ? 0 : 1, borderColor: dark.line }]}>
+      <LookTile icon={p.icon ?? suggestIcon(`${p.name} ${p.type_name_en ?? ''}`)} colour={accents[p.colour ?? categoryColour(p.category)]} />
+      <View style={{ flex: 1 }}>
+        <Text style={s.text} numberOfLines={1}>{p.name}</Text>
+        <Text style={s.muted} numberOfLines={1}>
+          {[p.brand, item ?? t('catalog.noItem'), p.in_stock ? t('catalog.atHome', { n: p.in_stock }) : null].filter(Boolean).join(' · ')}
+        </Text>
+      </View>
+      <Glyph name="next" size={18} color={dark.muted} />
+    </Pressable>
   );
 }
 
