@@ -12,6 +12,7 @@ import { packSize } from './StockSheet';
 import { useNav } from './nav';
 import { Button, Choice, Empty, Field, Glyph, Header, Icon, s, Sheet, Stepper, Text } from './ui';
 import { ListTotalLine } from './ListTotalLine';
+import { favouriteColour, favouriteIcon, favouriteName } from './Favourites';
 
 /** Tiles are at least this wide; a phone gets 4 per row, wider windows more. */
 const TILE = 96;
@@ -151,6 +152,7 @@ export function ListScreen() {
         <SortPanel list={l} store={l.store} onMove={setMoving} onEditAisle={setAisleEdit} onDone={() => setSorting(false)} />
       ) : adding ? (
         <AddPanel list={l} text={text} onAdded={() => setText('')}>
+          <FavouriteTiles list={l} />
           {/* What is on the list stays in view while adding, so each new item shows up at once. */}
           {open.length > 0 && (
             <>
@@ -168,6 +170,7 @@ export function ListScreen() {
           )}
           {l && open.length > 0 && <ListTotalLine listId={l.id} storeId={l.store?.id} />}
           {l && open.length === 0 && <Empty>{t('list.empty')}</Empty>}
+          <FavouriteTiles list={l} />
 
           {done.length > 0 && (
             <View style={{ gap: 10, marginTop: 6 }}>
@@ -411,6 +414,33 @@ function AddPanel({ list, text, onAdded, children }: { list: ListDetail | undefi
       )}
       {children}
     </ScrollView>
+  );
+}
+
+/** Starred items and products not on this list yet: one tap adds them. Shown on the list and while adding. */
+function FavouriteTiles({ list }: { list: ListDetail | undefined }) {
+  const { t, i18n } = useTranslation();
+  const overview = useQuery({ queryKey: ['overview'], queryFn: api.overview });
+  const add = useAdd(list, list?.id ?? 0);
+  const open = list?.groups.flatMap((g) => g.entries).filter((e) => !e.done) ?? [];
+  const favs = (overview.data?.favourites ?? []).filter((f) => !open.some((e) => f.kind === 'product'
+    ? e.product_id === f.id
+    : e.type_id === f.id || [f.name_de, f.name_en].some((n) => n.toLowerCase() === e.name.toLowerCase())));
+  if (!list || favs.length === 0) return null;
+  return (
+    <View style={{ gap: 10, marginTop: 6 }}>
+      <Text style={label}>{t('fav.title').toUpperCase()}</Text>
+      <Grid>
+        {favs.map((f) => {
+          const name = favouriteName(f, i18n.language);
+          return (
+            <TileView key={`${f.kind}${f.id}`} dashed plus
+              tile={{ key: `${f.kind}${f.id}`, name, icon: favouriteIcon(f), colour: favouriteColour(f), sub: f.in_stock ? t('fav.atHome', { count: f.in_stock }) : f.brand ?? t('fav.noneAtHome') }}
+              onPress={() => add.mutate({ name, category: f.category, ...(f.kind === 'product' ? { product_id: f.id } : { type_id: f.id }) })} />
+          );
+        })}
+      </Grid>
+    </View>
   );
 }
 

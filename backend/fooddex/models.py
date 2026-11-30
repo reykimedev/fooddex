@@ -85,6 +85,8 @@ class ItemType(Synced, Base):
     form: Mapped[str | None] = mapped_column(String(10))
     # Starter types are hidden instead of deleted, so an update does not bring them back.
     hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Starred by the household: shown on Home and offered on the shopping list.
+    favourite: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # The unit this item was last put on a list in (6 pcs, 1 kg): the next entry starts with it.
     unit: Mapped[str | None] = mapped_column(String(12))
     # The household changed this starter item: catalog updates leave its names, icon and the rest alone.
@@ -136,6 +138,8 @@ class Product(Synced, Base):
     # Its brand (from `brand` or Open Food Facts). The brand's store rules apply unless `sold_anywhere`.
     brand_id: Mapped[int | None] = mapped_column(ForeignKey("brands.id", ondelete="SET NULL"), index=True)
     sold_anywhere: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Starred by the household: shown on Home and offered on the shopping list.
+    favourite: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     stock: Mapped[list["StockItem"]] = relationship(back_populates="product", cascade="all, delete-orphan")
     type: Mapped[ItemType | None] = relationship(back_populates="products", foreign_keys=[type_id])

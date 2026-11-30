@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Image, Pressable, ScrollView, View } from 'react-native';
 import { api } from './api';
+import { FavouriteStar } from './Favourites';
 import { useNav } from './nav';
 import { PriceCard } from './PriceCard';
 import { BatchPackages, batchSize, FillBar, OpenTwice, StockSheet } from './StockSheet';
@@ -61,7 +62,7 @@ export function ItemScreen({ id }: { id: number }) {
     onSuccess: () => { setAdded(null); refresh(); },
   });
   const update = useMutation({
-    mutationFn: (patch: { min_stock?: number; auto_list?: boolean; type_id?: number | null }) => api.updateProduct(id, patch),
+    mutationFn: (patch: { min_stock?: number; auto_list?: boolean; type_id?: number | null; favourite?: boolean }) => api.updateProduct(id, patch),
     onSuccess: refresh,
   });
 
@@ -75,7 +76,7 @@ export function ItemScreen({ id }: { id: number }) {
   return (
     <View style={s.screen}>
       <BackHeader title="" kicker={where || t('item.notAtHome')}
-        right={<IconButton glyph="edit" label={t('item.edit')} onPress={() => setEditing(true)} />}>
+        right={<View style={{ flexDirection: 'row', gap: 6 }}><FavouriteStar on={p.favourite} onPress={() => update.mutate({ favourite: !p.favourite })} /><IconButton glyph="edit" label={t('item.edit')} onPress={() => setEditing(true)} /></View>}>
         <View style={[s.row, { alignItems: 'flex-start', gap: 14 }]}>
           <Pressable onPress={() => setEditing(true)} accessibilityRole="button" accessibilityLabel={t('item.editLook')}
             style={{ width: 88, height: 88, borderRadius: radii.card, borderWidth: 1.5, borderColor: c, backgroundColor: dark.surface, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>

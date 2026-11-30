@@ -332,6 +332,8 @@ def overview():
                 "used_up": [
                     serialize.stock(i) | {"on_list": services.on_list(s, i.product)} for i in services.used_up(s)
                 ],
+                # Starred items and products: how many are at home, and whether they are on a list.
+                "favourites": services.favourites(s),
             }
         )
 

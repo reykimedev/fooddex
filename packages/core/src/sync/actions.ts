@@ -48,11 +48,12 @@ export type ActionData = {
     colour?: string | null;
     min_stock?: number;
     auto_list?: boolean;
+    favourite?: boolean;
     list_uid?: string | null;
     type_uid?: string | null;
   } & ProductDetails;
   'type.create': TypeFields & { name_de: string; list_uid?: string | null };
-  'type.update': TypeFields & { list_uid?: string | null; preferred_product_uid?: string | null; hidden?: boolean };
+  'type.update': TypeFields & { list_uid?: string | null; preferred_product_uid?: string | null; hidden?: boolean; favourite?: boolean };
   'type.delete': Record<string, never>;
   'place.create': {
     name: string;

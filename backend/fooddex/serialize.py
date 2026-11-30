@@ -67,6 +67,7 @@ def product(p: Product) -> dict:
         "form": p.form,
         "brand_id": p.brand_id,
         "sold_anywhere": p.sold_anywhere,
+        "favourite": p.favourite,
         # Read-only Open Food Facts details from off_data: ingredients, all brands, photos, Eco-Score, ...
         "details": off.details(p.off_data),
     }
@@ -88,6 +89,7 @@ def item_type(t: ItemType, in_stock: float | None = None, products: bool = False
         "list_id": t.list_id,
         "preferred_product_id": t.preferred_product_id,
         "hidden": t.hidden,
+        "favourite": t.favourite,
         "unit": t.unit,
         "product_count": len(t.products),
         "in_stock": in_stock if in_stock is not None else sum(st.quantity for p in t.products for st in p.stock),
