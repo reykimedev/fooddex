@@ -74,7 +74,7 @@ export function ItemScreen({ id }: { id: number }) {
 
   return (
     <View style={s.screen}>
-      <BackHeader title="" kicker={where || t('item.notAtHome')}
+      <BackHeader title="" crumb={p.name} kicker={where || t('item.notAtHome')}
         right={<IconButton glyph="edit" label={t('item.edit')} onPress={() => setEditing(true)} />}>
         <View style={[s.row, { alignItems: 'flex-start', gap: 14 }]}>
           <Pressable onPress={() => setEditing(true)} accessibilityRole="button" accessibilityLabel={t('item.editLook')}
