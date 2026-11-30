@@ -3,6 +3,7 @@ export * from './api.ts';
 export * from './tokens.ts';
 export * from './icons.ts';
 export * from './i18n.ts';
+export * from './barcode.ts';
 export * from './location.ts';
 export * from './places.ts';
 export * from './history.ts';
