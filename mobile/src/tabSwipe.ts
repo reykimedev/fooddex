@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PanResponder, Platform } from 'react-native';
+import { isSideways, tabAfterSwipe } from './swipeRules';
 
 /**
  * Swipe sideways to switch tabs (#185): left goes to the next tab, right to the previous one. Spread the
@@ -11,11 +12,10 @@ export function useTabSwipe<T extends string>(tabs: readonly T[], tab: T, setTab
   useEffect(() => { latest.current = { tabs, tab, setTab }; });
   // eslint-disable-next-line react-hooks/refs -- the handlers read the ref only during a gesture, never while rendering
   const [pan] = useState(() => PanResponder.create({
-    onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > 24 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
+    onMoveShouldSetPanResponder: (_e, g) => isSideways(g.dx, g.dy, 24),
     onPanResponderRelease: (_e, g) => {
       const { tabs: all, tab: now, setTab: set } = latest.current;
-      const i = all.indexOf(now) + (g.dx < -60 ? 1 : g.dx > 60 ? -1 : 0);
-      const next = all[Math.max(0, Math.min(all.length - 1, i))];
+      const next = tabAfterSwipe(all, now, g.dx);
       if (next !== now) set(next);
     },
   }));
