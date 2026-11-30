@@ -99,7 +99,7 @@ export type ActionData = {
   /** Where the household's own category's items go; "Other" when left out. */
   'category.delete': { into_uid?: string | null };
   'stock.merge': { from_uid: string; entry_uid?: string | null };
-  'stock.update': { package_amount?: number | null; package_unit?: string | null; fill_percent?: number | null };
+  'stock.update': { package_amount?: number | null; package_unit?: string | null; fill_percent?: number | null; opened_on?: string | null };
 };
 export type ActionType = keyof ActionData;
 
@@ -683,6 +683,8 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
       if (!item) return;
       const next = { ...item, ...d };
       if (next.package_amount == null) next.package_unit = null;
+      // A fill level below full opens it today, as on the server.
+      if (!('opened_on' in d) && next.opened_on == null && (next.fill_percent ?? 100) < 100) next.opened_on = new Date().toISOString().slice(0, 10);
       t.stock[uid] = next;
       return;
     }

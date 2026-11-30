@@ -19,6 +19,7 @@ import type {
   StoreRule,
   UseResult,
 } from '../types.ts';
+import { openedUseBy, useBy } from '../opened.ts';
 import { offDetails } from '../types.ts';
 import type { ActionData, ActionType } from './actions.ts';
 import type { SyncEngine } from './engine.ts';
@@ -180,6 +181,8 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     nutriscore: p.nutriscore ?? null,
     nova: p.nova ?? null,
     storage: p.storage ?? null,
+    opened_days: p.opened_days ?? null,
+    opened_days_suggested: null,
     form: p.form ?? null,
     brand_id: idOf(p.brand_uid ? t.brands[p.brand_uid] : null),
     sold_anywhere: p.sold_anywhere ?? false,
@@ -220,6 +223,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       product_count: products.length,
       in_stock: products.reduce((n, p) => n + inStock(t, p.uid), 0),
       unit: x.unit ?? null,
+      opened_days: x.opened_days ?? null,
     };
   };
   const categoryOut = (t: Tables, c: CategoryRow): Category => ({
@@ -255,6 +259,8 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
   const stockOut = (t: Tables, s: StockRow): StockItem => {
     const product = t.products[s.product_uid];
     const place = t.places[s.place_uid];
+    const rule = product?.opened_days ?? (product?.type_uid ? t.types[product.type_uid]?.opened_days : null) ?? null;
+    const openBy = openedUseBy(s.opened_on, rule);
     return {
       id: idOf(s)!,
       product_id: idOf(product)!,
@@ -266,8 +272,9 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       quantity: s.quantity,
       unit: s.unit,
       expires_on: s.expires_on,
-      days_left: daysLeft(s.expires_on),
+      days_left: daysLeft(useBy(s.expires_on, openBy)),
       opened_on: s.opened_on,
+      opened_use_by: openBy,
       colour: (product?.colour as StockItem['colour']) ?? null,
       package_amount: s.package_amount ?? null,
       package_unit: s.package_unit ?? null,
