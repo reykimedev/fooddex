@@ -17,6 +17,7 @@ from pydantic import Field
 from sqlalchemy import func, select
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from fooddex import households
 from fooddex.api import api, body, db, settings
 from fooddex.errors import ApiError
 from fooddex.models import AuthSession, Invite, User
@@ -70,7 +71,7 @@ def _user(u: User) -> dict:
     return {"id": u.id, "username": u.username, "display_name": u.display_name, "role": u.role}
 
 
-# Failed sign-ins per address, kept in memory (one process per household is the normal case).
+# Failed sign-ins per address and account, kept in memory (one server process is the normal case).
 _failures: dict[str, deque[float]] = defaultdict(deque)
 
 
@@ -123,7 +124,9 @@ def setup():
     with db().session() as s:
         if _users_exist(s):
             raise ApiError(409, "setup_done", "Fooddex is already set up. Sign in instead.")
+        home = households.for_new_owner(s, settings())
         u = User(
+            household_id=home.id,
             username=data.username.lower(),
             display_name=data.display_name,
             password_hash=generate_password_hash(data.password),
@@ -282,6 +285,7 @@ def accept_invite():
         if s.scalar(select(User).where(User.username == data.username.lower())):
             raise ApiError(409, "username_taken", "That username is taken")
         u = User(
+            household_id=inv.household_id,
             username=data.username.lower(),
             display_name=data.display_name,
             password_hash=generate_password_hash(data.password),
@@ -316,6 +320,8 @@ def register(app: Flask) -> None:
                 sess.expires_at = renew
             g.user = _user(sess.user)
             g.session_id = sess.id
+            # From here on, every database session in this request sees only this household (fooddex.db).
+            g.household_id = sess.user.household_id
         return None
 
     @app.after_request

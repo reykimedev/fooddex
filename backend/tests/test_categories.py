@@ -42,7 +42,7 @@ def test_a_starter_category_from_an_update_goes_before_other(app, client):
     from fooddex.models import Category, ItemType
 
     client.post("/api/categories", json={"name_de": "Party"})
-    with app.extensions["fooddex_db"].session() as s:
+    with app.extensions["fooddex_db"].session(1) as s:
         s.execute(delete(ItemType).where(ItemType.category == "Tech"))
         s.execute(delete(Category).where(Category.key == "Tech"))
         s.commit()
@@ -55,7 +55,7 @@ def test_a_starter_category_from_an_update_goes_before_other(app, client):
 def test_every_category_in_use_has_a_row(app):
     from fooddex.categories import sync_categories
 
-    with app.extensions["fooddex_db"].session() as s:
+    with app.extensions["fooddex_db"].session(1) as s:
         assert sync_categories(s) == 0
 
 
@@ -114,10 +114,10 @@ def test_a_customised_starter_keeps_its_edits_on_update(app, client):
     dairy = cat(client, "Dairy")
     client.patch(f"/api/categories/{dairy['id']}", json={"icon": "cheese"})
     frozen = cat(client, "Frozen")
-    with app.extensions["fooddex_db"].session() as s:
+    with app.extensions["fooddex_db"].session(1) as s:
         s.get(Category, dairy["id"]).name_de = "Alt"
         s.get(Category, frozen["id"]).name_de = "Alt"
-    with app.extensions["fooddex_db"].session() as s:
+    with app.extensions["fooddex_db"].session(1) as s:
         sync_categories(s)
     assert cat(client, "Dairy")["name_de"] == "Alt"  # customised: left alone
     assert cat(client, "Frozen")["name_de"] == "Tiefkühl"  # untouched: refreshed

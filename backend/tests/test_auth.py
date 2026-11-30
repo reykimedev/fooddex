@@ -93,7 +93,7 @@ def test_proxy_hops_read_the_client_address():
 
 def test_expired_session(client, app):
     db = app.extensions["fooddex_db"]
-    with db.session() as s:
+    with db.session(1) as s:
         for sess in s.query(AuthSession):
             sess.expires_at = datetime.now(UTC) - timedelta(minutes=1)
     assert client.get("/api/places").status_code == 401
