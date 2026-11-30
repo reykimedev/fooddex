@@ -468,6 +468,53 @@ def on_list(s: Session, product: Product) -> bool:
     return s.scalar(select(ListEntry.id).where(ListEntry.done.is_(False), answers).limit(1)) is not None
 
 
+def type_on_list(s: Session, t: ItemType) -> bool:
+    """An open list entry for this item (or with its name, typed before items existed), or for one of its products."""
+    names = {t.name_de.lower(), t.name_en.lower()}
+    answers = (ListEntry.type_id == t.id) | func.lower(ListEntry.name).in_(names)
+    if ids := [p.id for p in t.products]:
+        answers = answers | ListEntry.product_id.in_(ids)
+    return s.scalar(select(ListEntry.id).where(ListEntry.done.is_(False), answers).limit(1)) is not None
+
+
+def favourites(s: Session) -> list[dict]:
+    """Starred items and products for Home and the list: how many are at home and whether one is on a list."""
+    out: list[dict] = []
+    for t in s.scalars(select(ItemType).where(ItemType.favourite.is_(True), ItemType.hidden.is_(False))):
+        out.append(
+            {
+                "kind": "type",
+                "id": t.id,
+                "name_de": t.name_de,
+                "name_en": t.name_en,
+                "brand": None,
+                "category": t.category,
+                "icon": t.icon,
+                "colour": t.colour,
+                "unit": t.unit,
+                "in_stock": type_in_stock(s, t.id),
+                "on_list": type_on_list(s, t),
+            }
+        )
+    for p in s.scalars(select(Product).where(Product.favourite.is_(True))):
+        out.append(
+            {
+                "kind": "product",
+                "id": p.id,
+                "name_de": p.name,
+                "name_en": p.name,
+                "brand": p.brand,
+                "category": p.category,
+                "icon": p.icon,
+                "colour": p.colour,
+                "unit": None,
+                "in_stock": sum(i.quantity for i in p.stock),
+                "on_list": on_list(s, p),
+            }
+        )
+    return sorted(out, key=lambda f: f["name_en"].lower())
+
+
 def use_soon(s: Session, days: int, today: date | None = None) -> list[StockItem]:
     limit = (today or date.today()) + timedelta(days=days)
     q = select(StockItem).where(

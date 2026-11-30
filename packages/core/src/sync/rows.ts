@@ -61,6 +61,7 @@ export type ProductRow = Base & {
   form?: string | null;
   brand_uid?: string | null;
   sold_anywhere?: boolean;
+  favourite?: boolean;
   off_data?: Record<string, unknown> | null;
 };
 /** A brand on the pack (fooddex.models.Brand). Where it is sold is in its rules. */
@@ -96,6 +97,7 @@ export type TypeRow = Base & {
   list_uid: string | null;
   preferred_product_uid: string | null;
   hidden: boolean;
+  favourite?: boolean;
   unit?: string | null;
 };
 /** A category (fooddex.models.Category); other rows name it by `key`. */
