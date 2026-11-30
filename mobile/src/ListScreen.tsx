@@ -266,17 +266,22 @@ function EntryTile({ entry: e, colour, sub, badge, hint, onPress, onLongPress, o
   const { t } = useTranslation();
   return (
     <TileView tile={{ key: String(e.id), name: e.name, icon: suggestIcon(e.name), colour, sub, badge }} done={e.done}
-      onPress={onPress} onLongPress={onLongPress} onRemove={onRemove} removeLabel={t('list.removeItem', { name: e.name })} role="checkbox" checked={e.done} hint={hint} />
+      onPress={onPress} onLongPress={onLongPress} onRemove={onRemove} removeLabel={t('list.removeItem', { name: e.name })} editLabel={t('list.editItem', { name: e.name })}
+      role="checkbox" checked={e.done} hint={hint} />
   );
 }
 
-function TileView({ tile, done, dashed, plus, onPress, onLongPress, onRemove, removeLabel, role = 'button', checked, hint }: {
+function TileView({ tile, done, dashed, plus, onPress, onLongPress, onRemove, removeLabel, editLabel, role = 'button', checked, hint }: {
   tile: Tile; done?: boolean; dashed?: boolean; plus?: boolean; onPress: () => void; onLongPress?: () => void;
-  onRemove?: () => void; removeLabel?: string; role?: 'button' | 'checkbox'; checked?: boolean; hint?: string;
+  onRemove?: () => void; removeLabel?: string; editLabel?: string; role?: 'button' | 'checkbox'; checked?: boolean; hint?: string;
 }) {
   const fg = done ? dark.faint : dark.text;
+  // In a browser, holding is hard with a mouse and impossible with a keyboard (#105): a right-click
+  // does the same, and a small edit button is there to click or tab to.
+  const rightClick = onLongPress && Platform.OS === 'web'
+    ? { onContextMenu: (ev: { preventDefault: () => void }) => { ev.preventDefault(); onLongPress(); } } : {};
   return (
-    <Pressable onPress={onPress} onLongPress={onLongPress} delayLongPress={350} accessibilityRole={role} accessibilityLabel={tile.name}
+    <Pressable onPress={onPress} onLongPress={onLongPress} delayLongPress={350} accessibilityRole={role} accessibilityLabel={tile.name} {...rightClick}
       accessibilityState={role === 'checkbox' ? { checked } : undefined} accessibilityHint={hint}
       style={({ pressed }) => ({
         flex: 1, borderRadius: radii.card, borderWidth: 1.5, borderStyle: done || dashed ? 'dashed' : 'solid',
@@ -294,8 +299,15 @@ function TileView({ tile, done, dashed, plus, onPress, onLongPress, onRemove, re
           <Glyph name="close" size={14} color={dark.muted} />
         </Pressable>
       )}
+      {onLongPress && editLabel && !done && Platform.OS === 'web' && (
+        <Pressable onPress={onLongPress} hitSlop={6} accessibilityRole="button" accessibilityLabel={editLabel}
+          style={({ pressed }) => ({ position: 'absolute', top: 3, right: 3, width: 22, height: 22, borderRadius: radii.badge,
+            alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? dark.line : 'transparent' })}>
+          <Glyph name="edit" size={13} color={dark.muted} />
+        </Pressable>
+      )}
       {!!tile.badge && !done && (
-        <View style={{ position: 'absolute', top: 5, right: 5, backgroundColor: accents.butter, borderRadius: radii.badge, paddingHorizontal: 4 }}>
+        <View style={{ position: 'absolute', top: 5, right: editLabel && onLongPress && Platform.OS === 'web' ? 28 : 5, backgroundColor: accents.butter, borderRadius: radii.badge, paddingHorizontal: 4 }}>
           <Text style={{ color: dark.ink, fontSize: 10, fontWeight: '700' }}>{tile.badge}</Text>
         </View>
       )}
