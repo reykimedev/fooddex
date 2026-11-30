@@ -163,6 +163,20 @@ def test_entry_product_can_be_changed_or_cleared(client):
     assert e["product_id"] is None and e["type_id"] == milk["id"]
 
 
+def test_typed_entry_takes_the_usual_product(client):
+    mayo = type_named(client, "Mayonnaise")
+    thomy = client.post(
+        "/api/products", json={"name": "Thomy Mayonnaise", "brand": "Thomy", "type_id": mayo["id"]}
+    ).get_json()
+    client.patch(f"/api/types/{mayo['id']}", json={"preferred_product_id": thomy["id"]})
+    lid = client.get("/api/lists").get_json()[0]["id"]
+    e = client.post(f"/api/lists/{lid}/entries", json={"name": mayo["name_en"]}).get_json()
+    assert e["type_id"] == mayo["id"] and e["product_id"] == thomy["id"]
+    # "Any brand" still clears it.
+    e = client.patch(f"/api/entries/{e['id']}", json={"product_id": None}).get_json()
+    assert e["product_id"] is None
+
+
 def test_own_type_and_hiding_a_starter_type(client):
     t = client.post("/api/types", json={"name_de": "Rivella", "category": "Drinks", "icon": "bottle"}).get_json()
     assert t["name_en"] == "Rivella" and t["key"] is None
