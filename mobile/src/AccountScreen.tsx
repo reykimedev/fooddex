@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Linking, Pressable, ScrollView, Share, View } from 'react-native';
 import { version } from '../package.json';
 import { api, engine, loadLanguage, onWeb, saveLanguage, saveSession, serverUrl, type Language } from './api';
+import { Avatar } from './Avatar';
 import { useNav } from './nav';
 import { storage } from './storage';
 import { useSyncStatus } from './SyncBar';
@@ -58,7 +59,6 @@ export function AccountScreen({ onSignedOut }: { onSignedOut: () => void }) {
   }));
 
   const host = serverUrl().replace(/^https?:\/\//, '');
-  const initial = (u?.display_name ?? '?').trim().charAt(0).toUpperCase();
 
   return (
     <View style={s.screen}>
@@ -71,9 +71,7 @@ export function AccountScreen({ onSignedOut }: { onSignedOut: () => void }) {
 
         {/* You */}
         <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-          <View style={{ width: 52, height: 52, borderRadius: radii.card, backgroundColor: accents.lilac, alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ color: dark.ink, fontWeight: '700', fontSize: 22 }}>{initial}</Text>
-          </View>
+          <Avatar name={u?.display_name} size={52} />
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 18, fontWeight: '700' }} numberOfLines={1}>{u?.display_name ?? '…'}</Text>
             <Text style={s.muted}>{u ? `@${u.username} · ${t(`account.roles.${u.role}`)}` : ''}</Text>
