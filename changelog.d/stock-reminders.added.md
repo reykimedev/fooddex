@@ -1,0 +1,1 @@
+Reminders when something is out, running low, due to be eaten, past its date, or a place check is due, with a switch per kind, quiet hours and an optional daily summary; shown as notifications on Android.

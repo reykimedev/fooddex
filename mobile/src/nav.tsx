@@ -19,6 +19,7 @@ export type Route =
   | { name: 'catalog' }
   | { name: 'type'; id: number }
   | { name: 'labels' }
+  | { name: 'reminders' }
   | { name: 'label'; code: string };
 
 export const tabs = ['home', 'list', 'catalog', 'scan', 'stores', 'homie', 'account'] as const;
@@ -119,7 +120,7 @@ export function routeOf(path: string, search = ''): Route {
     return { name: 'scan', mode: mode === 'use' || mode === 'label' ? mode : 'add', placeId: q.get('place') ? Number(q.get('place')) : undefined };
   }
   const name = path.slice(1);
-  if (['list', 'homie', 'account', 'search', 'stores', 'brands'].includes(name)) return { name } as Route;
+  if (['list', 'homie', 'account', 'search', 'stores', 'brands', 'reminders'].includes(name)) return { name } as Route;
   if (name === 'catalog') return { name: 'catalog' };
   if (name === 'labels') return { name: 'labels' };
   return { name: 'home' };
@@ -133,6 +134,7 @@ function fromHistory(): Route[] {
   // Deep links keep the tab they belong to lit: a type lives in the catalog, a chain or store under stores.
   if (r.name === 'type') return [{ name: 'home' }, { name: 'catalog' }, r];
   if (r.name === 'chain' || r.name === 'store') return [{ name: 'home' }, { name: 'stores' }, r];
+  if (r.name === 'reminders') return [{ name: 'home' }, { name: 'homie' }, r];
   return [{ name: 'home' }, r];
 }
 

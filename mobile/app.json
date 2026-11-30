@@ -57,6 +57,15 @@
           "locationWhenInUsePermission": "Fooddex uses your location to pick the store you are in."
         }
       ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/android-icon-monochrome.png",
+          "color": "#116315",
+          "defaultChannel": "reminders"
+        }
+      ],
+      "expo-background-task",
       "expo-font"
     ],
     "web": {

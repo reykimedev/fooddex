@@ -20,6 +20,8 @@ import { ScanScreen } from './src/ScanScreen';
 import { SyncBar } from './src/SyncBar';
 import { CatalogScreen, TypeScreen } from './src/TypeScreen';
 import { LabelLinkScreen, LabelsScreen } from './src/LabelsScreen';
+import { useReminderNotifications } from './src/notify';
+import { RemindersScreen } from './src/RemindersScreen';
 import { BrandsScreen, ChainScreen, StoreScreen, StoresScreen } from './src/StoresScreens';
 import { AboveKeyboard, Glyph, SheetHost, Text, useKeyboardHeight, useWide, type Glyph as G } from './src/ui';
 
@@ -120,6 +122,7 @@ function Screens({ onSignedOut }: { onSignedOut: () => void }) {
   const nav = useNav();
   const r = nav.route;
   const typing = useKeyboardHeight() > 0;
+  useReminderNotifications(true, () => nav.go({ name: 'reminders' }));
   // The scanner places its own sheets above the keyboard.
   const own = r.name === 'scan';
   if (useWide()) {
@@ -160,6 +163,7 @@ function Screen({ route: r, onSignedOut }: { route: Route; onSignedOut: () => vo
     case 'catalog': return <CatalogScreen />;
     case 'type': return <TypeScreen key={r.id} id={r.id} />;
     case 'labels': return <LabelsScreen />;
+    case 'reminders': return <RemindersScreen />;
     case 'label': return <LabelLinkScreen key={r.code} code={r.code} />;
   }
 }

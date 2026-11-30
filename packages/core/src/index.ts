@@ -7,5 +7,6 @@ export * from './barcode.ts';
 export * from './location.ts';
 export * from './places.ts';
 export * from './history.ts';
+export * from './reminders.ts';
 export * from './catalog.ts';
 export * from './sync/index.ts';
