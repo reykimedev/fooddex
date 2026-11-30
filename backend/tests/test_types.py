@@ -193,6 +193,14 @@ def test_product_search_matches_brand(client):
     assert [p["name"] for p in client.get("/api/products?q=thomy").get_json()] == ["Mayonnaise 265 g"]
 
 
+def test_product_search_matches_item_name(client):
+    milk = type_named(client, "Milk")
+    client.post("/api/products", json={"name": "Lait entier UHT", "type_id": milk["id"]})
+    client.post("/api/products", json={"name": "Thomy Senf mild", "type_id": None})
+    assert [p["name"] for p in client.get("/api/products?q=milk").get_json()] == ["Lait entier UHT"]
+    assert [p["name"] for p in client.get("/api/products?q=Milch").get_json()] == ["Lait entier UHT"]
+
+
 # Open Food Facts
 
 
@@ -273,6 +281,18 @@ def test_scan_suggests_the_type_from_categories(off_client):
     p = client.get("/api/products/barcode/7610000000001").get_json()
     assert p["found"] == "open_food_facts"
     assert p["type_name_en"] == "Milk" and p["package_unit"] == "ml" and p["nutriscore"] == "b"
+
+
+def test_agar_agar_is_not_fish(off_client):
+    """Open Food Facts files seaweed under seafood; agar agar (#90) and nori must not land in Fish."""
+    client, products = off_client
+    seafood = ["en:plant-based-foods-and-beverages", "en:plant-based-foods", "en:seafood"]
+    products["76242090"] = {"product_name": "Agar Agar", "categories_tags": [*seafood, "en:seaweeds", "en:agar-agar"]}
+    products["7610000000009"] = {"product_name": "Nori", "categories_tags": [*seafood, "en:seaweeds"]}
+    nori = client.get("/api/products/barcode/7610000000009").get_json()
+    assert nori["type_name_en"] == "Seaweed"
+    agar = client.get("/api/products/barcode/76242090").get_json()
+    assert agar["type_name_en"] == "Agar agar" and agar["category"] == "Baking"
 
 
 def test_scan_learns_from_what_the_household_did(off_client):

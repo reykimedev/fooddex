@@ -91,6 +91,16 @@ def test_one_category_per_item(client):
     assert loose["category"] == "Snacks"
 
 
+def test_places_show_the_category_set_on_the_item(client, fridge, milk):
+    """#103: a category changed on the item page shows in every place the item is in."""
+    client.post("/api/stock", json={"product_id": milk["id"], "place_id": fridge["id"], "quantity": 1})
+    assert milk["type_id"]  # Milk 1 l sits in the Milk item, whose category wins unless set on the product
+    assert client.patch(f"/api/products/{milk['id']}", json={"category": "Frozen"}).status_code == 200
+    stock = client.get(f"/api/places/{fridge['id']}").get_json()["stock"]
+    assert [i["category"] for i in stock] == ["Frozen"]
+    assert client.get(f"/api/types/{milk['type_id']}").get_json()["category"] == "Frozen"
+
+
 def test_rename_clash_is_refused(client):
     dairy = cat(client, "Dairy")
     res = client.patch(f"/api/categories/{dairy['id']}", json={"name_en": "Drinks"})

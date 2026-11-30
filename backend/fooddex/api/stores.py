@@ -51,6 +51,15 @@ def all_chains():
         )
 
 
+@api.post("/chains/builtin")
+def restore_builtin():
+    """Add back the built-in Swiss chains (and their brands) this household deleted or never got."""
+    from fooddex.builtin_stores import restore_builtin_chains
+
+    with db().session() as s:
+        return jsonify({"added": restore_builtin_chains(s)})
+
+
 @api.post("/chains")
 def create_chain():
     data = body(schemas.ChainIn)
