@@ -133,19 +133,20 @@ export function CatalogScreen() {
   const own = (types.data ?? []).filter((x) => x.key === null);
   const groups = new Map<string, ItemType[]>();
   for (const x of types.data ?? []) if (x.key !== null) groups.set(x.category, [...(groups.get(x.category) ?? []), x]);
-  const tile = wide ? '18.6%' : '31.5%';
+  // Small tiles: four a row on the phone, eight on a wide screen.
+  const tile = wide ? '11.6%' : '23.4%';
   const tiles = (list: ItemType[]) => (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
       {list.map((x) => {
         const c = accents[typeColour(x)];
         return (
           <Pressable key={x.id} onPress={() => nav.go({ name: 'type', id: x.id })} onLongPress={() => setEditing(x)}
             accessibilityRole="button" accessibilityLabel={typeName(x, i18n.language)}
-            style={({ pressed }) => ({ width: tile, aspectRatio: 1, borderRadius: radii.card, borderWidth: 1.5, borderColor: c, backgroundColor: dark.surface,
-              alignItems: 'center', justifyContent: 'center', gap: 6, padding: 6, opacity: pressed ? 0.8 : 1 })}>
-            <Icon name={typeIcon(x)} size={30} color={c} />
-            <Text numberOfLines={2} style={{ fontSize: 13, fontWeight: '600', textAlign: 'center' }}>{typeName(x, i18n.language)}</Text>
-            {x.in_stock > 0 && <Text style={{ fontSize: 11, color: dark.muted }}>{t('catalog.atHome', { n: x.in_stock })}</Text>}
+            style={({ pressed }) => ({ width: tile, aspectRatio: 1, borderRadius: radii.button, borderWidth: 1.5, borderColor: c, backgroundColor: dark.surface,
+              alignItems: 'center', justifyContent: 'center', gap: 3, padding: 4, opacity: pressed ? 0.8 : 1 })}>
+            <Icon name={typeIcon(x)} size={22} color={c} />
+            <Text numberOfLines={2} style={{ fontSize: 11, fontWeight: '600', textAlign: 'center' }}>{typeName(x, i18n.language)}</Text>
+            {x.in_stock > 0 && <Text style={{ fontSize: 10, color: dark.muted }}>{t('catalog.atHome', { n: x.in_stock })}</Text>}
           </Pressable>
         );
       })}
