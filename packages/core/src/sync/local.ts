@@ -1,4 +1,5 @@
 import { ApiError, type Client } from '../api.ts';
+import { byDue } from '../due.ts';
 import type {
   Aisle,
   Chain,
@@ -372,7 +373,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
           const stock = Object.values(t.stock);
           return {
             item_count: stock.length,
-            use_soon: stock.filter((s) => s.quantity > 0 && s.expires_on && s.expires_on <= limit).sort(byExpiry).map((s) => stockOut(t, s)),
+            use_soon: stock.filter((s) => s.quantity > 0 && s.expires_on && s.expires_on <= limit).sort(byExpiry).map((s) => stockOut(t, s)).sort(byDue),
             low_stock: Object.values(t.products)
               .filter((p) => p.min_stock > 0 && inStock(t, p.uid) <= p.min_stock)
               .map((p) => productOut(t, p)),

@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, object_session
 
 from fooddex import availability as av
+from fooddex import due as due_score
 from fooddex import history, opened, well_rated
 from fooddex.errors import ApiError
 from fooddex.models import Aisle, Category, ItemPlacement, ItemType, ListEntry, Product, ShoppingList, StockItem, Store
@@ -550,13 +551,13 @@ def favourites(s: Session) -> list[dict]:
 
 
 def use_soon(s: Session, days: int, today: date | None = None) -> list[StockItem]:
-    """Batches to use within `days`: by best-before, or by the opened countdown (fooddex.opened), soonest first."""
+    """Batches to use within `days` (best-before or the opened countdown), most urgent first (fooddex.due)."""
     limit = (today or date.today()) + timedelta(days=days)
     q = select(StockItem).where(
         (StockItem.expires_on.is_not(None) | StockItem.opened_on.is_not(None)), StockItem.quantity > 0
     )
-    due = [(d, i) for i in s.scalars(q) if (d := opened.use_by(i)) is not None and d <= limit]
-    return [i for _, i in sorted(due, key=lambda x: (x[0], x[1].id))]
+    due = [i for i in s.scalars(q) if (d := opened.use_by(i)) is not None and d <= limit]
+    return due_score.rank(due, today)
 
 
 def store_aisles(s: Session, store: Store) -> list[Aisle]:
