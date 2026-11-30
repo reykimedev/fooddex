@@ -1,8 +1,11 @@
-import { accents, ApiError, brand as brandColours, dark, radii, suggestIcon, type Product } from '@fooddex/core';
+import {
+  accents, ApiError, brand as brandColours, categoryColour, categoryIcon, dark, itemNameFromProduct, radii, suggestIcon, typeInName, typeName,
+  type ItemType, type Product,
+} from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Image, ScrollView, View } from 'react-native';
+import { Image, Pressable, ScrollView, View } from 'react-native';
 import { api } from './api';
 import { pickPhoto, type Photo } from './photo';
 import { Button, Choice, Field, Icon, Note, s, Text } from './ui';
@@ -50,28 +53,43 @@ export function AddPhoto({ product, onUploaded }: { product: Product; onUploaded
   );
 }
 
+/** The item a new product goes into: one from the catalog, a new one made on save, or none. */
+type ItemChoice = { kind: 'type'; type: ItemType } | { kind: 'new'; name: string } | { kind: 'none' };
+
 /**
  * A product nobody knows (not the household, not Open Food Facts): name it, and optionally add the
- * brand, category, package size and a photo. Used by both scanner tabs.
+ * brand, item, package size and a photo. Used by both scanner tabs. The item is suggested from the
+ * name; it can be changed, left out, or made new. One category per item: a product in an item takes
+ * the item's category, so the category is only picked for a product without one or for a new item.
  */
 export function NewProductForm({ barcode, submitLabel, onCreated }: {
   barcode: string; submitLabel: string; onCreated: (p: Product) => void | Promise<void>;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories });
+  const types = useQuery({ queryKey: ['types', ''], queryFn: () => api.types('') });
   const [name, setName] = useState('');
   const [brandName, setBrand] = useState('');
   const [category, setCategory] = useState('Other');
+  // What the person chose; until then the item follows the name (null).
+  const [chosen, setChosen] = useState<ItemChoice | null>(null);
   const [amount, setAmount] = useState('');
   const [unit, setUnit] = useState<(typeof UNITS)[number]>('g');
   const [photo, setPhoto] = useState<Photo | null>(null);
+  const suggested = useMemo(() => (name.trim() ? typeInName(types.data ?? [], name) : null), [types.data, name]);
+  const item: ItemChoice = chosen ?? (suggested ? { kind: 'type', type: suggested } : { kind: 'none' });
   const size = Number(amount.replace(',', '.'));
   const sizeOk = !amount.trim() || (Number.isFinite(size) && size > 0);
   const create = useMutation({
     mutationFn: async () => {
+      const typeId = item.kind === 'type' ? item.type.id
+        : item.kind === 'new' ? (await api.createType({ name_de: item.name, name_en: item.name, category, icon: suggestIcon(item.name) })).id
+        : null;
       let p = await api.createProduct({
-        name: name.trim(), barcode, category, icon: suggestIcon(name),
+        name: name.trim(), barcode, icon: suggestIcon(name), type_id: typeId,
+        // In an item the product takes the item's category; sending one would move the whole item.
+        ...(item.kind === 'type' ? {} : { category }),
         ...(brandName.trim() ? { brand: brandName.trim() } : {}),
         ...(amount.trim() ? { package_amount: size, package_unit: unit } : {}),
       });
@@ -84,6 +102,8 @@ export function NewProductForm({ barcode, submitLabel, onCreated }: {
     <View style={{ gap: 12 }}>
       <Field label={t('scan.productName')} value={name} onChange={setName} placeholder="Vollmilch 1 l" autoFocus />
       <Field label={t('scan.newProduct.brand')} value={brandName} onChange={setBrand} placeholder="M-Classic" />
+      <ItemField item={item} suggested={!chosen && item.kind === 'type'} cleared={chosen?.kind === 'none'} types={types.data ?? []}
+        newName={itemNameFromProduct(name, brandName)} onChange={setChosen} />
       <View style={[s.row, { gap: 8, alignItems: 'flex-end' }]}>
         <View style={{ width: 110 }}>
           <Field label={t('scan.newProduct.size')} value={amount} onChange={setAmount} placeholder="500" keyboard="numeric" />
@@ -92,14 +112,96 @@ export function NewProductForm({ barcode, submitLabel, onCreated }: {
           <Choice value={unit} onChange={setUnit} options={UNITS.map((u) => [u, t(`list.unit.${u}`)] as [typeof u, string])} />
         </View>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-        <Choice value={category} onChange={setCategory} options={(cats.data ?? ['Other']).map((c) => [c, c] as [string, string])} />
-      </ScrollView>
+      {item.kind === 'type' ? (
+        <Text style={s.muted}>{t('scan.newProduct.categoryFromItem', { category: item.type.category, item: typeName(item.type, i18n.language) })}</Text>
+      ) : (
+        <View style={{ gap: 6 }}>
+          <Text style={{ fontWeight: '600' }}>{t(item.kind === 'new' ? 'scan.newProduct.categoryNewItem' : 'scan.newProduct.category')}</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+            <Choice value={category} onChange={setCategory} options={(cats.data ?? ['Other']).map((c) => [c, c] as [string, string])} />
+          </ScrollView>
+        </View>
+      )}
       <PhotoButtons photo={photo} onPhoto={setPhoto} />
       {!sizeOk && <Text style={{ color: accents.rose, fontSize: 13 }}>{t('scan.newProduct.sizeHint')}</Text>}
       {create.error && <Note tone="rose">{create.error instanceof ApiError ? create.error.message : t('common.error')}</Note>}
       <Button label={submitLabel} disabled={!name.trim() || !sizeOk || create.isPending} onPress={() => create.mutate()} />
       <Text style={[s.muted, { color: dark.muted }]}>{t('scan.newProduct.later')}</Text>
+    </View>
+  );
+}
+
+/**
+ * The item row of a new product: the suggested or picked item with Change and Remove, or, when no
+ * item fits the name, an offer to make one. Change opens a search over the catalog in place.
+ */
+function ItemField({ item, suggested, cleared, types, newName, onChange }: {
+  item: ItemChoice; suggested: boolean; cleared: boolean; types: ItemType[]; newName: string; onChange: (c: ItemChoice) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const [q, setQ] = useState<string | null>(null);
+  const pick = (c: ItemChoice) => { setQ(null); onChange(c); };
+  const label = <Text style={{ fontWeight: '600' }}>{t('scan.newProduct.item')}</Text>;
+
+  if (q !== null) {
+    const needle = q.trim().toLowerCase();
+    const hits = needle ? types.filter((x) => x.name_de.toLowerCase().includes(needle) || x.name_en.toLowerCase().includes(needle)).slice(0, 6) : [];
+    const exact = hits.some((x) => [x.name_de, x.name_en].some((n) => n.toLowerCase() === needle));
+    return (
+      <View style={{ gap: 6 }}>
+        {label}
+        <Field value={q} onChange={setQ} placeholder={t('type.search')} autoFocus />
+        {hits.map((x) => (
+          <Pressable key={x.id} onPress={() => pick({ kind: 'type', type: x })} accessibilityRole="button"
+            style={({ pressed }) => [s.row, { gap: 12, minHeight: 44, paddingHorizontal: 8, borderRadius: radii.button, backgroundColor: pressed ? dark.ground : 'transparent' }]}>
+            <Icon name={x.icon ?? categoryIcon(x.category)} size={22} color={accents[x.colour ?? categoryColour(x.category)]} />
+            <Text style={[s.text, { flex: 1 }]} numberOfLines={1}>{typeName(x, i18n.language)}</Text>
+            <Text style={s.muted}>{x.category}</Text>
+          </Pressable>
+        ))}
+        {!!needle && !exact && (
+          <Button small kind="quiet" icon="plus" label={t('type.newNamed', { name: q.trim() })} onPress={() => pick({ kind: 'new', name: q.trim() })} />
+        )}
+        <Button small kind="quiet" label={t('common.cancel')} onPress={() => setQ(null)} />
+      </View>
+    );
+  }
+
+  if (item.kind === 'none') {
+    return (
+      <View style={{ gap: 6 }}>
+        {label}
+        {newName ? (
+          <>
+            <Text style={s.muted}>{t(cleared ? 'scan.newProduct.itemCleared' : 'scan.newProduct.itemNoMatch', { name: newName })}</Text>
+            <View style={[s.row, { gap: 8 }]}>
+              <Button small kind="outline" icon="plus" label={t('type.newNamed', { name: newName })} style={{ flex: 1 }} onPress={() => pick({ kind: 'new', name: newName })} />
+              <Button small kind="quiet" label={t('type.pick')} style={{ flex: 1 }} onPress={() => setQ(newName)} />
+            </View>
+          </>
+        ) : (
+          <Button small kind="quiet" label={t('type.pick')} onPress={() => setQ('')} />
+        )}
+      </View>
+    );
+  }
+
+  const shown = item.kind === 'type'
+    ? { name: typeName(item.type, i18n.language), icon: item.type.icon ?? categoryIcon(item.type.category), colour: accents[item.type.colour ?? categoryColour(item.type.category)] }
+    : { name: item.name, icon: suggestIcon(item.name), colour: accents.mint };
+  const note = item.kind === 'new' ? t('scan.newProduct.itemNew') : suggested ? t('scan.newProduct.itemSuggested') : null;
+  return (
+    <View style={{ gap: 6 }}>
+      {label}
+      <View style={[s.row, { gap: 10, padding: 10, borderRadius: radii.button, backgroundColor: dark.ground }]}>
+        <Icon name={shown.icon} size={24} color={shown.colour} />
+        <View style={{ flex: 1 }}>
+          <Text style={s.text} numberOfLines={1}>{shown.name}</Text>
+          {note && <Text style={s.muted}>{note}</Text>}
+        </View>
+        <Button small kind="quiet" label={t('scan.newProduct.itemChange')} onPress={() => setQ(item.kind === 'type' ? '' : item.name)} />
+        <Button small kind="quiet" label={t('scan.newProduct.itemNone')} onPress={() => pick({ kind: 'none' })} />
+      </View>
     </View>
   );
 }
