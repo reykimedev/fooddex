@@ -1,6 +1,6 @@
 import {
-  accents, ApiError, brand as brandColours, categoryColour, categoryIcon, dark, itemNameFromProduct, radii, suggestIcon, typeInName, typeName,
-  type ItemType, type Product,
+  accents, ApiError, brand as brandColours, categoryColour, categoryIcon, dark, itemNameFromProduct, PACKAGE_UNITS, radii, sizeFromName, suggestIcon, typeInName, typeName, unitForItem,
+  type ItemType, type PackageUnit, type Product,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
@@ -10,7 +10,6 @@ import { api } from './api';
 import { pickPhoto, type Photo } from './photo';
 import { Button, Choice, Field, Icon, Note, s, Text } from './ui';
 
-const UNITS = ['g', 'kg', 'ml', 'l', 'pcs'] as const;
 
 /** Pick or take a product photo, with a preview. Used for new products and for products without a picture. */
 export function PhotoButtons({ photo, onPhoto }: { photo: Photo | null; onPhoto: (p: Photo) => void }) {
@@ -74,11 +73,19 @@ export function NewProductForm({ barcode, submitLabel, onCreated }: {
   const [category, setCategory] = useState('Other');
   // What the person chose; until then the item follows the name (null).
   const [chosen, setChosen] = useState<ItemChoice | null>(null);
-  const [amount, setAmount] = useState('');
-  const [unit, setUnit] = useState<(typeof UNITS)[number]>('g');
+  // The size follows the name ("6 x 1.5l") and the unit the item ("l" for milk) until set by hand.
+  const [ownAmount, setAmount] = useState<string | null>(null);
+  const [ownUnit, setUnit] = useState<PackageUnit | null>(null);
   const [photo, setPhoto] = useState<Photo | null>(null);
   const suggested = useMemo(() => (name.trim() ? typeInName(types.data ?? [], name) : null), [types.data, name]);
   const item: ItemChoice = chosen ?? (suggested ? { kind: 'type', type: suggested } : { kind: 'none' });
+  const typeId = item.kind === 'type' && item.type.product_count > 0 ? item.type.id : null;
+  const siblings = useQuery({ queryKey: ['typeProducts', typeId], queryFn: () => api.typeProducts(typeId!), enabled: typeId !== null });
+  const named = sizeFromName(name);
+  const itemUnit = item.kind === 'type' ? unitForItem(item.type, siblings.data ?? [])
+    : item.kind === 'new' ? unitForItem({ category, name_en: item.name }, []) : null;
+  const amount = ownAmount ?? (named ? String(named.amount) : '');
+  const unit: PackageUnit = ownUnit ?? named?.unit ?? itemUnit ?? 'g';
   const size = Number(amount.replace(',', '.'));
   const sizeOk = !amount.trim() || (Number.isFinite(size) && size > 0);
   const create = useMutation({
@@ -109,7 +116,7 @@ export function NewProductForm({ barcode, submitLabel, onCreated }: {
           <Field label={t('scan.newProduct.size')} value={amount} onChange={setAmount} placeholder="500" keyboard="numeric" />
         </View>
         <View style={{ flex: 1 }}>
-          <Choice value={unit} onChange={setUnit} options={UNITS.map((u) => [u, t(`list.unit.${u}`)] as [typeof u, string])} />
+          <Choice value={unit} onChange={setUnit} options={PACKAGE_UNITS.map((u) => [u, t(`list.unit.${u}`)] as [typeof u, string])} />
         </View>
       </View>
       {item.kind === 'type' ? (
