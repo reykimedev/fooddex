@@ -16,5 +16,6 @@ export * from './history.ts';
 export * from './itemMatch.ts';
 export * from './listLook.ts';
 export * from './catalog.ts';
+export * from './updates.ts';
 export * from './filters.ts';
 export * from './sync/index.ts';

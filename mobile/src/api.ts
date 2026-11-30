@@ -1,6 +1,7 @@
 import { createClient, createOfflineClient, SyncEngine, type Client } from '@fooddex/core';
 import i18n from 'i18next';
 import { Platform } from 'react-native';
+import { forgetRemembered, remembered } from './remember';
 import { storage } from './storage';
 import { syncStorage } from './syncStorage';
 
@@ -38,8 +39,9 @@ export async function saveSession(serverUrl: string, token: string | null): Prom
   }
   else {
     await storage.remove('token');
-    // Signed out: the household's copy and any waiting changes leave the phone too.
+    // Signed out: the household's copy, any waiting changes and who was signed in leave the phone too.
     await engine.clear();
+    await forgetRemembered(syncStorage);
   }
 }
 
@@ -62,7 +64,18 @@ export const engine = new SyncEngine({
  * What the screens use. On the phone: answered from the copy, changes queued and sent when the server
  * is reachable. In a browser the web is online only, so it talks to the server directly.
  */
-export const api: Client = onWeb ? online : createOfflineClient(online, engine);
+const client: Client = onWeb ? online : createOfflineClient(online, engine);
+
+/**
+ * On the phone, who you are and your household are remembered next to its copy, so the account and the
+ * avatar still show offline (not "?"). The web is online only and keeps nothing.
+ */
+export const api: Client = onWeb ? client : {
+  ...client,
+  me: remembered(syncStorage, 'me', client.me),
+  members: remembered(syncStorage, 'members', client.members),
+  devices: remembered(syncStorage, 'devices', client.devices),
+};
 
 /** Servers this phone has signed in to, newest first, so switching back is one tap. */
 export async function knownServers(): Promise<string[]> {

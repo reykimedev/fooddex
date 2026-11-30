@@ -1,5 +1,6 @@
-import { accents, brand, dark, expiryColour, expiryKey, itemsWithin, radii, type Place, type StockItem } from '@fooddex/core';
+import { accents, brand, dark, expiryColour, expiryKey, itemsWithin, radii, type ListEntry, type Place, type StockItem } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { api } from './api';
@@ -31,6 +32,25 @@ export function HomeScreen() {
   const wide = useWide(); // the side menu already shows the name
   // Three place cards a row on the phone, six on a wide window (#94).
   const placeWidth = wide ? '15.6%' : '31.6%';
+  const qc = useQueryClient();
+  // Used one, right from a Use soon row (#80), with a short undo bar like the item page.
+  const [used, setUsed] = useState<{ item: StockItem; listed: ListEntry | null } | null>(null);
+  const use = useMutation({
+    mutationFn: (i: StockItem) => api.useStock(i.id, 1),
+    onSuccess: (r, i) => { setUsed({ item: i, listed: r.added_to_list }); void qc.invalidateQueries(); },
+  });
+  const undo = useMutation({
+    mutationFn: async (u: { item: StockItem; listed: ListEntry | null }) => {
+      if (u.listed) await api.deleteEntry(u.listed.id);
+      await api.addStock({ product_id: u.item.product_id, place_id: u.item.place_id, quantity: 1, unit: u.item.unit, expires_on: u.item.expires_on });
+    },
+    onSuccess: () => { setUsed(null); void qc.invalidateQueries(); },
+  });
+  useEffect(() => {
+    if (!used) return;
+    const timer = setTimeout(() => setUsed(null), 4000);
+    return () => clearTimeout(timer);
+  }, [used]);
 
   return (
     <View style={s.screen}>
@@ -42,7 +62,12 @@ export function HomeScreen() {
         </View>
       </Header>
       <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={accents.mint} />}>
-        {overview.isError && <Empty>{t('common.error')}</Empty>}
+        {(overview.isError || places.isError) && (
+          <View style={{ gap: 10 }}>
+            <Empty>{t('common.error')}</Empty>
+            <Button small kind="quiet" label={t('home.retry')} disabled={refreshing} onPress={refresh} style={{ alignSelf: 'center' }} />
+          </View>
+        )}
         {o && (
           <>
             <View style={{ backgroundColor: brand.green, borderRadius: radii.hero, padding: 16, gap: 2, overflow: 'hidden' }}>
@@ -79,6 +104,9 @@ export function HomeScreen() {
                       <Text style={s.muted}>{i.place_name}</Text>
                     </View>
                     {k && <Pill colour={c}>{t(k.key, { count: k.count })}</Pill>}
+                    {i.quantity > 0 && (
+                      <IconButton glyph="minus" size={36} label={t('home.usedOne', { name: i.product_name })} onPress={() => !use.isPending && use.mutate(i)} />
+                    )}
                   </Pressable>
                 );
               })}
@@ -121,6 +149,18 @@ export function HomeScreen() {
           </Pressable>
         </View>
       </ScrollView>
+      {used && (
+        <View accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 16, right: 16, bottom: 16, flexDirection: 'row', alignItems: 'center', gap: 10,
+          paddingVertical: 10, paddingHorizontal: 14, borderRadius: radii.card, backgroundColor: dark.text }}>
+          <Glyph name="minus" size={18} color={dark.ink} />
+          <Text style={{ flex: 1, color: dark.ink, fontWeight: '600' }} numberOfLines={1}>
+            {t(used.listed ? 'home.usedOneListed' : 'home.usedOne', { name: used.item.product_name })}
+          </Text>
+          <Pressable onPress={() => undo.mutate(used)} disabled={undo.isPending} hitSlop={8} accessibilityRole="button">
+            <Text style={{ color: brand.green, fontWeight: '700' }}>{t('common.undo')}</Text>
+          </Pressable>
+        </View>
+      )}
     </View>
   );
 }
