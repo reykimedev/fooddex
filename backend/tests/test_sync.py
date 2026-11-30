@@ -281,7 +281,7 @@ def test_old_tombstones_are_purged_and_old_phones_reload(app, client, groceries)
     push(client, act("entry.create", e, list_uid=groceries, name="Jam"))
     old = pull(client)["cursor"]
     push(client, act("entry.delete", e))
-    with app.extensions["fooddex_db"].session() as s:
+    with app.extensions["fooddex_db"].session(1) as s:
         sync.purge(s, today=datetime.now(UTC) + timedelta(days=sync.KEEP_DAYS + 1))
     assert pull(client, old)["reset"] is True
 
