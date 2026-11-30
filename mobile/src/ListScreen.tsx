@@ -11,7 +11,7 @@ import { Keyboard, Platform, Pressable, RefreshControl, ScrollView, Share, TextI
 import { api } from './api';
 import { useManualRefresh } from './refresh';
 import { CardShortcut } from './CardsScreen';
-import { usePullToClose } from './PullToClose';
+import { usePullToClose, usePushToOpen, useSwipe } from './PullToClose';
 import { packSize } from './StockSheet';
 import { useNav } from './nav';
 import { Button, Choice, Empty, Field, Glyph, Header, Icon, s, Segmented, Sheet, Stepper, Text } from './ui';
@@ -151,6 +151,8 @@ export function ListScreen() {
   // After a change: reload. Pull down gives up waiting after a few seconds when the server is down.
   const refresh = () => qc.invalidateQueries();
   const pull = useManualRefresh();
+  // A push up past the end of the list opens the search; pull to refresh at the top stays.
+  const push = usePushToOpen(() => setAdding(true));
   const toggle = useMutation({ mutationFn: (e: ListEntry) => api.updateEntry(e.id, { done: !e.done }), onSuccess: refresh });
   const clear = useMutation({ mutationFn: () => api.clearDone(listId!), onSuccess: refresh });
   // X on a tile: off the list without buying it, so it doesn't count as bought. The toast can undo it.
@@ -237,7 +239,7 @@ export function ListScreen() {
           <FavouriteTiles list={l} />
         </AddPanel>
       ) : (
-        <ScrollView contentContainerStyle={[s.content, { paddingBottom: 24 }]}
+        <ScrollView contentContainerStyle={[s.content, { paddingBottom: 24 }]} {...push}
           refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.refresh} tintColor={accents.mint} />}>
           {l?.store && <CardShortcut chainId={l.store.chain_id} />}
           {l && open.length > 0 && openGrid}
@@ -689,13 +691,17 @@ function AddBar({ text, setText, adding, setAdding, list, listId, onScan, onStor
   const [category, setCategory] = useState<string | undefined>();
   const add = useAdd(list, listId);
   const close = () => { setText(''); setCategory(undefined); setAdding(false); input.current?.blur(); };
+  // Opened from elsewhere (a push up on the list): bring up the keyboard too.
+  useEffect(() => { if (adding && !input.current?.isFocused()) input.current?.focus(); }, [adding]);
+  // A swipe up on the bar opens the search, a swipe down closes it.
+  const swipe = useSwipe(() => { if (!adding) input.current?.focus(); }, () => { if (adding) close(); });
   const submit = () => {
     const name = text.trim();
     if (!name) return close();
     add.mutate({ ...parseAmount(name), category }, { onSuccess: () => { setText(''); setCategory(undefined); input.current?.focus(); } });
   };
   return (
-    <View style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10, gap: 10, borderTopWidth: adding ? 1 : 0, borderColor: dark.line, backgroundColor: adding ? dark.bar : undefined }}>
+    <View {...swipe} style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10, gap: 10, borderTopWidth: adding ? 1 : 0, borderColor: dark.line, backgroundColor: adding ? dark.bar : undefined }}>
       {adding && !!text.trim() && !!cats.data?.length && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>
           {cats.data.map((c) => {

@@ -8,3 +8,24 @@ export const PULL_TO_CLOSE = 80;
 export function pulledToClose(gesture: { startOffset: number; endOffset: number; startY: number; endY: number }): boolean {
   return gesture.startOffset <= 1 && gesture.endOffset <= 1 && gesture.endY - gesture.startY >= PULL_TO_CLOSE;
 }
+
+/**
+ * The mirror image: a list opens its search on a push up only when it was already at its end when
+ * the finger went down and still is. A push up anywhere else just scrolls the list on.
+ * `endOfList` is the offset at the end (content height minus the visible height, 0 or less when it all fits).
+ */
+export function pushedToOpen(gesture: { startOffset: number; endOffset: number; endOfList: number; startY: number; endY: number }): boolean {
+  const atEnd = (offset: number) => offset >= gesture.endOfList - 1;
+  return atEnd(gesture.startOffset) && atEnd(gesture.endOffset) && gesture.startY - gesture.endY >= PULL_TO_CLOSE;
+}
+
+/** A shorter swipe counts on something that does not scroll, such as the add bar. */
+export const SWIPE = 40;
+
+/** Up or down when the finger went mostly up or down and far enough; nothing for a tap or a sideways swipe. */
+export function swipeDirection(gesture: { startX: number; startY: number; endX: number; endY: number }): 'up' | 'down' | null {
+  const dx = gesture.endX - gesture.startX;
+  const dy = gesture.endY - gesture.startY;
+  if (Math.abs(dy) < SWIPE || Math.abs(dy) < 2 * Math.abs(dx)) return null;
+  return dy < 0 ? 'up' : 'down';
+}
