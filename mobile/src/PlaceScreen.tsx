@@ -3,8 +3,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { api } from './api';
+import { SwipeRow, swipeColours } from './SwipeRow';
 import { checkDue } from './HomeScreen';
 import { itemColour, ItemSheetById } from './ItemScreen';
 import { LooseForm } from './LooseForm';
@@ -65,6 +66,8 @@ export function PlaceScreen({ id }: { id: number }) {
   const place = useQuery({ queryKey: ['place', id], queryFn: () => api.place(id), enabled: id > 0 });
   const places = useQuery({ queryKey: ['places'], queryFn: api.places });
   const refresh = () => qc.invalidateQueries();
+  const [pulling, setPulling] = useState(false);
+  const pull = () => { setPulling(true); void qc.invalidateQueries().finally(() => setPulling(false)); };
   // Taking the last one leaves the row at 0 and asks: on the shopping list, or out of here?
   const [usedUp, setUsedUp] = useState<{ item: StockItem; listed: ListEntry | null } | null>(null);
   const use = useMutation({
@@ -126,8 +129,13 @@ export function PlaceScreen({ id }: { id: number }) {
         </Pressable>
       );
     }
+    // On the phone: swipe right adds one, left uses one, far left removes the row (asks first).
     return (
-      <View key={i.id} style={[s.row, { paddingVertical: 10, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
+      <SwipeRow key={i.id}
+        right={{ label: t('place.swipeAdd'), glyph: 'plus', colour: swipeColours.add, run: () => add.mutate(i) }}
+        left={i.quantity > 0 ? { label: t('place.swipeUse'), glyph: 'minus', colour: swipeColours.use, run: () => minus(i) } : undefined}
+        longLeft={{ label: t('place.swipeRemove'), glyph: 'trash', colour: swipeColours.remove, run: () => { setPicked(new Set([i.id])); setRemoving(true); } }}>
+      <View style={[s.row, { paddingVertical: 10, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
         {/* The icon opens its look (icon, colour); the name opens the item; holding the name starts moving. */}
         <Pressable onPress={() => setLook(i.product_id)} accessibilityRole="button" accessibilityLabel={t('item.editLook')} hitSlop={4}
           style={{ width: 40, height: 40, borderRadius: radii.button, borderWidth: 1.5, borderColor: own, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
@@ -148,6 +156,7 @@ export function PlaceScreen({ id }: { id: number }) {
         </Pressable>
         <Stepper value={i.quantity} unit={i.unit} onMinus={() => minus(i)} onPlus={() => add.mutate(i)} />
       </View>
+      </SwipeRow>
     );
   };
 
@@ -163,7 +172,7 @@ export function PlaceScreen({ id }: { id: number }) {
           {checkDue(p) && <Chip tone="butter">{t('home.checkDue')}</Chip>}
         </View>
       </BackHeader>
-      <ScrollView contentContainerStyle={s.content}>
+      <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={pulling} onRefresh={pull} tintColor={accents.mint} />}>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <Button kind="light" icon="scan" label={t('place.scanIn')} style={{ flex: 1 }} onPress={() => nav.go({ name: 'scan', mode: 'add', placeId: p.id })} />
           {p.kind === 'place' && <Button kind="quiet" icon="plus" label={t('place.addBox')} style={{ flex: 1 }} onPress={() => setNewBox(true)} />}

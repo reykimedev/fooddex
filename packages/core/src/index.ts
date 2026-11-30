@@ -6,6 +6,7 @@ export * from './i18n.ts';
 export * from './ingredients.ts';
 export * from './barcode.ts';
 export * from './location.ts';
+export * from './picker.ts';
 export * from './storeFilter.ts';
 export * from './places.ts';
 export * from './history.ts';
