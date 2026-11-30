@@ -129,7 +129,11 @@ function fromHistory(): Route[] {
   const saved = window.history.state?.stack as Route[] | undefined;
   if (saved?.length) return saved;
   const r = routeOf(window.location.pathname, window.location.search);
-  return r.name === 'home' ? [r] : [{ name: 'home' }, r];
+  if (r.name === 'home') return [r];
+  // Deep links keep the tab they belong to lit: a type lives in the catalog, a chain or store under stores.
+  if (r.name === 'type') return [{ name: 'home' }, { name: 'catalog' }, r];
+  if (r.name === 'chain' || r.name === 'store') return [{ name: 'home' }, { name: 'stores' }, r];
+  return [{ name: 'home' }, r];
 }
 
 export function useNav(): Nav {
@@ -138,7 +142,10 @@ export function useNav(): Nav {
   return n;
 }
 
-/** Which dock tab is lit for the current screen. */
+/**
+ * Which dock tab is lit for the current screen: the nearest tab below it on the stack, so an item
+ * opened from the catalog lights the catalog, and a place, check or item opened from home lights home.
+ */
 export function tabOf(stack: Route[]): Tab {
   for (let i = stack.length - 1; i >= 0; i--) {
     const n = stack[i].name;
