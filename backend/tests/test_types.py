@@ -210,7 +210,7 @@ def test_household_tags_on_items(client):
     assert client.get(f"/api/types/{vinegar['id']}").get_json()["tags"] == ["Cleaning", "Salad dressing"]
     assert [t["name_en"] for t in client.get("/api/types?tag=CLEANING").get_json()] == ["Vinegar"]
     assert "Vinegar" in [t["name_en"] for t in client.get("/api/types?q=clean").get_json()]
-    own = client.post("/api/types", json={"name_de": "Grillkohle", "tags": ["BBQ"]}).get_json()
+    own = client.post("/api/types", json={"name_de": "Räucherchips", "tags": ["BBQ"]}).get_json()
     assert own["tags"] == ["BBQ"]
     assert client.patch(f"/api/types/{own['id']}", json={"tags": ["x" * 31]}).status_code == 422
     assert client.patch(f"/api/types/{own['id']}", json={"tags": []}).get_json()["tags"] == []
