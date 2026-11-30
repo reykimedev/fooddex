@@ -156,6 +156,8 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     checkProduct: (productId: number) => call(HistoryEntry, 'GET', `/history/product/${productId}`),
     /** Into the history by hand: no stock, no rating. Already there: unchanged. */
     addToHistory: (productId: number) => call(HistoryEntry, 'POST', `/history/product/${productId}`),
+    /** Products like this one the household has had (type, name, tags, ingredients), with ratings and never-buy. */
+    similarProducts: (productId: number) => call(z.array(HistoryEntry), 'GET', `/history/product/${productId}/similar`),
     /** A scanned barcode in the household's products only; checking never adds a product (404 when unknown). */
     checkBarcode: (code: string) => call(HistoryEntry, 'GET', `/history/barcode/${code}`),
     /** The signed-in member's own rating; both empty removes it. */
