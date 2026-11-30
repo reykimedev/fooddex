@@ -32,6 +32,12 @@ STARTER: list[dict] = [
     {"key": "Household", "de": "Haushalt", "icon": "spray", "colour": "sky"},
     {"key": "Bathroom and pharmacy", "de": "Bad und Apotheke", "icon": "pill", "colour": "aqua"},
     {"key": "Pets and baby", "de": "Tiere und Baby", "icon": "paw", "colour": "lilac"},
+    {"key": "Clothes", "de": "Kleidung", "icon": "shirt", "colour": "rose"},
+    {"key": "Sport", "de": "Sport", "icon": "ball", "colour": "aqua"},
+    {"key": "Tech", "de": "Technik", "icon": "plug", "colour": "sky"},
+    {"key": "Furniture", "de": "Möbel", "icon": "chair", "colour": "butter"},
+    {"key": "Hobby", "de": "Hobby", "icon": "palette", "colour": "lilac"},
+    {"key": "Free time", "de": "Freizeit", "icon": "puzzle", "colour": "mint"},
     {"key": OTHER, "de": "Sonstiges", "icon": "basket", "colour": "grey"},
 ]
 
@@ -59,6 +65,18 @@ def next_position(s: Session) -> int:
     return max([top if top is not None else -1, *pending]) + 1
 
 
+def _starter_position(s: Session, have: dict) -> int:
+    """A starter category added by an update goes just before “Other”, not after the household's own ones."""
+    other = have.get(OTHER)
+    if other is None:
+        return next_position(s)
+    at = other.position
+    for c in have.values():
+        if c is not None and c.position >= at:
+            c.position += 1
+    return at
+
+
 def sync_categories(s: Session) -> int:
     """Add the starter categories the database lacks and a row for every name in use. Returns how many.
 
@@ -76,7 +94,7 @@ def sync_categories(s: Session) -> int:
                     if getattr(c, k) != v:
                         setattr(c, k, v)
             continue
-        s.add(Category(key=item["key"], starter=True, position=next_position(s), **starter_fields(item)))
+        s.add(Category(key=item["key"], starter=True, position=_starter_position(s, have), **starter_fields(item)))
         have[item["key"]] = None  # type: ignore[assignment]
         added += 1
     for name in sorted(_used(s) - set(have)):

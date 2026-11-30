@@ -1,5 +1,5 @@
 import {
-  accents, ApiError, brand, type Aisle, categoryColour, dark, nearbyStores, radii, suggestIcon, type Colour, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
+  accents, ApiError, brand, type Aisle, categoryColour, dark, itemIcon, nearbyStores, radii, suggestIcon, type Colour, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
@@ -11,6 +11,7 @@ import { api } from './api';
 import { packSize } from './StockSheet';
 import { useNav } from './nav';
 import { Button, Choice, Empty, Field, Glyph, Header, Icon, s, Sheet, Stepper, Text } from './ui';
+import { lookColour } from './ItemLook';
 import { ListTotalLine } from './ListTotalLine';
 
 /** Tiles are at least this wide; a phone gets 4 per row, wider windows more. */
@@ -266,17 +267,22 @@ function EntryTile({ entry: e, colour, sub, badge, hint, onPress, onLongPress, o
   const { t } = useTranslation();
   return (
     <TileView tile={{ key: String(e.id), name: e.name, icon: suggestIcon(e.name), colour, sub, badge }} done={e.done}
-      onPress={onPress} onLongPress={onLongPress} onRemove={onRemove} removeLabel={t('list.removeItem', { name: e.name })} role="checkbox" checked={e.done} hint={hint} />
+      onPress={onPress} onLongPress={onLongPress} onRemove={onRemove} removeLabel={t('list.removeItem', { name: e.name })} editLabel={t('list.editItem', { name: e.name })}
+      role="checkbox" checked={e.done} hint={hint} />
   );
 }
 
-function TileView({ tile, done, dashed, plus, onPress, onLongPress, onRemove, removeLabel, role = 'button', checked, hint }: {
+function TileView({ tile, done, dashed, plus, onPress, onLongPress, onRemove, removeLabel, editLabel, role = 'button', checked, hint }: {
   tile: Tile; done?: boolean; dashed?: boolean; plus?: boolean; onPress: () => void; onLongPress?: () => void;
-  onRemove?: () => void; removeLabel?: string; role?: 'button' | 'checkbox'; checked?: boolean; hint?: string;
+  onRemove?: () => void; removeLabel?: string; editLabel?: string; role?: 'button' | 'checkbox'; checked?: boolean; hint?: string;
 }) {
   const fg = done ? dark.faint : dark.text;
+  // In a browser, holding is hard with a mouse and impossible with a keyboard (#105): a right-click
+  // does the same, and a small edit button is there to click or tab to.
+  const rightClick = onLongPress && Platform.OS === 'web'
+    ? { onContextMenu: (ev: { preventDefault: () => void }) => { ev.preventDefault(); onLongPress(); } } : {};
   return (
-    <Pressable onPress={onPress} onLongPress={onLongPress} delayLongPress={350} accessibilityRole={role} accessibilityLabel={tile.name}
+    <Pressable onPress={onPress} onLongPress={onLongPress} delayLongPress={350} accessibilityRole={role} accessibilityLabel={tile.name} {...rightClick}
       accessibilityState={role === 'checkbox' ? { checked } : undefined} accessibilityHint={hint}
       style={({ pressed }) => ({
         flex: 1, borderRadius: radii.card, borderWidth: 1.5, borderStyle: done || dashed ? 'dashed' : 'solid',
@@ -294,8 +300,15 @@ function TileView({ tile, done, dashed, plus, onPress, onLongPress, onRemove, re
           <Glyph name="close" size={14} color={dark.muted} />
         </Pressable>
       )}
+      {onLongPress && editLabel && !done && Platform.OS === 'web' && (
+        <Pressable onPress={onLongPress} hitSlop={6} accessibilityRole="button" accessibilityLabel={editLabel}
+          style={({ pressed }) => ({ position: 'absolute', top: 3, right: 3, width: 22, height: 22, borderRadius: radii.badge,
+            alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? dark.line : 'transparent' })}>
+          <Glyph name="edit" size={13} color={dark.muted} />
+        </Pressable>
+      )}
       {!!tile.badge && !done && (
-        <View style={{ position: 'absolute', top: 5, right: 5, backgroundColor: accents.butter, borderRadius: radii.badge, paddingHorizontal: 4 }}>
+        <View style={{ position: 'absolute', top: 5, right: editLabel && onLongPress && Platform.OS === 'web' ? 28 : 5, backgroundColor: accents.butter, borderRadius: radii.badge, paddingHorizontal: 4 }}>
           <Text style={{ color: dark.ink, fontSize: 10, fontWeight: '700' }}>{tile.badge}</Text>
         </View>
       )}
@@ -334,6 +347,8 @@ function AddPanel({ list, text, onAdded, children }: { list: ListDetail | undefi
   // The item catalog (starter items and the household's own), so "beans" finds Beans without a scan first.
   const types = useQuery({ queryKey: ['types', q], queryFn: () => api.types(q), enabled: !!q });
   const overview = useQuery({ queryKey: ['overview'], queryFn: api.overview });
+  // Online only; offline it simply shows nothing.
+  const again = useQuery({ queryKey: ['history', 'buy-again'], queryFn: api.buyAgain, retry: false });
   const entries = list?.groups.flatMap((g) => g.entries) ?? [];
   const openNames = new Set(entries.filter((e) => !e.done).map((e) => e.name.toLowerCase()));
   const openProducts = new Set(entries.filter((e) => !e.done && e.product_id != null).map((e) => e.product_id));
@@ -348,7 +363,7 @@ function AddPanel({ list, text, onAdded, children }: { list: ListDetail | undefi
     for (const p of products.data ?? []) {
       if (openProducts.has(p.id)) continue;
       seen.add(p.name.toLowerCase());
-      matches.push({ key: `p${p.id}`, name: p.name, icon: p.icon ?? suggestIcon(p.name), colour: colourOf(p.category), sub: p.brand || t('list.inCatalog'), category: p.category, product_id: p.id });
+      matches.push({ key: `p${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: lookColour(p), sub: p.brand || t('list.inCatalog'), category: p.category, product_id: p.id });
     }
     const de = i18n.language.startsWith('de');
     // "beans" puts Beans first, then names that start with it, then the rest.
@@ -359,7 +374,7 @@ function AddPanel({ list, text, onAdded, children }: { list: ListDetail | undefi
       const k = name.toLowerCase();
       if (openTypes.has(ty.id) || openNames.has(k) || seen.has(k)) continue;
       seen.add(k);
-      matches.push({ key: `t${ty.id}`, name, icon: ty.icon ?? suggestIcon(name), colour: colourOf(ty.category), sub: ty.in_stock ? t('list.leftAtHome', { count: ty.in_stock }) : t('list.inCatalog'), category: ty.category, type_id: ty.id });
+      matches.push({ key: `t${ty.id}`, name, icon: itemIcon(ty.icon, name, ty.category), colour: lookColour({ ...ty, name }), sub: ty.in_stock ? t('list.leftAtHome', { count: ty.in_stock }) : t('list.inCatalog'), category: ty.category, type_id: ty.id });
     }
     for (const e of entries) {
       const k = e.name.toLowerCase();
@@ -376,7 +391,13 @@ function AddPanel({ list, text, onAdded, children }: { list: ListDetail | undefi
     const k = p.name.toLowerCase();
     if (seen.has(k)) continue;
     seen.add(k);
-    might.push({ key: `l${p.id}`, name: p.name, icon: p.icon ?? suggestIcon(p.name), colour: colourOf(p.category), sub: t('list.leftAtHome', { count: p.in_stock }), category: p.category, product_id: p.id });
+    might.push({ key: `l${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: lookColour(p), sub: t('list.leftAtHome', { count: p.in_stock }), category: p.category, product_id: p.id });
+  }
+  for (const p of again.data ?? []) {
+    const k = p.name.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    might.push({ key: `a${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: lookColour(p), sub: t('list.buyAgain'), category: p.category, product_id: p.id });
   }
   for (const st of overview.data?.use_soon ?? []) {
     const k = st.product_name.toLowerCase();

@@ -163,6 +163,20 @@ def test_entry_product_can_be_changed_or_cleared(client):
     assert e["product_id"] is None and e["type_id"] == milk["id"]
 
 
+def test_typed_entry_takes_the_usual_product(client):
+    mayo = type_named(client, "Mayonnaise")
+    thomy = client.post(
+        "/api/products", json={"name": "Thomy Mayonnaise", "brand": "Thomy", "type_id": mayo["id"]}
+    ).get_json()
+    client.patch(f"/api/types/{mayo['id']}", json={"preferred_product_id": thomy["id"]})
+    lid = client.get("/api/lists").get_json()[0]["id"]
+    e = client.post(f"/api/lists/{lid}/entries", json={"name": mayo["name_en"]}).get_json()
+    assert e["type_id"] == mayo["id"] and e["product_id"] == thomy["id"]
+    # "Any brand" still clears it.
+    e = client.patch(f"/api/entries/{e['id']}", json={"product_id": None}).get_json()
+    assert e["product_id"] is None
+
+
 def test_own_type_and_hiding_a_starter_type(client):
     t = client.post("/api/types", json={"name_de": "Rivella", "category": "Drinks", "icon": "bottle"}).get_json()
     assert t["name_en"] == "Rivella" and t["key"] is None
@@ -188,9 +202,31 @@ def test_suggestions_and_assigning_in_one_go(client):
     assert [x["id"] for x in client.get(f"/api/products?type_id={hit['type']['id']}").get_json()] == [p["id"]]
 
 
+def test_household_tags_on_items(client):
+    vinegar = type_named(client, "Vinegar")
+    res = client.patch(f"/api/types/{vinegar['id']}", json={"tags": [" Cleaning ", "cleaning", "Salad  dressing"]})
+    assert res.status_code == 200 and res.get_json()["tags"] == ["Cleaning", "Salad dressing"]
+    # Tagging a starter item is the household's own grouping, not a change to the item itself.
+    assert client.get(f"/api/types/{vinegar['id']}").get_json()["tags"] == ["Cleaning", "Salad dressing"]
+    assert [t["name_en"] for t in client.get("/api/types?tag=CLEANING").get_json()] == ["Vinegar"]
+    assert "Vinegar" in [t["name_en"] for t in client.get("/api/types?q=clean").get_json()]
+    own = client.post("/api/types", json={"name_de": "Räucherchips", "tags": ["BBQ"]}).get_json()
+    assert own["tags"] == ["BBQ"]
+    assert client.patch(f"/api/types/{own['id']}", json={"tags": ["x" * 31]}).status_code == 422
+    assert client.patch(f"/api/types/{own['id']}", json={"tags": []}).get_json()["tags"] == []
+
+
 def test_product_search_matches_brand(client):
     client.post("/api/products", json={"name": "Mayonnaise 265 g", "brand": "Thomy"})
     assert [p["name"] for p in client.get("/api/products?q=thomy").get_json()] == ["Mayonnaise 265 g"]
+
+
+def test_product_search_matches_item_name(client):
+    milk = type_named(client, "Milk")
+    client.post("/api/products", json={"name": "Lait entier UHT", "type_id": milk["id"]})
+    client.post("/api/products", json={"name": "Thomy Senf mild", "type_id": None})
+    assert [p["name"] for p in client.get("/api/products?q=milk").get_json()] == ["Lait entier UHT"]
+    assert [p["name"] for p in client.get("/api/products?q=Milch").get_json()] == ["Lait entier UHT"]
 
 
 # Open Food Facts
@@ -239,12 +275,21 @@ def test_lookup_keeps_the_details():
         ({"quantity": "500 g"}, (500.0, "g")),
         ({"quantity": "1,5 l"}, (1.5, "l")),
         ({"product_quantity": 265, "product_quantity_unit": "g"}, (265.0, "g")),
-        ({"quantity": "6 x 1,5 l"}, (None, None)),
+        ({"quantity": "6 x 1,5 l", "product_quantity": 9000, "product_quantity_unit": "ml"}, (1.5, "l")),
+        ({"quantity": "4 × 125 g"}, (125.0, "g")),
         ({"product_quantity": 1000}, (None, None)),
     ],
 )
 def test_package_size(product, size):
     assert off.package_size(product) == size
+
+
+@pytest.mark.parametrize(
+    ("quantity", "count"),
+    [("6 x 1,5 l", 6), ("4 × 125 g", 4), ("1 x 500 g", None), ("500 g", None), (None, None)],
+)
+def test_pack_count(quantity, count):
+    assert off.pack_count({"quantity": quantity}) == count
 
 
 @pytest.fixture()
@@ -273,6 +318,18 @@ def test_scan_suggests_the_type_from_categories(off_client):
     p = client.get("/api/products/barcode/7610000000001").get_json()
     assert p["found"] == "open_food_facts"
     assert p["type_name_en"] == "Milk" and p["package_unit"] == "ml" and p["nutriscore"] == "b"
+
+
+def test_agar_agar_is_not_fish(off_client):
+    """Open Food Facts files seaweed under seafood; agar agar (#90) and nori must not land in Fish."""
+    client, products = off_client
+    seafood = ["en:plant-based-foods-and-beverages", "en:plant-based-foods", "en:seafood"]
+    products["76242090"] = {"product_name": "Agar Agar", "categories_tags": [*seafood, "en:seaweeds", "en:agar-agar"]}
+    products["7610000000009"] = {"product_name": "Nori", "categories_tags": [*seafood, "en:seaweeds"]}
+    nori = client.get("/api/products/barcode/7610000000009").get_json()
+    assert nori["type_name_en"] == "Seaweed"
+    agar = client.get("/api/products/barcode/76242090").get_json()
+    assert agar["type_name_en"] == "Agar agar" and agar["category"] == "Baking"
 
 
 def test_scan_learns_from_what_the_household_did(off_client):
@@ -370,12 +427,12 @@ def test_catalog_update_reaches_only_untouched_starter_items(app, client, monkey
 
 def test_export_own_items_most_listed_first(client):
     lid = client.get("/api/lists").get_json()[0]["id"]
-    for name in ("Rivella rot", "Älplermagronen", "Rivella rot"):
+    for name in ("Rivella rot", "Omas Eintopf", "Rivella rot"):
         e = client.post(f"/api/lists/{lid}/entries", json={"name": name, "category": "Drinks"}).get_json()
         client.patch(f"/api/entries/{e['id']}", json={"done": True})
     client.post(f"/api/lists/{lid}/entries", json={"name": "Milk"})  # a starter item: not exported
     items = client.get("/api/types/custom/export").get_json()["items"]
-    assert [(i["key"], i["times_listed"]) for i in items] == [("rivella_rot", 2), ("aelplermagronen", 1)]
+    assert [(i["key"], i["times_listed"]) for i in items] == [("rivella_rot", 2), ("omas_eintopf", 1)]
     assert set(items[0]) >= {"key", "en", "de", "category", "icon", "colour", "form", "off_tags"}
 
 

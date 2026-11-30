@@ -135,12 +135,15 @@ def delete_place(pid: int):
 
 @api.get("/products")
 def list_products():
-    """Search by name or brand. `type_id` lists one type's products; `untyped=1` the ones without a type."""
+    """Search by name, brand or item name. `type_id` lists one type's products; `untyped=1` the ones without a type."""
     q = (request.args.get("q") or "").strip()
     with db().session() as s:
         stmt = select(Product).order_by(Product.name)
         if q:
-            stmt = stmt.where(Product.name.ilike(f"%{q}%") | Product.brand.ilike(f"%{q}%"))
+            like = f"%{q}%"
+            # "milk" finds every product of the item Milk, whatever its own name says.
+            of_type = select(ItemType.id).where(ItemType.name_en.ilike(like) | ItemType.name_de.ilike(like))
+            stmt = stmt.where(Product.name.ilike(like) | Product.brand.ilike(like) | Product.type_id.in_(of_type))
         if tid := request.args.get("type_id", type=int):
             stmt = stmt.where(Product.type_id == tid)
         if request.args.get("untyped"):
@@ -258,7 +261,14 @@ def use_stock(sid: int):
     with db().session() as s:
         item = s.get(StockItem, sid) or _raise(not_found("Stock item"))
         left, added = services.use(s, item, data.amount)
-        return jsonify({"left": left, "added_to_list": serialize.entry(added) if added else None})
+        return jsonify(
+            {
+                "left": left,
+                "added_to_list": serialize.entry(added) if added else None,
+                # Well rated but not put on the list by a rule: the app offers to.
+                "suggest": services.suggest_listing(s, item.product, left, added),
+            }
+        )
 
 
 @api.delete("/stock/<int:sid>")

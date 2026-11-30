@@ -116,6 +116,9 @@ function useLiveUpdates(on: boolean) {
   }, [on]);
 }
 
+/** Pages of tiles that use a wide window's width (#94); the rest stay a readable column. */
+const GRID_PAGES = new Set<Route['name']>(['home', 'list', 'catalog']);
+
 function Screens({ onSignedOut }: { onSignedOut: () => void }) {
   const nav = useNav();
   const r = nav.route;
@@ -127,7 +130,7 @@ function Screens({ onSignedOut }: { onSignedOut: () => void }) {
       <View style={{ flex: 1, flexDirection: 'row' }}>
         <Sidebar />
         <View style={{ flex: 1, alignItems: 'center' }}>
-          <View style={{ flex: 1, width: '100%', maxWidth: 760 }}><AboveKeyboard off={own}><Screen route={r} onSignedOut={onSignedOut} /></AboveKeyboard></View>
+          <View style={{ flex: 1, width: '100%', maxWidth: GRID_PAGES.has(r.name) ? 1240 : 760 }}><AboveKeyboard off={own}><Screen route={r} onSignedOut={onSignedOut} /></AboveKeyboard></View>
         </View>
       </View>
     );
@@ -230,16 +233,16 @@ function Sidebar() {
         <Glyph name="scan" size={20} color={dark.ink} />
         <Text style={{ color: dark.ink, fontWeight: '700', fontSize: 15 }}>{t('nav.scan')}</Text>
       </Pressable>
-      {item('home', 'home', t('nav.home'), active === 'home' && at === 'home', () => nav.tab('home'))}
-      {item('list', 'list', t('nav.list'), at === 'list', () => nav.tab('list'))}
+      {item('home', 'home', t('nav.home'), active === 'home' && at !== 'search', () => nav.tab('home'))}
+      {item('list', 'list', t('nav.list'), active === 'list', () => nav.tab('list'))}
       {item('catalog', 'book', t('homie.catalog'), active === 'catalog', () => nav.tab('catalog'))}
       {item('stores', 'store', t('homie.stores'), active === 'stores', () => nav.tab('stores'))}
-      {item('homie', 'grid', t('nav.homie'), at === 'homie', () => nav.tab('homie'))}
+      {item('homie', 'grid', t('nav.homie'), active === 'homie', () => nav.tab('homie'))}
       {item('search', 'search', t('search.title'), at === 'search', () => nav.go({ name: 'search' }))}
       <View style={{ flex: 1 }} />
-      <Pressable onPress={() => nav.tab('account')} accessibilityRole="tab" accessibilityLabel={t('nav.account')} accessibilityState={{ selected: at === 'account' }}
+      <Pressable onPress={() => nav.tab('account')} accessibilityRole="tab" accessibilityLabel={t('nav.account')} accessibilityState={{ selected: active === 'account' }}
         style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 8, borderRadius: radii.button,
-          backgroundColor: at === 'account' || pressed ? dark.surface : 'transparent' })}>
+          backgroundColor: active === 'account' || pressed ? dark.surface : 'transparent' })}>
         <View style={{ width: 36, height: 36, borderRadius: radii.button, backgroundColor: accents.lilac, alignItems: 'center', justifyContent: 'center' }}>
           <Text style={{ color: dark.ink, fontWeight: '700' }}>{initial}</Text>
         </View>

@@ -1,11 +1,13 @@
 import { accents, brand, dark, iconPath, radii } from '@fooddex/core';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   BackHandler, Keyboard, Modal, Platform, Pressable, ScrollView, type StyleProp, StyleSheet, Text as RNText, TextInput, type TextProps, type TextStyle, useWindowDimensions, View, type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
-import { useNav } from './nav';
+import { keyboardCover } from './keyboard';
+import { rememberTitle, titleOf, useNav, type Route } from './nav';
 
 /** Wide windows (a desktop browser, a tablet) get a side menu and a centred column instead of the dock. */
 export const WIDE = 900;
@@ -75,11 +77,16 @@ export function Header({ children, style }: { children: ReactNode; style?: Style
   return <View style={[s.header, { paddingTop: Math.max(top, 12) + 10 }, style]}>{children}</View>;
 }
 
-/** Header of an inner screen: back, a small kicker line, the title, and an optional action. */
-export function BackHeader({ title, kicker, right, children }: { title: string; kicker?: string; right?: ReactNode; children?: ReactNode }) {
+/**
+ * Header of an inner screen: back, a small kicker line, the title, and an optional action.
+ * `crumb` names the screen in breadcrumbs when the title doesn't (an item page shows its name below).
+ */
+export function BackHeader({ title, kicker, right, children, crumb }: { title: string; kicker?: string; right?: ReactNode; children?: ReactNode; crumb?: string }) {
   const nav = useNav();
+  rememberTitle(nav.route, crumb ?? title);
   return (
     <Header>
+      <Crumbs />
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
         <Pressable onPress={nav.back} accessibilityRole="button" accessibilityLabel="Back" hitSlop={8} style={{ width: 40, height: 44, justifyContent: 'center' }}>
           <Glyph name="back" />
@@ -92,6 +99,39 @@ export function BackHeader({ title, kicker, right, children }: { title: string; 
       </View>
       {children}
     </Header>
+  );
+}
+
+/** The tab screens' names, for breadcrumbs. */
+const TAB_TITLES: Partial<Record<Route['name'], string>> = {
+  home: 'nav.home', list: 'nav.list', catalog: 'homie.catalog', stores: 'homie.stores', homie: 'nav.homie', account: 'nav.account',
+  search: 'search.title', scan: 'nav.scan', brands: 'stores.brands', labels: 'labels.title',
+};
+
+/**
+ * Where you are (#91): Home › Freezer › Drawer 2, each one a link back. Shown when there is more than
+ * one screen to go back to, or on wide windows; the current screen is the title under it.
+ */
+function Crumbs() {
+  const nav = useNav();
+  const { t } = useTranslation();
+  const wide = useWide();
+  const below = nav.stack.slice(0, -1);
+  if (below.length < (wide ? 1 : 2)) return null;
+  const name = (r: Route) => titleOf(r) ?? (TAB_TITLES[r.name] ? t(TAB_TITLES[r.name]!) : '…');
+  return (
+    <View accessibilityRole="header" style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'nowrap', overflow: 'hidden', paddingLeft: 46, marginBottom: -4, gap: 4 }}>
+      {below.map((r, i) => (
+        <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: i === 0 ? 0 : 1 }}>
+          {i > 0 && <Text style={{ color: dark.faint, fontSize: 12 }}>›</Text>}
+          <Pressable onPress={() => nav.popTo(i)} accessibilityRole="link" hitSlop={6}>
+            {({ hovered }: { hovered?: boolean; pressed: boolean }) => (
+              <Text numberOfLines={1} style={{ color: hovered ? dark.text : dark.muted, fontSize: 12, textDecorationLine: hovered ? 'underline' : 'none' }}>{name(r)}</Text>
+            )}
+          </Pressable>
+        </View>
+      ))}
+    </View>
   );
 }
 
@@ -329,11 +369,12 @@ function SheetFrame({ onClose, children }: { onClose: () => void; children: Reac
  * How much of the bottom of the app the keyboard covers, including the strip some keyboards show on
  * top (clipboard, suggestions). 0 when hidden, and always 0 in a browser, which resizes the page itself.
  * Android draws the app edge to edge and no longer shrinks it for the keyboard, so screens pad by this.
- * Android reports the height above the navigation bar, and the app reaches under that bar, so it is added.
  * The event comes again whenever the height changes while the keyboard stays open (strip shown or hidden).
+ * It starts from the keyboard already open: a sheet that opens while typing (a search result picked,
+ * a code looked up) hears no new event, and used to start at 0 and sit behind the keyboard.
  */
 export function useKeyboardHeight() {
-  const [height, setHeight] = useState(0);
+  const [height, setHeight] = useState(() => (Platform.OS === 'web' ? 0 : Keyboard.metrics()?.height ?? 0));
   const navBar = useSafeAreaInsets().bottom;
   useEffect(() => {
     if (Platform.OS === 'web') return;
@@ -342,7 +383,7 @@ export function useKeyboardHeight() {
     const hide = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setHeight(0));
     return () => { show.remove(); hide.remove(); };
   }, []);
-  return height > 0 && Platform.OS === 'android' ? height + navBar : height;
+  return keyboardCover(height, Platform.OS, navBar);
 }
 
 /** Fills the space above the keyboard, so the focused field and the content scroll into view instead of hiding behind it. */

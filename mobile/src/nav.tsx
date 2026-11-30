@@ -32,6 +32,8 @@ interface Nav {
   /** Switch tab: the stack starts again from that tab. */
   tab: (t: Tab) => void;
   back: () => void;
+  /** Back to the screen at this place in the stack (a breadcrumb). */
+  popTo: (index: number) => void;
   replace: (r: Route) => void;
 }
 
@@ -63,6 +65,12 @@ export function NavProvider({ children }: { children: ReactNode }) {
     go: (r) => move((st) => [...st, r], 'push'),
     tab: (t) => move(() => (t === 'home' ? [{ name: 'home' }] : [{ name: 'home' }, { name: t } as Route]), 'push'),
     back,
+    popTo: (i) => {
+      const steps = stack.length - 1 - i;
+      if (steps <= 0) return;
+      if (web && (window.history.state?.stack?.length ?? 0) > steps) window.history.go(-steps);
+      else move((st) => st.slice(0, i + 1), 'replace');
+    },
     replace: (r) => move((st) => [...st.slice(0, -1), r], 'replace'),
   }), [stack, back, move]);
   useEffect(() => {
@@ -84,6 +92,19 @@ export function NavProvider({ children }: { children: ReactNode }) {
     return () => sub.remove();
   }, [stack, back]);
   return <Ctx.Provider value={nav}>{children}</Ctx.Provider>;
+}
+
+// The titles screens showed, by address, so breadcrumbs can name the screens below the current one.
+const titles = new Map<string, string>();
+
+/** Called by a screen's header with what it shows as its name. */
+export function rememberTitle(r: Route, title: string): void {
+  if (title && title !== '…') titles.set(pathOf(r), title);
+}
+
+/** The name a screen showed last, if it has been open. */
+export function titleOf(r: Route): string | undefined {
+  return titles.get(pathOf(r));
 }
 
 /** The browser address of a screen. */
@@ -129,7 +150,11 @@ function fromHistory(): Route[] {
   const saved = window.history.state?.stack as Route[] | undefined;
   if (saved?.length) return saved;
   const r = routeOf(window.location.pathname, window.location.search);
-  return r.name === 'home' ? [r] : [{ name: 'home' }, r];
+  if (r.name === 'home') return [r];
+  // Deep links keep the tab they belong to lit: a type lives in the catalog, a chain or store under stores.
+  if (r.name === 'type') return [{ name: 'home' }, { name: 'catalog' }, r];
+  if (r.name === 'chain' || r.name === 'store') return [{ name: 'home' }, { name: 'stores' }, r];
+  return [{ name: 'home' }, r];
 }
 
 export function useNav(): Nav {
@@ -138,7 +163,10 @@ export function useNav(): Nav {
   return n;
 }
 
-/** Which dock tab is lit for the current screen. */
+/**
+ * Which dock tab is lit for the current screen: the nearest tab below it on the stack, so an item
+ * opened from the catalog lights the catalog, and a place, check or item opened from home lights home.
+ */
 export function tabOf(stack: Route[]): Tab {
   for (let i = stack.length - 1; i >= 0; i--) {
     const n = stack[i].name;

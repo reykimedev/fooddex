@@ -331,6 +331,17 @@ def test_offline_product_in_an_offline_type(client, groceries):
     assert next(x for x in data["types"] if x["uid"] == t)["preferred_product_uid"] == p
 
 
+def test_item_tags_offline(client):
+    t = uid()
+    results = push(
+        client,
+        act("type.create", t, name_de="Raclette-Pfännchen", tags=["Raclette"]),
+        act("type.update", t, tags=["Raclette", "raclette", "Winter"]),
+    )
+    assert [r["status"] for r in results] == ["applied"] * 2
+    assert next(x for x in pull(client)["changes"]["types"] if x["uid"] == t)["tags"] == ["Raclette", "Winter"]
+
+
 def test_typed_entries_merge_by_type(client, groceries):
     a, b = uid(), uid()
     results = push(
