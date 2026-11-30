@@ -214,7 +214,6 @@ export function ListScreen() {
             </View>
             {!!subtitle && <Text style={s.muted} numberOfLines={1}>{subtitle}</Text>}
           </Pressable>
-          <HeaderButton glyph="store" label={t('list.store')} onPress={() => setPickingStore(true)} />
           <HeaderButton glyph="user" label={t('list.account')} onPress={() => nav.tab('account')} />
         </View>
       </Header>
@@ -259,7 +258,7 @@ export function ListScreen() {
       )}
 
       {listId && !sorting && (
-        <AddBar text={text} setText={setText} adding={adding} setAdding={setAdding} list={l} listId={listId} onScan={() => setChecking(true)} />
+        <AddBar text={text} setText={setText} adding={adding} setAdding={setAdding} list={l} listId={listId} onScan={() => setChecking(true)} onStore={() => setPickingStore(true)} />
       )}
 
       {removed && (
@@ -628,8 +627,8 @@ function FavouriteTiles({ list }: { list: ListDetail | undefined }) {
 }
 
 /** The add bar at the bottom. Category chips above it decide where a new item is sorted. */
-function AddBar({ text, setText, adding, setAdding, list, listId, onScan }: {
-  text: string; setText: (v: string) => void; adding: boolean; setAdding: (v: boolean) => void; list: ListDetail | undefined; listId: number; onScan: () => void;
+function AddBar({ text, setText, adding, setAdding, list, listId, onScan, onStore }: {
+  text: string; setText: (v: string) => void; adding: boolean; setAdding: (v: boolean) => void; list: ListDetail | undefined; listId: number; onScan: () => void; onStore: () => void;
 }) {
   const { t } = useTranslation();
   const input = useRef<ComponentRef<typeof TextInput>>(null);
@@ -668,9 +667,15 @@ function AddBar({ text, setText, adding, setAdding, list, listId, onScan }: {
             <Glyph name="close" size={20} color={dark.muted} />
           </Pressable>
         ) : (
-          <Pressable onPress={onScan} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('list.checkScan')}>
-            <Glyph name="scan" size={22} color={dark.muted} />
-          </Pressable>
+          <>
+            {/* The store is picked down here, in thumb reach (#185). */}
+            <Pressable onPress={onStore} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('list.store')}>
+              <Glyph name="store" size={22} color={list?.store ? accents.mint : dark.muted} />
+            </Pressable>
+            <Pressable onPress={onScan} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('list.checkScan')}>
+              <Glyph name="scan" size={22} color={dark.muted} />
+            </Pressable>
+          </>
         )}
       </View>
     </View>
