@@ -3,13 +3,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Image, Platform, Pressable, ScrollView, View } from 'react-native';
+import { Image, Keyboard, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DatePicker } from './DatePicker';
 import { api } from './api';
 import { CheckPanel, CheckResults } from './CheckPanel';
 import { AddPhoto, NewProductForm } from './NewProduct';
 import { useNav } from './nav';
+import { showViewfinder } from './scanLayout';
 import { FillPicker } from './StockSheet';
 import { Button, Choice, Field, Glyph, Icon, IconButton, Note, s, Stepper, Text, useKeyboardHeight } from './ui';
 
@@ -41,6 +42,7 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
   const nav = useNav();
   const qc = useQueryClient();
   const insets = useSafeAreaInsets();
+  const typing = useKeyboardHeight() > 0;
   const [permission, requestPermission] = useCameraPermissions();
   const [tab, setTab] = useState<Tab>(initial === 'label' ? 'labels' : initial === 'check' ? 'check' : 'items');
   const [search, setSearch] = useState('');
@@ -170,8 +172,8 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
         <IconButton glyph="torch" label={t('scan.torch')} light={torch} onPress={() => setTorch((v) => !v)} />
       </View>
 
-      {/* Viewfinder (hidden while searching in Check, so the results have room) */}
-      {!found && !manual && !(tab === 'check' && search.trim()) && (
+      {/* Viewfinder (hidden while typing or searching in Check, so the field and the results have room) */}
+      {showViewfinder({ tab, found: !!found, manual, search, typing }) && (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 18, paddingHorizontal: 30 }}>
           {camera && (
             <View style={{ minHeight: 30, paddingHorizontal: 12, paddingVertical: 5, borderRadius: radii.chip, justifyContent: 'center',
@@ -203,7 +205,8 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
           <Field value={search} onChange={setSearch} placeholder={t('history.searchPlaceholder')}
             onSubmit={() => { const v = search.trim(); if (/^\d{8,14}$/.test(v)) lookup(v); }} />
           {message && <Note tone={message.tone}>{message.text}</Note>}
-          <CheckResults q={search.trim()} onPick={(productId, entry) => setFound({ kind: 'check', productId, entry })} />
+          {/* Picking a result ends the search: put the keyboard away, Android leaves it open over the panel. */}
+          <CheckResults q={search.trim()} onPick={(productId, entry) => { Keyboard.dismiss(); setFound({ kind: 'check', productId, entry }); }} />
         </Sheet>
       )}
 
