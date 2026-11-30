@@ -1,4 +1,4 @@
-import { accents, brand, dark, expiryColour, expiryKey, radii, type Place, type StockItem } from '@fooddex/core';
+import { accents, brand, dark, expiryColour, expiryKey, itemsWithin, radii, type Place, type StockItem } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
@@ -103,7 +103,7 @@ export function HomeScreen() {
                 style={({ pressed }) => ({ width: '31.6%', backgroundColor: dark.surface, borderRadius: radii.card, borderWidth: 1, borderColor: dark.line, borderTopWidth: 3, borderTopColor: c, padding: 10, gap: 4, opacity: pressed ? 0.75 : 1 })}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                   <Icon name={p.icon} size={20} color={c} />
-                  <Text style={{ fontSize: 18, fontWeight: '700' }}>{p.item_count}</Text>
+                  <Text style={{ fontSize: 18, fontWeight: '700' }}>{itemsWithin(p, places.data ?? [])}</Text>
                 </View>
                 <Text style={{ fontSize: 14, fontWeight: '600' }} numberOfLines={1}>{p.name}</Text>
                 <Text style={{ fontSize: 11, color: subColour }} numberOfLines={1}>{sub}</Text>
