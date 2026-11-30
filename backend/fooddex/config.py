@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,6 +27,9 @@ class Settings(BaseSettings):
     # Sign-in. Sessions slide: each use within the window extends them.
     session_days: int = 30
     invite_days: int = 7
+    # New households: "closed" (only the first owner at setup, then invite links) or "open" (anyone can sign up
+    # and gets a household of their own, for a server that hosts several households).
+    signup: Literal["closed", "open"] = "closed"
     # Set when Fooddex is served over HTTPS so the session cookie is never sent in clear text.
     secure_cookies: bool = False
     # Failed sign-ins allowed per address in 15 minutes.
