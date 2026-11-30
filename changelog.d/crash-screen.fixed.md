@@ -1,0 +1,1 @@
+When the app hits an error it cannot go on from, it now shows what went wrong, with a button to copy the details, instead of closing at once. Reminders and update notices no longer stop the app from starting when notifications are not available.
