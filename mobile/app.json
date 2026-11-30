@@ -22,7 +22,9 @@
       "permissions": [
         "CAMERA",
         "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION"
+        "ACCESS_FINE_LOCATION",
+        "REQUEST_INSTALL_PACKAGES",
+        "POST_NOTIFICATIONS"
       ],
       "versionCode": 1
     },
@@ -55,6 +57,13 @@
         "expo-location",
         {
           "locationWhenInUsePermission": "Fooddex uses your location to pick the store you are in."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/android-icon-monochrome.png",
+          "color": "#116315"
         }
       ],
       "expo-font"
