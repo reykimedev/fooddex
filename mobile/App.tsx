@@ -118,6 +118,9 @@ function useLiveUpdates(on: boolean) {
   }, [on]);
 }
 
+/** Pages of tiles that use a wide window's width (#94); the rest stay a readable column. */
+const GRID_PAGES = new Set<Route['name']>(['home', 'list', 'catalog']);
+
 function Screens({ onSignedOut }: { onSignedOut: () => void }) {
   const nav = useNav();
   const r = nav.route;
@@ -130,7 +133,7 @@ function Screens({ onSignedOut }: { onSignedOut: () => void }) {
       <View style={{ flex: 1, flexDirection: 'row' }}>
         <Sidebar />
         <View style={{ flex: 1, alignItems: 'center' }}>
-          <View style={{ flex: 1, width: '100%', maxWidth: 760 }}><AboveKeyboard off={own}><Screen route={r} onSignedOut={onSignedOut} /></AboveKeyboard></View>
+          <View style={{ flex: 1, width: '100%', maxWidth: GRID_PAGES.has(r.name) ? 1240 : 760 }}><AboveKeyboard off={own}><Screen route={r} onSignedOut={onSignedOut} /></AboveKeyboard></View>
         </View>
       </View>
     );

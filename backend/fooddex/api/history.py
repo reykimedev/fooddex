@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from fooddex import history, serialize
+from fooddex import history, serialize, similar
 from fooddex.api import api, body, db
 from fooddex.api.inventory import _raise
 from fooddex.errors import ApiError, not_found
@@ -101,12 +101,38 @@ def list_history():
         return jsonify([_entry(s, h.product, h) for h in s.scalars(stmt.limit(limit))])
 
 
+@api.get("/history/buy-again")
+def buy_again():
+    """Buy again? suggestions for the shopping list: the products only, no ratings or notes."""
+    with db().session() as s:
+        return jsonify([serialize.product(p) for p in history.buy_again(s)])
+
+
 @api.get("/history/product/<int:pid>")
 def check_product(pid: int):
     """The check view for one product, also for one without history yet."""
     with db().session() as s:
         p = s.get(Product, pid) or _raise(not_found("Product"))
         return jsonify(_entry(s, p, _history(s, pid)))
+
+
+@api.get("/history/product/<int:pid>/similar")
+def similar_products(pid: int):
+    """Products like this one that the household has had, with their ratings and never-buy (a new mustard: the
+    mustards already rated). Matched by item type, name, Open Food Facts tags, ingredients and category."""
+    with db().session() as s:
+        p = s.get(Product, pid) or _raise(not_found("Product"))
+        had = list(
+            s.scalars(
+                select(ProductHistory).options(
+                    selectinload(ProductHistory.ratings).selectinload(ProductRating.user),
+                    selectinload(ProductHistory.product).selectinload(Product.stock).selectinload(StockItem.place),
+                )
+            )
+        )
+        by_product = {h.product_id: h for h in had}
+        found = similar.similar(p, [h.product for h in had])
+        return jsonify([_entry(s, x, by_product[x.id]) for x in found])
 
 
 @api.get("/history/barcode/<code>")

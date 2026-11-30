@@ -73,6 +73,8 @@ class ItemType(Synced, Base):
     colour: Mapped[str | None] = mapped_column(String(20))
     # Open Food Facts category tags this type covers, most specific first ("en:mustards").
     off_tags: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # The household's own tags to group and filter by ("Raclette", "BBQ", "Cleaning"), as typed.
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
     min_stock: Mapped[float] = mapped_column(Float, default=0)
     # On by default: when the last one of any kind is used, the type goes on the list.
     auto_list: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
@@ -119,6 +121,8 @@ class Product(Synced, Base):
     # From Open Food Facts, editable. Package size as a number: 1000 ml, 265 g.
     package_amount: Mapped[float | None] = mapped_column(Float)
     package_unit: Mapped[str | None] = mapped_column(String(16))
+    # Pieces in one pack (a 6-pack of 1.5 l bottles: 6, package size 1.5 l). Null: sold one by one.
+    pack_count: Mapped[int | None] = mapped_column(Integer)
     off_categories: Mapped[list[str]] = mapped_column(JSON, default=list)
     labels: Mapped[list[str]] = mapped_column(JSON, default=list)  # en:organic, en:vegan, ...
     allergens: Mapped[list[str]] = mapped_column(JSON, default=list)  # en:milk, en:gluten, ...

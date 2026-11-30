@@ -3,7 +3,7 @@
 import re
 
 from flask import g, jsonify, request
-from sqlalchemy import func, select
+from sqlalchemy import String, cast, func, select
 
 from fooddex import schemas, serialize, services
 from fooddex.api import api, body, db
@@ -26,17 +26,26 @@ def _stock_by_type(s) -> dict[int, float]:
 def list_types():
     """The catalog: every type with how many products it has and how much is at home.
 
-    `q` searches the German and English names; hidden starter types come only with `hidden=1`.
+    `q` searches the German and English names and the household's tags; `tag` lists the items with that
+    tag (any case). Hidden starter types come only with `hidden=1`.
     """
     q = (request.args.get("q") or "").strip().lower()
+    tag = (request.args.get("tag") or "").strip().casefold()
     with db().session() as s:
         stmt = select(ItemType).order_by(ItemType.category, ItemType.name_de)
         if not request.args.get("hidden"):
             stmt = stmt.where(ItemType.hidden.is_(False))
         if q:
-            stmt = stmt.where(func.lower(ItemType.name_de).contains(q) | func.lower(ItemType.name_en).contains(q))
+            stmt = stmt.where(
+                func.lower(ItemType.name_de).contains(q)
+                | func.lower(ItemType.name_en).contains(q)
+                | func.lower(cast(ItemType.tags, String)).contains(q)
+            )
+        found = s.scalars(stmt)
+        if tag:  # JSON text differs between databases, so the exact match is done here
+            found = [t for t in found if tag in {x.casefold() for x in t.tags or []}]
         stock = _stock_by_type(s)
-        return jsonify([serialize.item_type(t, stock.get(t.id, 0)) for t in s.scalars(stmt)])
+        return jsonify([serialize.item_type(t, stock.get(t.id, 0)) for t in found])
 
 
 @api.post("/types")
