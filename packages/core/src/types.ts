@@ -30,6 +30,8 @@ export const Product = z.object({
   colour: Colour.nullable(),
   image_url: z.string().nullable(),
   min_stock: z.number(),
+  /** Restock when the open one is down to this percent of a package (#92); 0: off. */
+  min_fill: z.number().default(0),
   list_id: z.number().nullable(),
   auto_list: z.boolean(),
   source: z.string(),
@@ -286,6 +288,8 @@ export const ItemType = z.object({
   tags: z.array(z.string()).default([]),
   form: z.string().nullable(),
   min_stock: z.number(),
+  /** Restock when the open one is down to this percent of a package (#92); 0: off. */
+  min_fill: z.number().default(0),
   auto_list: z.boolean(),
   list_id: z.number().nullable(),
   preferred_product_id: z.number().nullable(),

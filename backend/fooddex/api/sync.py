@@ -499,7 +499,12 @@ def category_delete(s: Session, uid: str, data: dict) -> Result:
 def stock_update(s: Session, uid: str, data: dict) -> Result:
     """Package size and fill level: last write wins, like the other updates."""
     d = sc.StockPatch.model_validate(data)
-    services.update_stock(_need(s, StockItem, uid), d.model_dump(exclude_unset=True))
+    item = _need(s, StockItem, uid)
+    fields = d.model_dump(exclude_unset=True)
+    services.update_stock(item, fields)
+    if "fill_percent" in fields:
+        s.flush()
+        services.restock(s, item.product)  # "below 20 %" puts it on the list (#92)
     return APPLIED
 
 

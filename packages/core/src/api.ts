@@ -18,7 +18,7 @@ import { OffShareFields, OffSharePreview, OffShareResult } from './offShare.ts';
 type ProductPatch = Partial<
   Pick<
     Product,
-    | 'name' | 'category' | 'icon' | 'colour' | 'min_stock' | 'auto_list' | 'type_id' | 'package_amount' | 'package_unit' | 'pack_count'
+    | 'name' | 'category' | 'icon' | 'colour' | 'min_stock' | 'min_fill' | 'auto_list' | 'type_id' | 'package_amount' | 'package_unit' | 'pack_count'
     | 'labels' | 'allergens' | 'traces' | 'nutrition' | 'nutriscore' | 'nova' | 'storage' | 'opened_days' | 'form' | 'brand' | 'sold_anywhere'
     | 'favourite'
   >
@@ -37,6 +37,7 @@ type TypeFields = {
   off_tags?: string[];
   tags?: string[];
   min_stock?: number;
+  min_fill?: number;
   auto_list?: boolean;
   opened_days?: number | null;
   list_id?: number | null;

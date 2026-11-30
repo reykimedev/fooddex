@@ -43,6 +43,7 @@ export type ProductRow = Base & {
   colour: string | null;
   image_url?: string | null;
   min_stock: number;
+  min_fill?: number;
   auto_list?: boolean;
   list_uid: string | null;
   source: string;
@@ -94,6 +95,7 @@ export type TypeRow = Base & {
   tags?: string[];
   form: string | null;
   min_stock: number;
+  min_fill?: number;
   auto_list: boolean;
   list_uid: string | null;
   preferred_product_uid: string | null;

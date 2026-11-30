@@ -77,6 +77,36 @@ def test_minimum_stock_restocks(client, fridge):
     assert r["added_to_list"]["reason"] == "restock"
 
 
+def _open_count(client) -> int:
+    return client.get("/api/lists").get_json()[0]["open_count"]
+
+
+def test_fill_level_restocks_once(client, fridge):
+    """Below 20 %: the last bottle a fifth full puts it on the list, once (#92)."""
+    p = client.post("/api/products", json={"name": "Olive oil", "min_fill": 20, "type_id": None}).get_json()
+    assert p["min_fill"] == 20
+    item = client.post("/api/stock", json={"product_id": p["id"], "place_id": fridge["id"], "quantity": 2}).get_json()
+    client.patch(f"/api/stock/{item['id']}", json={"fill_percent": 10})
+    assert _open_count(client) == 0  # a full one is still there: 1.1 packages
+    client.post(f"/api/stock/{item['id']}/use", json={})  # the open one is gone, the next is full
+    assert _open_count(client) == 0
+    client.patch(f"/api/stock/{item['id']}", json={"fill_percent": 50})
+    assert _open_count(client) == 0
+    client.patch(f"/api/stock/{item['id']}", json={"fill_percent": 20})
+    assert _open_count(client) == 1
+    client.patch(f"/api/stock/{item['id']}", json={"fill_percent": 5})
+    assert _open_count(client) == 1  # already on the list
+
+
+def test_fill_level_off_by_default(client, fridge, milk):
+    item = client.post("/api/stock", json={"product_id": milk["id"], "place_id": fridge["id"]}).get_json()
+    client.patch(f"/api/stock/{item['id']}", json={"fill_percent": 5})
+    assert _open_count(client) == 0
+    client.patch(f"/api/products/{milk['id']}", json={"min_fill": 10})
+    assert client.get(f"/api/products/{milk['id']}").get_json()["min_fill"] == 10
+    assert client.patch(f"/api/products/{milk['id']}", json={"min_fill": 95}).status_code == 422
+
+
 def test_overview_use_soon(client, fridge, milk):
     soon = (date.today() + timedelta(days=1)).isoformat()
     client.post("/api/stock", json={"product_id": milk["id"], "place_id": fridge["id"], "expires_on": soon})

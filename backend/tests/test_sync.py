@@ -434,6 +434,16 @@ def _cookie(client) -> dict:
     return {"key": c.key, "value": c.value, "domain": c.domain}
 
 
+def test_fill_level_offline_restocks(client, groceries, stocked):
+    """A fill level set offline below the item's level puts it on the list on the server too (#92)."""
+    push(client, act("product.update", stocked["product"], min_fill=20, auto_list=True))
+    push(client, act("stock.update", stocked["stock"], fill_percent=10))
+    assert not [e for e in pull(client)["changes"]["entries"] if not e["done"]]  # 2 full ones left
+    push(client, act("stock.use", stocked["stock"], amount=2))
+    push(client, act("stock.update", stocked["stock"], fill_percent=10))
+    assert [e["reason"] for e in pull(client)["changes"]["entries"] if not e["done"]] == ["restock"]
+
+
 def test_fill_level_and_size_sync_offline(client, stocked):
     results = push(client, act("stock.update", stocked["stock"], fill_percent=10, package_amount=1, package_unit="l"))
     assert results[0]["status"] == "applied"

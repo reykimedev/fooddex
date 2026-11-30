@@ -86,6 +86,7 @@ class ProductIn(ProductDetails):
     icon: str | None = Field(default=None, max_length=40)
     colour: Colour | None = None
     min_stock: float = Field(default=0, ge=0)
+    min_fill: int = Field(default=0, ge=0, le=90)
     list_id: int | None = None
     type_id: int | None = None
 
@@ -96,6 +97,7 @@ class ProductPatch(ProductDetails):
     icon: str | None = Field(default=None, max_length=40)
     colour: Colour | None = None
     min_stock: float | None = Field(default=None, ge=0)
+    min_fill: int | None = Field(default=None, ge=0, le=90)
     list_id: int | None = None
     auto_list: bool | None = None
     # Days an opened package keeps; null: the item's rule or the storage text.
@@ -117,6 +119,7 @@ class TypeIn(In):
     off_tags: list[Tag] = Field(default_factory=list, max_length=50)
     tags: HouseTags = Field(default_factory=list)
     min_stock: float = Field(default=0, ge=0)
+    min_fill: int = Field(default=0, ge=0, le=90)
     auto_list: bool = True
     list_id: int | None = None
 
@@ -131,6 +134,7 @@ class TypePatch(In):
     off_tags: list[Tag] | None = Field(default=None, max_length=50)
     tags: HouseTags | None = None
     min_stock: float | None = Field(default=None, ge=0)
+    min_fill: int | None = Field(default=None, ge=0, le=90)
     auto_list: bool | None = None
     # Days an opened package keeps; null: no rule.
     opened_days: int | None = Field(default=None, ge=1, le=3650)
@@ -375,6 +379,7 @@ class SyncProductCreate(ProductDetails):
     icon: str | None = Field(default=None, max_length=40)
     colour: Colour | None = None
     min_stock: float = Field(default=0, ge=0)
+    min_fill: int = Field(default=0, ge=0, le=90)
     auto_list: bool = True
     list_uid: Uid | None = None
     type_uid: Uid | None = None
@@ -386,6 +391,7 @@ class SyncProductUpdate(ProductDetails):
     icon: str | None = Field(default=None, max_length=40)
     colour: Colour | None = None
     min_stock: float | None = Field(default=None, ge=0)
+    min_fill: int | None = Field(default=None, ge=0, le=90)
     auto_list: bool | None = None
     favourite: bool | None = None
     list_uid: Uid | None = None
@@ -402,6 +408,7 @@ class SyncTypeCreate(In):
     off_tags: list[Tag] = Field(default_factory=list, max_length=50)
     tags: HouseTags = Field(default_factory=list)
     min_stock: float = Field(default=0, ge=0)
+    min_fill: int = Field(default=0, ge=0, le=90)
     auto_list: bool = True
     list_uid: Uid | None = None
 
@@ -416,6 +423,7 @@ class SyncTypeUpdate(In):
     off_tags: list[Tag] | None = Field(default=None, max_length=50)
     tags: HouseTags | None = None
     min_stock: float | None = Field(default=None, ge=0)
+    min_fill: int | None = Field(default=None, ge=0, le=90)
     auto_list: bool | None = None
     hidden: bool | None = None
     favourite: bool | None = None

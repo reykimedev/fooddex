@@ -88,6 +88,22 @@ def test_type_minimum_keeps_two_of_any_kind(client, fridge):
     assert use(client, item)["added_to_list"]["reason"] == "restock"
 
 
+def test_type_fill_level_counts_every_kind(client, fridge):
+    """Spice below 25 %: two open jars of two brands count together (#92)."""
+    paprika = client.post("/api/types", json={"name_de": "Testgewürz", "name_en": "Test spice"}).get_json()
+    client.patch(f"/api/types/{paprika['id']}", json={"min_fill": 25})
+    a = client.post("/api/products", json={"name": "Spice jar A", "type_id": paprika["id"]}).get_json()
+    b = client.post("/api/products", json={"name": "Spice jar B", "type_id": paprika["id"]}).get_json()
+    ja, jb = stock(client, a, fridge), stock(client, b, fridge)
+    client.patch(f"/api/stock/{ja['id']}", json={"fill_percent": 15})
+    client.patch(f"/api/stock/{jb['id']}", json={"fill_percent": 20})
+    assert open_entries(client) == []  # 35 % together
+    client.patch(f"/api/stock/{jb['id']}", json={"fill_percent": 5})
+    entries = open_entries(client)
+    assert [e["reason"] for e in entries] == ["restock"]
+    assert entries[0]["type_id"] == paprika["id"]
+
+
 def test_usual_product_is_linked(client, fridge):
     milk = type_named(client, "Milk")
     whole = client.post("/api/products", json={"name": "Whole milk 1 l", "type_id": milk["id"]}).get_json()
