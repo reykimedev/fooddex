@@ -129,15 +129,8 @@ export function ItemScreen({ id }: { id: number }) {
         <Segmented value={tab} onChange={setTab} style={{ marginTop: 12 }}
           options={[['stock', t('item.tabStock'), total], ['details', t('item.tabDetails')], ['prices', t('item.tabPrices')]]} />
       </BackHeader>
-      <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={pulling} onRefresh={pull} tintColor={accents.mint} />}>
+      <ScrollView contentContainerStyle={[s.content, tab === 'stock' && { paddingBottom: 110 }]} refreshControl={<RefreshControl refreshing={pulling} onRefresh={pull} tintColor={accents.mint} />}>
         {tab === 'stock' && <>
-        <Card style={[s.row, { justifyContent: 'space-between' }]}>
-          <View>
-            <Text style={s.muted}>{t('item.atHome')}</Text>
-            <Text style={{ fontSize: 34, fontWeight: '700' }}>{Number.isInteger(total) ? total : total.toFixed(1)}</Text>
-          </View>
-          <Stepper value={total} onMinus={() => usable && use.mutate()} onPlus={() => add.mutate()} big hideValue />
-        </Card>
 
         {added && (
           <View style={{ backgroundColor: '#17381F', borderRadius: radii.card, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -215,6 +208,16 @@ export function ItemScreen({ id }: { id: number }) {
         </>}
         {tab === 'prices' && <PriceCard productId={id} />}
       </ScrollView>
+      {/* How many at home, with minus and plus pinned at the bottom in thumb reach (#185). */}
+      {tab === 'stock' && (
+        <Card style={[s.row, { position: 'absolute', left: 16, right: 16, bottom: 12, justifyContent: 'space-between', borderWidth: 1, borderColor: dark.lineStrong, elevation: 4 }]}>
+          <View>
+            <Text style={s.muted}>{t('item.atHome')}</Text>
+            <Text style={{ fontSize: 30, fontWeight: '700' }}>{Number.isInteger(total) ? total : total.toFixed(1)}</Text>
+          </View>
+          <Stepper value={total} onMinus={() => usable && use.mutate()} onPlus={() => add.mutate()} big hideValue />
+        </Card>
+      )}
       <ItemSheet product={p} open={editing} onClose={() => setEditing(false)} />
       <Sheet open={removing !== null} onClose={() => setRemoving(null)}>
         {removing && <RemoveForm place={removing.place_name} items={[removing]}

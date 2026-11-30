@@ -12,6 +12,7 @@ import { AddPhoto, NewProductForm } from './NewProduct';
 import { useNav } from './nav';
 import { ShareOff } from './ShareOff';
 import { showViewfinder } from './scanLayout';
+import { usePullToClose } from './PullToClose';
 import { storage } from './storage';
 import { FillPicker } from './StockSheet';
 import { Button, Choice, Field, Glyph, Icon, IconButton, Note, s, Stepper, Text, useKeyboardHeight } from './ui';
@@ -207,7 +208,8 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
 
       {/* Check: a search field under the camera; a barcode typed here is looked up as if scanned. */}
       {tab === 'check' && !found && !manual && (
-        <Sheet>
+        // A pull down from the top of the results ends the search and brings the viewfinder back.
+        <Sheet onPullClose={() => { setSearch(''); Keyboard.dismiss(); }}>
           <Field value={search} onChange={setSearch} placeholder={t('history.searchPlaceholder')}
             onSubmit={() => { const v = search.trim(); if (/^\d{8,14}$/.test(v)) lookup(v); }} />
           {message && <Note tone={message.tone}>{message.text}</Note>}
@@ -264,14 +266,15 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
 }
 
 /** Bottom sheet over the camera. It rises above the keyboard and scrolls when it is taller than the space left. */
-function Sheet({ children }: { children: React.ReactNode }) {
+function Sheet({ children, onPullClose }: { children: React.ReactNode; onPullClose?: () => void }) {
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardHeight();
+  const pull = usePullToClose(() => onPullClose?.());
   return (
     <View style={{ flex: 1, justifyContent: 'flex-end', paddingTop: 12, paddingBottom: keyboard }}>
       <ScrollView style={{ flexGrow: 0, backgroundColor: dark.surface, borderTopLeftRadius: radii.bar, borderTopRightRadius: radii.bar }}
         contentContainerStyle={{ padding: 18, paddingBottom: 18 + (keyboard ? 0 : insets.bottom), gap: 14 }}
-        keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} {...(onPullClose ? pull : {})}>
         <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: dark.lineStrong }} />
         {children}
       </ScrollView>

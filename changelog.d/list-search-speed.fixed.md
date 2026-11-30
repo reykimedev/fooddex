@@ -1,0 +1,1 @@
+The shopping list's add bar opens at once with the keyboard, and matches show while you type instead of after a wait. List tiles are bigger, three to a row on a phone, with whole names. A pull down from the top of the item search, on the list and in the scanner's Check, closes it.
