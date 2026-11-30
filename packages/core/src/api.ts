@@ -33,6 +33,7 @@ type TypeFields = {
   colour?: ItemType['colour'];
   form?: string | null;
   off_tags?: string[];
+  tags?: string[];
   min_stock?: number;
   auto_list?: boolean;
   list_id?: number | null;

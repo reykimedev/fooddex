@@ -255,6 +255,8 @@ export const ItemType = z.object({
   icon: z.string().nullable(),
   colour: Colour.nullable(),
   off_tags: z.array(z.string()),
+  /** The household's own tags to group and filter by ("Raclette", "Cleaning"). */
+  tags: z.array(z.string()).default([]),
   form: z.string().nullable(),
   min_stock: z.number(),
   auto_list: z.boolean(),

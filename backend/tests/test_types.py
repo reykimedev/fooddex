@@ -188,6 +188,20 @@ def test_suggestions_and_assigning_in_one_go(client):
     assert [x["id"] for x in client.get(f"/api/products?type_id={hit['type']['id']}").get_json()] == [p["id"]]
 
 
+def test_household_tags_on_items(client):
+    vinegar = type_named(client, "Vinegar")
+    res = client.patch(f"/api/types/{vinegar['id']}", json={"tags": [" Cleaning ", "cleaning", "Salad  dressing"]})
+    assert res.status_code == 200 and res.get_json()["tags"] == ["Cleaning", "Salad dressing"]
+    # Tagging a starter item is the household's own grouping, not a change to the item itself.
+    assert client.get(f"/api/types/{vinegar['id']}").get_json()["tags"] == ["Cleaning", "Salad dressing"]
+    assert [t["name_en"] for t in client.get("/api/types?tag=CLEANING").get_json()] == ["Vinegar"]
+    assert "Vinegar" in [t["name_en"] for t in client.get("/api/types?q=clean").get_json()]
+    own = client.post("/api/types", json={"name_de": "Grillkohle", "tags": ["BBQ"]}).get_json()
+    assert own["tags"] == ["BBQ"]
+    assert client.patch(f"/api/types/{own['id']}", json={"tags": ["x" * 31]}).status_code == 422
+    assert client.patch(f"/api/types/{own['id']}", json={"tags": []}).get_json()["tags"] == []
+
+
 def test_product_search_matches_brand(client):
     client.post("/api/products", json={"name": "Mayonnaise 265 g", "brand": "Thomy"})
     assert [p["name"] for p in client.get("/api/products?q=thomy").get_json()] == ["Mayonnaise 265 g"]

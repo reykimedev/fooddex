@@ -10,4 +10,5 @@ export * from './storeFilter.ts';
 export * from './places.ts';
 export * from './history.ts';
 export * from './catalog.ts';
+export * from './filters.ts';
 export * from './sync/index.ts';

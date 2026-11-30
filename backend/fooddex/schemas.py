@@ -3,7 +3,7 @@
 from datetime import date
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 Colour = Literal["mint", "lilac", "butter", "sky", "rose", "aqua", "green", "grey"]
 Form = Literal["fresh", "chilled", "frozen", "tinned", "dried"]
@@ -35,6 +35,21 @@ class PlacePatch(In):
 
 
 Tag = Annotated[str, Field(min_length=1, max_length=80)]
+
+
+def tidy_tags(tags: list[str]) -> list[str]:
+    """Trims each tag and drops doubles ("bbq" after "BBQ"), keeping the first spelling."""
+    out: list[str] = []
+    for t in (" ".join(x.split()) for x in tags):
+        if t.casefold() not in {o.casefold() for o in out}:
+            out.append(t)
+    return out
+
+
+# The household's own tags on an item ("Raclette", "BBQ", "Cleaning").
+HouseTags = Annotated[
+    list[Annotated[str, Field(min_length=1, max_length=30)]], Field(max_length=20), AfterValidator(tidy_tags)
+]
 NutritionKey = Literal["energy_kcal", "fat", "saturated_fat", "carbohydrates", "sugars", "fiber", "proteins", "salt"]
 Nutrition = dict[NutritionKey, Annotated[float, Field(ge=0, le=10000)]]
 
@@ -97,6 +112,7 @@ class TypeIn(In):
     colour: Colour | None = None
     form: Form | None = None
     off_tags: list[Tag] = Field(default_factory=list, max_length=50)
+    tags: HouseTags = Field(default_factory=list)
     min_stock: float = Field(default=0, ge=0)
     auto_list: bool = True
     list_id: int | None = None
@@ -110,6 +126,7 @@ class TypePatch(In):
     colour: Colour | None = None
     form: Form | None = None
     off_tags: list[Tag] | None = Field(default=None, max_length=50)
+    tags: HouseTags | None = None
     min_stock: float | None = Field(default=None, ge=0)
     auto_list: bool | None = None
     list_id: int | None = None
@@ -374,6 +391,7 @@ class SyncTypeCreate(In):
     colour: Colour | None = None
     form: Form | None = None
     off_tags: list[Tag] = Field(default_factory=list, max_length=50)
+    tags: HouseTags = Field(default_factory=list)
     min_stock: float = Field(default=0, ge=0)
     auto_list: bool = True
     list_uid: Uid | None = None
@@ -387,6 +405,7 @@ class SyncTypeUpdate(In):
     colour: Colour | None = None
     form: Form | None = None
     off_tags: list[Tag] | None = Field(default=None, max_length=50)
+    tags: HouseTags | None = None
     min_stock: float | None = Field(default=None, ge=0)
     auto_list: bool | None = None
     hidden: bool | None = None
