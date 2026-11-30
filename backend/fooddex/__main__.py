@@ -1,7 +1,8 @@
-"""python -m fooddex migrate | seed
+"""python -m fooddex migrate | seed | jobs
 
 migrate: bring the database to the newest schema and add new starter item types and built-in chains.
 seed:    add sample places, products and lists to an empty database (for trying it out).
+jobs:    run the scheduled jobs that are due, once (for a cron job when FOODDEX_JOBS_ENABLED=false).
 """
 
 import sys
@@ -119,12 +120,24 @@ def seed() -> None:
     print("Sample data added.")
 
 
+def jobs() -> None:
+    from zoneinfo import ZoneInfo
+
+    from fooddex.jobs import run_due
+
+    cfg = Settings()
+    ran = run_due(Database(cfg.database_url), ZoneInfo(cfg.timezone))
+    print(f"Ran: {', '.join(ran)}" if ran else "No job was due.")
+
+
 def main() -> None:
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "migrate":
         migrate()
     elif cmd == "seed":
         seed()
+    elif cmd == "jobs":
+        jobs()
     else:
         print(__doc__)
         sys.exit(2)
