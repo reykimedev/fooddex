@@ -24,6 +24,7 @@ import { CatalogScreen, TypeScreen } from './src/TypeScreen';
 import { LabelLinkScreen, LabelsScreen } from './src/LabelsScreen';
 import { useReminderNotifications } from './src/notify';
 import { RemindersScreen } from './src/RemindersScreen';
+import { CardsScreen } from './src/CardsScreen';
 import { BrandsScreen, ChainScreen, StoreScreen, StoresScreen } from './src/StoresScreens';
 import { AboveKeyboard, Glyph, SheetHost, Text, useKeyboardHeight, useWide, type Glyph as G } from './src/ui';
 
@@ -170,6 +171,7 @@ function Screen({ route: r, onSignedOut }: { route: Route; onSignedOut: () => vo
     case 'type': return <TypeScreen key={r.id} id={r.id} />;
     case 'labels': return <LabelsScreen />;
     case 'reminders': return <RemindersScreen />;
+    case 'cards': return <CardsScreen open={r.open} />;
     case 'label': return <LabelLinkScreen key={r.code} code={r.code} />;
   }
 }

@@ -1,0 +1,1 @@
+Store cards (Cumulus, Supercard and others) live in the app: scan or type the number, then show the barcode at the till, also without signal. Each card is yours or shared with the household, and the list offers the right one in a store.
