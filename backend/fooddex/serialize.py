@@ -1,6 +1,6 @@
 from datetime import date
 
-from fooddex import off
+from fooddex import off, opened
 from fooddex.models import (
     Aisle,
     Brand,
@@ -65,6 +65,9 @@ def product(p: Product) -> dict:
         "nutriscore": p.nutriscore,
         "nova": p.nova,
         "storage": p.storage,
+        "opened_days": p.opened_days,
+        # What the storage text says an opened package keeps, shown as a hint when there is no own rule.
+        "opened_days_suggested": opened.days_from_text(p.storage),
         "form": p.form,
         "brand_id": p.brand_id,
         "sold_anywhere": p.sold_anywhere,
@@ -93,6 +96,7 @@ def item_type(t: ItemType, in_stock: float | None = None, products: bool = False
         "hidden": t.hidden,
         "favourite": t.favourite,
         "unit": t.unit,
+        "opened_days": t.opened_days,
         "product_count": len(t.products),
         "in_stock": in_stock if in_stock is not None else sum(st.quantity for p in t.products for st in p.stock),
     }
@@ -102,7 +106,10 @@ def item_type(t: ItemType, in_stock: float | None = None, products: bool = False
 
 
 def stock(s: StockItem, today: date | None = None) -> dict:
-    days = (s.expires_on - (today or date.today())).days if s.expires_on else None
+    # Days left count from the earlier of best-before and the opened countdown (fooddex.opened).
+    until = opened.use_by(s)
+    days = (until - (today or date.today())).days if until else None
+    open_by = opened.opened_use_by(s)
     return {
         "id": s.id,
         "product_id": s.product_id,
@@ -117,6 +124,7 @@ def stock(s: StockItem, today: date | None = None) -> dict:
         "expires_on": s.expires_on.isoformat() if s.expires_on else None,
         "days_left": days,
         "opened_on": s.opened_on.isoformat() if s.opened_on else None,
+        "opened_use_by": open_by.isoformat() if open_by else None,
         "colour": s.product.colour or (s.product.type.colour if s.product.type else None),
         "package_amount": s.package_amount,
         "package_unit": s.package_unit,

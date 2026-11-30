@@ -98,6 +98,8 @@ class ProductPatch(ProductDetails):
     min_stock: float | None = Field(default=None, ge=0)
     list_id: int | None = None
     auto_list: bool | None = None
+    # Days an opened package keeps; null: the item's rule or the storage text.
+    opened_days: int | None = Field(default=None, ge=1, le=3650)
     type_id: int | None = None
     brand: str | None = Field(default=None, max_length=120)
     # True: sold anywhere, whatever its brand's or type's store rules say.
@@ -130,6 +132,8 @@ class TypePatch(In):
     tags: HouseTags | None = None
     min_stock: float | None = Field(default=None, ge=0)
     auto_list: bool | None = None
+    # Days an opened package keeps; null: no rule.
+    opened_days: int | None = Field(default=None, ge=1, le=3650)
     list_id: int | None = None
     preferred_product_id: int | None = None
     hidden: bool | None = None
@@ -165,6 +169,8 @@ class StockPatch(In):
     package_amount: float | None = Field(default=None, gt=0, le=100000)
     package_unit: str | None = Field(default=None, max_length=16)
     fill_percent: int | None = Field(default=None, ge=0, le=100)
+    # Opened on this day: the opened countdown starts (fooddex.opened). Null: not opened.
+    opened_on: date | None = None
 
 
 class StockUse(In):

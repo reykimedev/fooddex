@@ -58,6 +58,7 @@ export type ProductRow = Base & {
   nutriscore?: string | null;
   nova?: number | null;
   storage?: string | null;
+  opened_days?: number | null;
   form?: string | null;
   brand_uid?: string | null;
   sold_anywhere?: boolean;
@@ -99,6 +100,7 @@ export type TypeRow = Base & {
   hidden: boolean;
   favourite?: boolean;
   unit?: string | null;
+  opened_days?: number | null;
 };
 /** A category (fooddex.models.Category); other rows name it by `key`. */
 export type CategoryRow = Base & {

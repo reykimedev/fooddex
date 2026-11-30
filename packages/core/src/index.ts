@@ -6,6 +6,7 @@ export * from './i18n.ts';
 export * from './ingredients.ts';
 export * from './soldAt.ts';
 export * from './barcode.ts';
+export * from './opened.ts';
 export * from './location.ts';
 export * from './picker.ts';
 export * from './storeFilter.ts';
