@@ -74,7 +74,7 @@ export function ItemScreen({ id }: { id: number }) {
   });
 
   const p = product.data;
-  if (!p) return <View style={s.screen}><BackHeader title="…" />{product.isError && <View style={s.content}><Empty>{t('common.error')}</Empty></View>}</View>;
+  if (!p) return <View style={s.screen}><BackHeader title="…" />{product.isError && <View style={s.content}><Empty>{t('common.error')}</Empty><Button small kind="quiet" label={t('place.retry')} disabled={pulling} onPress={pull} style={{ alignSelf: 'center' }} /></View>}</View>;
   const c = accents[itemColour(p)];
   const soonest = batches.find((b) => b.days_left !== null);
   const k = soonest ? expiryKey(soonest.days_left) : null;
