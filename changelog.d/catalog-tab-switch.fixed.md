@@ -1,0 +1,1 @@
+Switching tabs in the catalog is instant: the tab lights up at once and its list fills in after, with a spinner while it loads. Products are fetched when the catalog opens, so that tab is usually ready.
