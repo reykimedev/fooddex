@@ -18,6 +18,6 @@ test('a search, a hand-typed code or a result hide the viewfinder', () => {
   assert.equal(showViewfinder({ ...base, search: 'milk' }), false);
   assert.equal(showViewfinder({ ...base, search: '  ' }), true);
   assert.equal(showViewfinder({ ...base, tab: 'items', manual: true }), false);
-  assert.equal(showViewfinder({ ...base, tab: 'labels', found: true }), false);
+  assert.equal(showViewfinder({ ...base, tab: 'items', found: true }), false);
   assert.equal(showViewfinder({ ...base, tab: 'items', search: 'milk' }), true);
 });
