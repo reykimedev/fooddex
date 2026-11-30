@@ -14,6 +14,11 @@ class Settings(BaseSettings):
     off_builtin: bool = True
     # Products the household keeps on hand are flagged "use soon" this many days before expiry.
     use_soon_days: int = 3
+    # Scheduled jobs (backups, reminders, clean-up) run in a background thread of the server (fooddex.jobs).
+    # Switch off when something else runs `python -m fooddex jobs` instead, e.g. a cron job.
+    jobs_enabled: bool = True
+    # The household's time zone: daily jobs run at local times.
+    timezone: str = "Europe/Zurich"
     static_dir: str | None = None
     # Product photos taken in the app (on the data volume in the image).
     photo_dir: str = "photos"

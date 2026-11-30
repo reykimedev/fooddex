@@ -138,3 +138,48 @@ def test_migration_backfills_scanned_stocked_and_bought(tmp_path):
         ).all()
     assert [(r[0], r[1], r[3]) for r in rows] == [(1, 0, 0), (2, 2, 0)]
     assert rows[0][2] is None and str(rows[1][2]).startswith("2026-11-25")
+
+
+def _bought_weeks_ago(app, pid, weeks, times=1, first_weeks=None):
+    from datetime import UTC, datetime, timedelta
+
+    from fooddex.models import ProductHistory
+
+    now = datetime.now(UTC)
+    with app.extensions["fooddex_db"].session() as s:
+        h = s.query(ProductHistory).filter_by(product_id=pid).one()
+        h.last_added_at = now - timedelta(weeks=weeks)
+        h.first_seen_at = now - timedelta(weeks=first_weeks if first_weeks is not None else weeks)
+        h.times_added = times
+
+
+def test_buy_again_suggests_liked_products_whose_usual_gap_has_passed(client, app, fridge, milk):
+    sid = client.post("/api/stock", json={"product_id": milk["id"], "place_id": fridge["id"]}).get_json()["id"]
+    client.put(f"/api/history/product/{milk['id']}/rating", json={"stars": 5})
+    assert client.get("/api/history/buy-again").get_json() == []  # there is some at home
+    client.delete(f"/api/stock/{sid}")
+    _bought_weeks_ago(app, milk["id"], weeks=1)
+    assert client.get("/api/history/buy-again").get_json() == []  # bought a week ago, usual gap 3 weeks
+    _bought_weeks_ago(app, milk["id"], weeks=4)
+    [p] = client.get("/api/history/buy-again").get_json()
+    assert p["id"] == milk["id"] and "ratings" not in p  # the product only
+    # Bought every week for ten weeks: one week without is enough.
+    _bought_weeks_ago(app, milk["id"], weeks=1, times=10, first_weeks=10)
+    assert [p["id"] for p in client.get("/api/history/buy-again").get_json()] == [milk["id"]]
+
+
+def test_buy_again_skips_disliked_never_buy_and_listed(client, app, fridge, milk):
+    sid = client.post("/api/stock", json={"product_id": milk["id"], "place_id": fridge["id"]}).get_json()["id"]
+    client.delete(f"/api/stock/{sid}")
+    _bought_weeks_ago(app, milk["id"], weeks=6)
+    assert client.get("/api/history/buy-again").get_json() == []  # bought once, never rated
+    client.put(f"/api/history/product/{milk['id']}/rating", json={"stars": 2})
+    assert client.get("/api/history/buy-again").get_json() == []  # not liked
+    client.put(f"/api/history/product/{milk['id']}/rating", json={"stars": 5})
+    lid = client.get("/api/lists").get_json()[0]["id"]
+    e = client.post(f"/api/lists/{lid}/entries", json={"name": "Milk", "type_id": milk["type_id"]}).get_json()
+    assert client.get("/api/history/buy-again").get_json() == []  # "any milk" is on the list
+    client.delete(f"/api/entries/{e['id']}")
+    assert len(client.get("/api/history/buy-again").get_json()) == 1
+    client.put(f"/api/history/product/{milk['id']}/never-buy", json={"never_buy": True})
+    assert client.get("/api/history/buy-again").get_json() == []

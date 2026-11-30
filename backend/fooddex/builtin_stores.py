@@ -23,6 +23,24 @@ CHAINS: list[dict] = json.loads((_HERE / "stores_ch.json").read_text(encoding="u
 BRANDS: list[dict] = json.loads((_HERE / "brands_ch.json").read_text(encoding="utf-8"))["brands"]
 
 
+def restore_builtin_chains(s: Session) -> int:
+    """Add back the built-in chains and brands the household deleted (or never got). Returns chains added."""
+    have = set(s.scalars(select(StoreChain.builtin_key).where(StoreChain.builtin_key.is_not(None))))
+    brands = set(s.scalars(select(Brand.builtin_key).where(Brand.builtin_key.is_not(None))))
+    names = {n.lower() for n in s.scalars(select(StoreChain.name))}
+    forget: set[str] = set()
+    for item in CHAINS:
+        if item["key"] not in have and item["name"].lower() not in names:
+            forget |= {item["key"], f"web:{item['key']}", f"rules:{item['key']}"}
+    for item in BRANDS:
+        if item["key"] not in brands:
+            forget.add(f"brand:{item['key']}")
+    for row in s.scalars(select(BuiltinChainSeen).where(BuiltinChainSeen.key.in_(forget))):
+        s.delete(row)
+    s.flush()
+    return sync_builtin_chains(s)
+
+
 def sync_builtin_chains(s: Session) -> int:
     """Add the built-in chains and brands this household never had. Returns how many chains were added."""
     seen = set(s.scalars(select(BuiltinChainSeen.key)))

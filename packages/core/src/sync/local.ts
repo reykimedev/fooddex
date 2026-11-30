@@ -171,6 +171,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     type_name_en: (p.type_uid && t.types[p.type_uid]?.name_en) || null,
     package_amount: p.package_amount ?? null,
     package_unit: p.package_unit ?? null,
+    pack_count: p.pack_count ?? null,
     off_categories: p.off_categories ?? [],
     labels: p.labels ?? [],
     allergens: p.allergens ?? [],
@@ -208,6 +209,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       icon: x.icon,
       colour: x.colour as ItemType['colour'],
       off_tags: x.off_tags ?? [],
+      tags: x.tags ?? [],
       form: x.form,
       min_stock: x.min_stock,
       auto_list: x.auto_list,
@@ -443,6 +445,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
         labels: p.labels,
         package_amount: p.package_amount,
         package_unit: p.package_unit,
+        pack_count: p.pack_count,
       });
       return after((v) => productOut(v, v.products[uid]));
     },
@@ -680,7 +683,8 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
         (t) => {
           const n = q.toLowerCase();
           return Object.values(t.types)
-            .filter((x) => (withHidden || !x.hidden) && (!n || x.name_de.toLowerCase().includes(n) || x.name_en.toLowerCase().includes(n)))
+            .filter((x) => (withHidden || !x.hidden) && (!n || x.name_de.toLowerCase().includes(n) || x.name_en.toLowerCase().includes(n)
+              || (x.tags ?? []).some((tag) => tag.toLowerCase().includes(n))))
             .sort(byType)
             .map((x) => typeOut(t, x));
         },

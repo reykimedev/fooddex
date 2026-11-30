@@ -6,6 +6,7 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { api } from './api';
 import { Star } from './CheckPanel';
 import { checkDue } from './HomeScreen';
+import { ItemLook } from './ItemLook';
 import { useNav } from './nav';
 import { Button, Card, Empty, Field, Glyph, Header, Icon, IconBox, Pill, s, SectionTitle, Text, type Glyph as G } from './ui';
 
@@ -140,7 +141,7 @@ export function SearchScreen() {
         ))}
         {products.data?.map((p) => (
           <Pressable key={p.id} onPress={() => nav.go({ name: 'item', id: p.id })} style={({ pressed }) => [s.row, { minHeight: 60, borderBottomWidth: 1, borderColor: dark.line, opacity: pressed ? 0.7 : 1 }]}>
-            <IconBox icon={p.icon} colour={p.in_stock > 0 ? accents.mint : dark.faint} />
+            <ItemLook item={p} />
             <View style={{ flex: 1 }}>
               <Text style={s.text}>{p.name}</Text>
               <Text style={s.muted}>{[p.brand, p.category].filter(Boolean).join(' · ')}</Text>
