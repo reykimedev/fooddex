@@ -1,0 +1,19 @@
+/** The rules for sideways swipes, shared by the tab swipe, the scanner and swipeable rows (kept free of React Native, so they can be tested). */
+
+/** How far a finger must move sideways (and how much more sideways than up or down) before a swipe is taken. */
+export const isSideways = (dx: number, dy: number, min: number) => Math.abs(dx) > min && Math.abs(dx) > Math.abs(dy) * 2;
+
+/** Which tab a released swipe goes to: left for the next one, right for the one before, staying at the ends. */
+export function tabAfterSwipe<T>(tabs: readonly T[], now: T, dx: number): T {
+  const i = tabs.indexOf(now) + (dx < -60 ? 1 : dx > 60 ? -1 : 0);
+  return tabs[Math.max(0, Math.min(tabs.length - 1, i))];
+}
+
+/**
+ * A row takes a sideways drag only when it has an action that way. A row with only a left action lets a
+ * right swipe through, so the tab swipe around it still goes back a tab.
+ */
+export function rowTakes(dx: number, dy: number, acts: { right?: unknown; left?: unknown; longLeft?: unknown }): boolean {
+  if (!isSideways(dx, dy, 12)) return false;
+  return dx > 0 ? !!acts.right : !!(acts.left || acts.longLeft);
+}

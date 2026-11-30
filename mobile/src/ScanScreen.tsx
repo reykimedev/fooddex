@@ -14,6 +14,7 @@ import { ShareOff } from './ShareOff';
 import { showViewfinder } from './scanLayout';
 import { usePullToClose } from './PullToClose';
 import { storage } from './storage';
+import { isSideways, tabAfterSwipe } from './swipeRules';
 import { FillPicker } from './StockSheet';
 import { Button, Choice, Field, Glyph, Icon, IconButton, Note, s, Stepper, Text, useKeyboardHeight } from './ui';
 
@@ -153,21 +154,21 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
   };
 
   const switchTab = (v: Tab) => { setTab(v); reset(); setMessage(null); };
-  // A sideways swipe over the camera goes to the other tab: left for Check, right for Items.
+  // A sideways swipe goes to the other tab: left for Check, right for Items.
   const tabRef = useRef(tab);
   useEffect(() => { tabRef.current = tab; }, [tab]);
   // eslint-disable-next-line react-hooks/refs -- the handler reads the ref only during a gesture, never while rendering
   const [swipe] = useState(() => PanResponder.create({
-    onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > 24 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
+    onMoveShouldSetPanResponder: (_e, g) => isSideways(g.dx, g.dy, 24),
     onPanResponderRelease: (_e, g) => {
-      const i = tabs.indexOf(tabRef.current) + (g.dx < -60 ? 1 : g.dx > 60 ? -1 : 0);
-      const next = tabs[Math.max(0, Math.min(tabs.length - 1, i))];
+      const next = tabAfterSwipe(tabs, tabRef.current, g.dx);
       if (next !== tabRef.current) { setTab(next); setFound(null); lastCode.current = null; setMessage(null); }
     },
   }));
   const camera = !web && permission?.granted;
   return (
-    <View style={{ flex: 1, backgroundColor: '#0C0D0B' }}>
+    // The swipe works over the whole screen, the Check panel too (not only the viewfinder), until a product is open.
+    <View {...(!found && !manual ? swipe.panHandlers : {})} style={{ flex: 1, backgroundColor: '#0C0D0B' }}>
       {camera && (
         <CameraView style={{ position: 'absolute', inset: 0 } as never} facing="back" enableTorch={torch}
           barcodeScannerSettings={{ barcodeTypes: [...productCodes, 'qr'] as never }}
@@ -188,7 +189,7 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
 
       {/* Viewfinder (hidden while typing or searching in Check, so the field and the results have room) */}
       {showViewfinder({ tab, found: !!found, manual, search, typing }) && (
-        <View {...swipe.panHandlers} style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 18, paddingHorizontal: 30 }}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 18, paddingHorizontal: 30 }}>
           {camera && (
             <View style={{ minHeight: 30, paddingHorizontal: 12, paddingVertical: 5, borderRadius: radii.chip, justifyContent: 'center',
               backgroundColor: read ? 'rgba(21,22,19,0.85)' : 'transparent' }} accessibilityLiveRegion="polite">

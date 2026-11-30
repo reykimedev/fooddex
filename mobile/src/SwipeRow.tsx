@@ -1,6 +1,7 @@
 import { accents, dark } from '@fooddex/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, PanResponder, Platform, View } from 'react-native';
+import { rowTakes } from './swipeRules';
 import { Glyph, Text, type Glyph as G } from './ui';
 
 export type SwipeAction = { label: string; glyph: G; colour: string; run: () => void };
@@ -23,7 +24,8 @@ export function SwipeRow({ children, right, left, longLeft }: { children: ReactN
   useEffect(() => { actsRef.current = { right, left, longLeft }; });
   // eslint-disable-next-line react-hooks/refs -- the handlers read the ref only during a gesture, never while rendering
   const [pan] = useState(() => PanResponder.create({
-    onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
+    // Only a drag towards an action: the other way stays free for the tab swipe around the list.
+    onMoveShouldSetPanResponder: (_e, g) => rowTakes(g.dx, g.dy, actsRef.current),
     onPanResponderTerminationRequest: () => false,
     onPanResponderMove: (_e, g) => {
       const a = actsRef.current;
