@@ -415,7 +415,7 @@ class JobRun(Base):
     lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class Reminder(Base):
+class Reminder(Owned, Base):
     """Something one member should hear about (fooddex.reminders): out of it, running low, use it soon,
     gone off, or a place check that is due. `key` names the thing, so the same one is never made twice.
 
@@ -438,7 +438,7 @@ class Reminder(Base):
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class ReminderSettings(Base):
+class ReminderSettings(Owned, Base):
     """One member's reminder switches. No row: everything on, default times."""
 
     __tablename__ = "reminder_settings"

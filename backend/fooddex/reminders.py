@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from fooddex import services
 from fooddex.config import Settings
+from fooddex.db import HOUSEHOLD
 from fooddex.jobs import job
 from fooddex.models import ItemType, ListEntry, Place, Product, Reminder, ReminderSettings, StockItem, User
 
@@ -237,6 +238,11 @@ def serialize_settings(cfg: ReminderSettings) -> dict:
 def make_reminders(s: Session, now: datetime) -> None:
     """Every member's reminders, kept fresh; old put-away and resolved ones go."""
     tz = ZoneInfo(Settings().timezone)
-    for uid in s.scalars(select(User.id)):
-        refresh(s, uid, now, tz)
+    # Each member sees only their own household's stock: scope the session to it while refreshing.
+    try:
+        for uid, hid in s.execute(select(User.id, User.household_id)).all():
+            s.info[HOUSEHOLD] = hid
+            refresh(s, uid, now, tz)
+    finally:
+        s.info.pop(HOUSEHOLD, None)
     s.execute(delete(Reminder).where(Reminder.resolved_at.is_not(None), Reminder.resolved_at < now - KEEP))

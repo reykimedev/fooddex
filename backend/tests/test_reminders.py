@@ -103,26 +103,26 @@ def test_quiet_hours_and_daily_digest(app, client, fridge):
     bull = client.post("/api/products", json={"name": "Red Bull"}).get_json()
     can = client.post("/api/stock", json={"product_id": bull["id"], "place_id": fridge["id"]}).get_json()
     client.post(f"/api/stock/{can['id']}/use", json={})
-    with db.session() as s:
+    with db.session(1) as s:
         me = s.query(User).one().id
         cfg = reminders.settings_of(s, me)
         cfg.quiet_from, cfg.quiet_until = "22:00", "07:00"
-    with db.session() as s:
+    with db.session(1) as s:
         assert reminders.notify(s, me, at(1, 23), ZURICH)["reminders"] == []  # quiet: it waits
-    with db.session() as s:
+    with db.session(1) as s:
         assert [r["title"] for r in reminders.notify(s, me, at(2, 7, 5), ZURICH)["reminders"]] == ["Red Bull"]
 
-    with db.session() as s:
+    with db.session(1) as s:
         cfg = reminders.settings_of(s, me)
         cfg.digest_at, cfg.last_digest_at = "08:00", at(2, 7, 30)
-    with db.session() as s:
+    with db.session(1) as s:
         assert reminders.notify(s, me, at(2, 7, 50), ZURICH) == {"reminders": [], "digest": None}
-    with db.session() as s:
+    with db.session(1) as s:
         d = reminders.notify(s, me, at(2, 8, 1), ZURICH)["digest"]
         assert d["total"] == 1 and d["counts"]["out"] == 1 and d["top"][0]["title"] == "Red Bull"
-    with db.session() as s:
+    with db.session(1) as s:
         assert reminders.notify(s, me, at(2, 12), ZURICH)["digest"] is None  # once a day
-    with db.session() as s:
+    with db.session(1) as s:
         assert reminders.notify(s, me, at(3, 8, 0), ZURICH)["digest"] is not None
 
 
@@ -142,11 +142,11 @@ def test_the_job_keeps_everyones_reminders(app, client, fridge):
     client.post(f"/api/stock/{can['id']}/use", json={})
     now = datetime.now(UTC)
     assert jobs.run_due(db, ZURICH, now, {"reminders": jobs.JOBS["reminders"]}) == ["reminders"]
-    with db.session() as s:
+    with db.session(1) as s:
         row = s.query(Reminder).one()
         assert (row.kind, row.title, row.resolved_at) == ("out", "Red Bull", None)
         row.resolved_at = now - timedelta(days=40)
     client.post("/api/stock", json={"product_id": bull["id"], "place_id": fridge["id"]})
     jobs.run_due(db, ZURICH, now + timedelta(minutes=15), {"reminders": jobs.JOBS["reminders"]})
-    with db.session() as s:
+    with db.session(1) as s:
         assert s.query(Reminder).count() == 0  # resolved long ago: gone
