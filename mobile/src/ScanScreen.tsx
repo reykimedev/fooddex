@@ -10,6 +10,7 @@ import { api } from './api';
 import { CheckPanel, CheckResults } from './CheckPanel';
 import { AddPhoto, NewProductForm } from './NewProduct';
 import { useNav } from './nav';
+import { ShareOff } from './ShareOff';
 import { FillPicker } from './StockSheet';
 import { Button, Choice, Field, Glyph, Icon, IconButton, Note, s, Stepper, Text, useKeyboardHeight } from './ui';
 
@@ -383,6 +384,7 @@ function FoundPanel({ product, source, action, onAction, placeId, onLabel, onDon
         <IconButton glyph="close" label={t('common.close')} onPress={onCancel} size={36} />
       </View>
       <AddPhoto product={product} />
+      <ShareOff product={product} />
       <Segmented value={action} onChange={(a) => (a === 'label' ? onLabel() : onAction(a))}
         options={[['add', t('scan.mode.add')], ['use', t('scan.mode.use')], ['label', t('scan.mode.label')]] as ['add' | 'use' | 'label', string][]} />
       {action === 'add' && (

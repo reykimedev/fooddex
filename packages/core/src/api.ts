@@ -12,6 +12,7 @@ import { CustomTypeExport } from './types.ts';
 import { AddressResult, Brand, OnlyHere, StoreRule, WhereToGet, type RuleInput } from './types.ts';
 import { Category } from './types.ts';
 import { HistoryEntry } from './history.ts';
+import { OffShareFields, OffSharePreview, OffShareResult } from './offShare.ts';
 
 /** What the item screen can change on a product (everything Open Food Facts filled in is editable). */
 type ProductPatch = Partial<
@@ -149,6 +150,11 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     createProduct: (p: Partial<Product> & { name: string }) => call(Product, 'POST', '/products', p),
     byBarcode: (code: string) =>
       call(Product.extend({ found: z.enum(['local', 'open_food_facts']) }), 'GET', `/products/barcode/${code}`),
+    /** What sharing with Open Food Facts would send. Looking sends nothing. */
+    offSharePreview: (id: number) => call(OffSharePreview, 'GET', `/products/${id}/off-share`),
+    /** Send it: only with the member's confirm and the exact fields they saw (else 409 `changed`). */
+    offShare: (id: number, fields: OffShareFields, lang: string) =>
+      call(OffShareResult, 'POST', `/products/${id}/off-share`, { confirm: true, fields, lang }),
     // Product history: what the household has had, ratings, taste notes, never-buy. Online only.
     history: (q = '', o: { never_buy?: boolean } = {}) =>
       call(z.array(HistoryEntry), 'GET', `/history?q=${encodeURIComponent(q)}${o.never_buy ? '&never_buy=1' : ''}`),

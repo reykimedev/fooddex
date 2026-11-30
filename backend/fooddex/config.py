@@ -12,6 +12,13 @@ class Settings(BaseSettings):
     off_base_url: str = "https://world.openfoodfacts.org"
     # The Swiss Open Food Facts products shipped with Fooddex answer scans first, without the network.
     off_builtin: bool = True
+    # Sharing a hand-made product back to Open Food Facts: off unless switched on, and only when a member
+    # taps Share and confirms. Posts go under this Open Food Facts account. Dry run sends nothing.
+    off_share_enabled: bool = False
+    off_share_base_url: str = "https://world.openfoodfacts.org"
+    off_share_user: str | None = None
+    off_share_password: str | None = None
+    off_share_dry_run: bool = False
     # Products the household keeps on hand are flagged "use soon" this many days before expiry.
     use_soon_days: int = 3
     static_dir: str | None = None
