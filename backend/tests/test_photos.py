@@ -3,6 +3,7 @@ import io
 import pytest
 
 from fooddex.config import Settings
+from tests.conftest import TEST_DB
 
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
 
@@ -13,7 +14,7 @@ def app(tmp_path):
 
     return create_app(
         Settings(
-            database_url="sqlite://",
+            database_url=TEST_DB,
             off_enabled=False,
             off_builtin=False,
             open_prices_enabled=False,

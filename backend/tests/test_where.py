@@ -8,7 +8,7 @@ import pytest
 from fooddex import create_app, geocode
 from fooddex.config import Settings
 from fooddex.models import StoreRule
-from tests.conftest import OWNER
+from tests.conftest import OWNER, TEST_DB
 
 
 @pytest.fixture()
@@ -154,9 +154,7 @@ def e_uid(client, eid):
 
 
 def test_builtin_brands_and_migros_alcohol_rule():
-    app = create_app(
-        Settings(database_url="sqlite://", off_enabled=False, open_prices_enabled=False), create_tables=True
-    )
+    app = create_app(Settings(database_url=TEST_DB, off_enabled=False, open_prices_enabled=False), create_tables=True)
     c = app.test_client()
     c.environ_base["HTTP_X_FOODDEX"] = "1"
     assert c.post("/api/auth/setup", json=OWNER).status_code == 201
