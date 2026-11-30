@@ -68,7 +68,7 @@ def test_never_here_and_out_today_at_one_branch(client, shops):
     assert groups(client, shops["list"], bahnhof)["Out of stock today"][0] == "out_today"
     # Out of stock is forgotten after a while.
     app = client.application
-    with app.extensions["fooddex_db"].session() as s:
+    with app.extensions["fooddex_db"].session(1) as s:
         s.get(StoreRule, rid["id"]).created_at = datetime.now(UTC) - timedelta(hours=13)
     assert "Oat milk" in groups(client, shops["list"], bahnhof)["Dairy"][1]
 
@@ -76,7 +76,7 @@ def test_never_here_and_out_today_at_one_branch(client, shops):
 def test_chain_never_by_category_follows_to_branches(client, shops):
     client.post("/api/rules", json={"chain_id": shops["migros"]["id"], "kind": "never", "off_tag": "en:beers"})
     beer = client.post("/api/products", json={"name": "Lager", "category": "Drinks"}).get_json()
-    with client.application.extensions["fooddex_db"].session() as s:
+    with client.application.extensions["fooddex_db"].session(1) as s:
         from fooddex.models import Product
 
         s.get(Product, beer["id"]).off_categories = ["en:beverages", "en:beers"]
@@ -166,7 +166,7 @@ def test_builtin_brands_and_migros_alcohol_rule():
     assert "en:alcoholic-beverages" in {r["off_tag"] for r in never if r["kind"] == "never"}
     # A scanned Naturaplan product finds the built-in brand by its Open Food Facts tag.
     p = c.post("/api/products", json={"name": "Bio Milch", "brand": "Coop Naturaplan Bio"}).get_json()
-    with app.extensions["fooddex_db"].session() as s:
+    with app.extensions["fooddex_db"].session(1) as s:
         from fooddex.models import Product
 
         prod = s.get(Product, p["id"])

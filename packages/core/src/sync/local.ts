@@ -19,6 +19,7 @@ import type {
   StoreRule,
   UseResult,
 } from '../types.ts';
+import { collator } from '../listLook.ts';
 import { openedUseBy, useBy } from '../opened.ts';
 import { offDetails } from '../types.ts';
 import type { ActionData, ActionType } from './actions.ts';
@@ -54,7 +55,9 @@ function uidFor(t: Tables, table: TableName, id: number): string {
 
 const byPosition = <T extends { position: number; id?: number | null }>(a: T, b: T) =>
   a.position - b.position || (a.id ?? 1e12) - (b.id ?? 1e12);
-const byName = <T extends { name: string }>(a: T, b: T) => a.name.localeCompare(b.name);
+// One shared collator: localeCompare sets up a new one per call on Android, slow over the whole catalog.
+const compare = collator();
+const byName = <T extends { name: string }>(a: T, b: T) => compare(a.name, b.name);
 const byExpiry = (a: StockRow, b: StockRow) => (a.expires_on ?? '9999').localeCompare(b.expires_on ?? '9999');
 
 export type OfflineOptions = {
@@ -149,7 +152,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       icon: p.icon, colour: p.colour as Favourite['colour'], unit: null, in_stock: inStock(t, p.uid),
       on_list: open.some((e) => e.product_uid === p.uid || (p.type_uid != null && e.type_uid === p.type_uid)),
     }));
-    return [...types, ...products].sort((a, b) => a.name_en.toLowerCase().localeCompare(b.name_en.toLowerCase()));
+    return [...types, ...products].sort((a, b) => compare(a.name_en.toLowerCase(), b.name_en.toLowerCase()));
   };
   const inStock = (t: Tables, uid: string) =>
     Object.values(t.stock).filter((s) => s.product_uid === uid).reduce((n, s) => n + s.quantity, 0);
@@ -244,7 +247,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     ...typeOut(t, x),
     products: Object.values(t.products).filter((p) => p.type_uid === x.uid).sort(byName).map((p) => productOut(t, p)),
   });
-  const byType = (a: TypeRow, b: TypeRow) => a.category.localeCompare(b.category) || a.name_de.localeCompare(b.name_de);
+  const byType = (a: TypeRow, b: TypeRow) => compare(a.category, b.category) || compare(a.name_de, b.name_de);
   /** As services.open_twice: open batches of one product, or of one item type, open more than once. */
   const openTwice = (t: Tables): StockRow[][] => {
     const groups = new Map<string, StockRow[]>();

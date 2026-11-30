@@ -28,7 +28,27 @@ def new_uid() -> str:
     return str(uuid4())
 
 
-class Synced:
+class Household(Base):
+    """A home whose members share places, stock, lists and stores. One server can hold many.
+
+    Each household has its own copy of the starter data (items, categories, chains, brands), added when it
+    is made; nothing it writes is seen by another household (scoping: fooddex.db).
+    """
+
+    __tablename__ = "households"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), default="Home")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Owned:
+    """A row that belongs to one household. Queries in a household's session only see its own rows,
+    and new rows get its id (fooddex.db)."""
+
+    household_id: Mapped[int] = mapped_column(ForeignKey("households.id", ondelete="CASCADE"), index=True)
+
+
+class Synced(Owned):
     """A row the apps keep a copy of for offline use (fooddex.sync).
 
     `uid` names the row everywhere, also before the server has seen it (the phone makes it when offline).
@@ -43,6 +63,8 @@ class Place(Synced, Base):
     """A fridge, a shelf or a labelled box. Boxes sit inside a place (parent)."""
 
     __tablename__ = "places"
+    # Unique within a household.
+    __table_args__ = (UniqueConstraint("household_id", "label_code", name="uq_places_household_label_code"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(80))
     kind: Mapped[str] = mapped_column(String(20), default="place")  # place | box
@@ -50,7 +72,7 @@ class Place(Synced, Base):
     icon: Mapped[str] = mapped_column(String(40), default="jar")
     colour: Mapped[str] = mapped_column(String(20), default="mint")
     # Printed QR code or NFC tag on a box; scanning it opens the box.
-    label_code: Mapped[str | None] = mapped_column(String(64), unique=True)
+    label_code: Mapped[str | None] = mapped_column(String(64))
     check_every_days: Mapped[int | None] = mapped_column(Integer)
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     position: Mapped[int] = mapped_column(Integer, default=0)
@@ -64,8 +86,10 @@ class ItemType(Synced, Base):
     """
 
     __tablename__ = "item_types"
+    # Unique within a household.
+    __table_args__ = (UniqueConstraint("household_id", "key", name="uq_item_types_household_key"),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    key: Mapped[str | None] = mapped_column(String(60), unique=True)
+    key: Mapped[str | None] = mapped_column(String(60))
     name_en: Mapped[str] = mapped_column(String(80))
     name_de: Mapped[str] = mapped_column(String(80))
     category: Mapped[str] = mapped_column(String(60), default="Other")
@@ -105,9 +129,11 @@ class ItemType(Synced, Base):
 
 class Product(Synced, Base):
     __tablename__ = "products"
+    # Unique within a household.
+    __table_args__ = (UniqueConstraint("household_id", "barcode", name="uq_products_household_barcode"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(160))
-    barcode: Mapped[str | None] = mapped_column(String(32), unique=True, index=True)
+    barcode: Mapped[str | None] = mapped_column(String(32), index=True)
     brand: Mapped[str | None] = mapped_column(String(120))
     category: Mapped[str] = mapped_column(String(60), default="Other")
     icon: Mapped[str | None] = mapped_column(String(40))
@@ -176,7 +202,7 @@ class StockItem(Synced, Base):
     place: Mapped[Place] = relationship()
 
 
-class ProductHistory(Base):
+class ProductHistory(Owned, Base):
     """A product the household has had, kept apart from stock: having a history entry says nothing about stock.
 
     Made the first time a product is put in stock, ticked off a list, rated or flagged (and, for products
@@ -202,7 +228,7 @@ class ProductHistory(Base):
     )
 
 
-class ProductRating(Base):
+class ProductRating(Owned, Base):
     """One household member's own rating (1-5) and short taste note on a product. Both are optional."""
 
     __tablename__ = "product_ratings"
@@ -251,11 +277,16 @@ class StoreChain(Synced, Base):
     """Migros, Coop, IKEA: the aisles every branch starts from."""
 
     __tablename__ = "store_chains"
+    # Unique within a household.
+    __table_args__ = (
+        UniqueConstraint("household_id", "name", name="uq_store_chains_household_name"),
+        UniqueConstraint("household_id", "builtin_key", name="uq_store_chains_household_builtin_key"),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(80), unique=True)
+    name: Mapped[str] = mapped_column(String(80))
     colour: Mapped[str] = mapped_column(String(20), default="mint")
     # Set on the chains Fooddex ships (fooddex/stores_ch.json): "migros", "coop", ... None for the household's own.
-    builtin_key: Mapped[str | None] = mapped_column(String(40), unique=True)
+    builtin_key: Mapped[str | None] = mapped_column(String(40))
     # supermarket | discounter | convenience | department | drugstore | diy | online | specialty
     kind: Mapped[str] = mapped_column(String(20), default="supermarket", server_default="supermarket")
     # Its shop on the web, for "check on their site" (search URL; {q} is replaced by the item).
@@ -338,7 +369,7 @@ class ListEntry(Synced, Base):
     product: Mapped[Product | None] = relationship()
 
 
-class User(Base):
+class User(Owned, Base):
     """A household member. The first one (owner) is created at setup; others join by invite link."""
 
     __tablename__ = "users"
@@ -364,7 +395,7 @@ class AuthSession(Base):
     user: Mapped[User] = relationship()
 
 
-class Invite(Base):
+class Invite(Owned, Base):
     __tablename__ = "invites"
     id: Mapped[int] = mapped_column(primary_key=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
@@ -385,16 +416,16 @@ class JobRun(Base):
 
 
 class SyncState(Base):
-    """One row: the household change counter. Writers lock it, so revs become visible in order."""
+    """One row per household: its change counter. Writers lock it, so revs become visible in order."""
 
     __tablename__ = "sync_state"
-    id: Mapped[int] = mapped_column(primary_key=True)
+    household_id: Mapped[int] = mapped_column(ForeignKey("households.id", ondelete="CASCADE"), primary_key=True)
     rev: Mapped[int] = mapped_column(Integer, default=0)
     # Tombstones up to this rev are gone; a phone that last synced before it reloads everything.
     purged_rev: Mapped[int] = mapped_column(Integer, default=0)
 
 
-class SyncTombstone(Base):
+class SyncTombstone(Owned, Base):
     """A deleted synced row, kept for a while so every phone learns about the delete."""
 
     __tablename__ = "sync_tombstones"
@@ -404,7 +435,7 @@ class SyncTombstone(Base):
     deleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
-class SyncAlias(Base):
+class SyncAlias(Owned, Base):
     """A uid a phone made that the server merged into an existing row (two people added "Milk")."""
 
     __tablename__ = "sync_aliases"
@@ -413,7 +444,7 @@ class SyncAlias(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
-class SyncAction(Base):
+class SyncAction(Owned, Base):
     """A queued change a phone sent, kept so a resend after a lost answer is not applied twice."""
 
     __tablename__ = "sync_actions"
@@ -424,7 +455,7 @@ class SyncAction(Base):
     applied_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
 
 
-class Price(Base):
+class Price(Owned, Base):
     """One price the household saw: an estimate, never a fixed price. Prices differ per store."""
 
     __tablename__ = "prices"
@@ -470,6 +501,19 @@ class OpenPriceFetch(Base):
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class OffProduct(Base):
+    """What Open Food Facts said about a barcode, shared by every household on the server.
+
+    A scan copies it into the household's own product, so a household's fixes never change it. Only the
+    server writes it (fooddex.off_cache). `info` is None when Open Food Facts didn't know the barcode.
+    """
+
+    __tablename__ = "off_products"
+    barcode: Mapped[str] = mapped_column(String(32), primary_key=True)
+    info: Mapped[dict | None] = mapped_column(JSON)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class Category(Synced, Base):
     """A category items group and sort under: Dairy, Drinks, or one the household made.
 
@@ -480,8 +524,10 @@ class Category(Synced, Base):
     """
 
     __tablename__ = "categories"
+    # Unique within a household.
+    __table_args__ = (UniqueConstraint("household_id", "key", name="uq_categories_household_key"),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    key: Mapped[str] = mapped_column(String(60), unique=True)
+    key: Mapped[str] = mapped_column(String(60))
     name_en: Mapped[str] = mapped_column(String(60))
     name_de: Mapped[str] = mapped_column(String(60))
     icon: Mapped[str | None] = mapped_column(String(40))
@@ -494,10 +540,13 @@ class Category(Synced, Base):
     customised: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
-class BuiltinChainSeen(Base):
+class BuiltinChainSeen(Owned, Base):
     """A built-in chain that was added once. Deleting it then sticks: updates never bring it back."""
 
     __tablename__ = "builtin_chains_seen"
+    household_id: Mapped[int] = mapped_column(
+        ForeignKey("households.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
     key: Mapped[str] = mapped_column(String(40), primary_key=True)
     added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
@@ -506,12 +555,17 @@ class Brand(Synced, Base):
     """A brand on the pack (Naturaplan, M-Classic). Its store rules say where its products are sold."""
 
     __tablename__ = "brands"
+    # Unique within a household.
+    __table_args__ = (
+        UniqueConstraint("household_id", "name", name="uq_brands_household_name"),
+        UniqueConstraint("household_id", "builtin_key", name="uq_brands_household_builtin_key"),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(120), unique=True)
+    name: Mapped[str] = mapped_column(String(120))
     # Open Food Facts brands tag ("naturaplan"), how scanned products find their brand.
     off_tag: Mapped[str | None] = mapped_column(String(120), index=True)
     # Set on the brands Fooddex ships (fooddex/brands_ch.json).
-    builtin_key: Mapped[str | None] = mapped_column(String(40), unique=True)
+    builtin_key: Mapped[str | None] = mapped_column(String(40))
 
 
 class StoreRule(Synced, Base):
@@ -536,7 +590,7 @@ class StoreRule(Synced, Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
-class Purchase(Base):
+class Purchase(Owned, Base):
     """Something ticked off in a store: where it was bought, for "where to get it"."""
 
     __tablename__ = "purchases"

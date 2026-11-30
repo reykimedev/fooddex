@@ -13,7 +13,7 @@ const LONG = 170;
  * A row you can swipe on the phone (#151): right for `right`, left for `left`, and further left for
  * `longLeft`. The action shows behind the row as it moves. Only horizontal drags are taken, so the
  * list still scrolls. In the browser the row stays still: it has buttons and right-click there.
- * Every action must also have a button, for TalkBack.
+ * Each action is also an accessibility action, for TalkBack.
  */
 export function SwipeRow({ children, right, left, longLeft }: { children: ReactNode; right?: SwipeAction; left?: SwipeAction; longLeft?: SwipeAction }) {
   const [x] = useState(() => new Animated.Value(0));
@@ -43,6 +43,8 @@ export function SwipeRow({ children, right, left, longLeft }: { children: ReactN
   if (Platform.OS === 'web' || (!right && !left && !longLeft)) return <>{children}</>;
   const shown = dx > 0 ? right : dx <= -LONG && longLeft ? longLeft : dx < 0 ? (left ?? longLeft) : undefined;
   const armed = dx >= ARM || dx <= -ARM;
+  // TalkBack can't swipe a row: the same actions are offered as accessibility actions.
+  const acts = [right, left, longLeft].filter((a): a is SwipeAction => !!a);
   return (
     <View style={{ overflow: 'hidden' }}>
       {shown && (
@@ -52,7 +54,8 @@ export function SwipeRow({ children, right, left, longLeft }: { children: ReactN
           <Text style={{ color: armed ? dark.ink : shown.colour, fontWeight: '700', fontSize: 13 }}>{shown.label}</Text>
         </View>
       )}
-      <Animated.View {...pan.panHandlers} style={{ transform: [{ translateX: x }], backgroundColor: dark.surface }}>
+      <Animated.View {...pan.panHandlers} accessibilityActions={acts.map((a, i) => ({ name: `swipe${i}`, label: a.label }))}
+        onAccessibilityAction={(e) => acts[Number(e.nativeEvent.actionName.slice(5))]?.run()} style={{ transform: [{ translateX: x }], backgroundColor: dark.surface }}>
         {children}
       </Animated.View>
     </View>
