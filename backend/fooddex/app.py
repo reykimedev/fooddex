@@ -37,6 +37,13 @@ def create_app(settings: Settings | None = None, create_tables: bool = False) ->
     auth.register(app)
     errors.register(app)
 
+    if cfg.jobs_enabled:
+        from zoneinfo import ZoneInfo
+
+        from fooddex import jobs
+
+        app.extensions["fooddex_jobs"] = jobs.start_worker(database, ZoneInfo(cfg.timezone))
+
     @app.get("/healthz")
     def healthz():
         return jsonify(status="ok")
