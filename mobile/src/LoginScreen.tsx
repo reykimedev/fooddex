@@ -72,7 +72,7 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
         : mode === 'join'
           ? await c.acceptInvite({ token: inviteToken(invite), username, display_name: name, password, client })
           : await c.login({ username, password, client });
-      await saveSession(address, r.token);
+      await saveSession(address, r.token, r.user);
       if (onWeb && linked) window.history.replaceState(null, '', '/');
       onSignedIn();
     } catch (e) {
