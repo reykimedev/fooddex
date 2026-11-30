@@ -32,6 +32,8 @@ interface Nav {
   /** Switch tab: the stack starts again from that tab. */
   tab: (t: Tab) => void;
   back: () => void;
+  /** Back to the screen at this place in the stack (a breadcrumb). */
+  popTo: (index: number) => void;
   replace: (r: Route) => void;
 }
 
@@ -63,6 +65,12 @@ export function NavProvider({ children }: { children: ReactNode }) {
     go: (r) => move((st) => [...st, r], 'push'),
     tab: (t) => move(() => (t === 'home' ? [{ name: 'home' }] : [{ name: 'home' }, { name: t } as Route]), 'push'),
     back,
+    popTo: (i) => {
+      const steps = stack.length - 1 - i;
+      if (steps <= 0) return;
+      if (web && (window.history.state?.stack?.length ?? 0) > steps) window.history.go(-steps);
+      else move((st) => st.slice(0, i + 1), 'replace');
+    },
     replace: (r) => move((st) => [...st.slice(0, -1), r], 'replace'),
   }), [stack, back, move]);
   useEffect(() => {
@@ -84,6 +92,19 @@ export function NavProvider({ children }: { children: ReactNode }) {
     return () => sub.remove();
   }, [stack, back]);
   return <Ctx.Provider value={nav}>{children}</Ctx.Provider>;
+}
+
+// The titles screens showed, by address, so breadcrumbs can name the screens below the current one.
+const titles = new Map<string, string>();
+
+/** Called by a screen's header with what it shows as its name. */
+export function rememberTitle(r: Route, title: string): void {
+  if (title && title !== '…') titles.set(pathOf(r), title);
+}
+
+/** The name a screen showed last, if it has been open. */
+export function titleOf(r: Route): string | undefined {
+  return titles.get(pathOf(r));
 }
 
 /** The browser address of a screen. */
