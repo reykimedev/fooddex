@@ -247,12 +247,21 @@ def test_lookup_keeps_the_details():
         ({"quantity": "500 g"}, (500.0, "g")),
         ({"quantity": "1,5 l"}, (1.5, "l")),
         ({"product_quantity": 265, "product_quantity_unit": "g"}, (265.0, "g")),
-        ({"quantity": "6 x 1,5 l"}, (None, None)),
+        ({"quantity": "6 x 1,5 l", "product_quantity": 9000, "product_quantity_unit": "ml"}, (1.5, "l")),
+        ({"quantity": "4 × 125 g"}, (125.0, "g")),
         ({"product_quantity": 1000}, (None, None)),
     ],
 )
 def test_package_size(product, size):
     assert off.package_size(product) == size
+
+
+@pytest.mark.parametrize(
+    ("quantity", "count"),
+    [("6 x 1,5 l", 6), ("4 × 125 g", 4), ("1 x 500 g", None), ("500 g", None), (None, None)],
+)
+def test_pack_count(quantity, count):
+    assert off.pack_count({"quantity": quantity}) == count
 
 
 @pytest.fixture()

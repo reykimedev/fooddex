@@ -125,6 +125,7 @@ def parse(p: dict) -> dict | None:
         "image_url": p.get("image_front_small_url"),
         "package_amount": amount,
         "package_unit": unit,
+        "pack_count": pack_count(p),
         "off_categories": tags,
         "labels": _tags(p.get("labels_tags")),
         "allergens": _tags(p.get("allergens_tags")),
@@ -201,8 +202,22 @@ def _tags(value) -> list[str]:
 UNITS = {"g": "g", "kg": "kg", "mg": "mg", "ml": "ml", "cl": "cl", "dl": "dl", "l": "l"}
 
 
+# A multipack quantity text: "6 x 1,5 l", "4 × 125 g".
+MULTIPACK = re.compile(r"\s*(\d+)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*(kg|mg|g|ml|cl|dl|l)\s*")
+
+
+def pack_count(p: dict) -> int | None:
+    """How many pieces a multipack holds ("6 x 1,5 l" -> 6); None for a single pack."""
+    m = MULTIPACK.fullmatch(str(p.get("quantity") or "").lower())
+    return int(m.group(1)) if m and 1 < int(m.group(1)) <= 1000 else None
+
+
 def package_size(p: dict) -> tuple[float | None, str | None]:
-    """1000 ml, 265 g: from product_quantity and its unit, else from a simple quantity text ("1 l", "500 g")."""
+    """1000 ml, 265 g: one piece of a multipack ("6 x 1,5 l" -> 1.5 l), else from product_quantity and its
+    unit, else from a simple quantity text ("1 l", "500 g").
+    """
+    if m := MULTIPACK.fullmatch(str(p.get("quantity") or "").lower()):
+        return float(m.group(2).replace(",", ".")), UNITS[m.group(3)]
     amount, unit = p.get("product_quantity"), str(p.get("product_quantity_unit") or "").lower()
     try:
         value = float(str(amount).replace(",", ".")) if amount not in (None, "") else None

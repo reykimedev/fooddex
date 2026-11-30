@@ -17,7 +17,7 @@ import { HistoryEntry } from './history.ts';
 type ProductPatch = Partial<
   Pick<
     Product,
-    | 'name' | 'category' | 'icon' | 'colour' | 'min_stock' | 'auto_list' | 'type_id' | 'package_amount' | 'package_unit'
+    | 'name' | 'category' | 'icon' | 'colour' | 'min_stock' | 'auto_list' | 'type_id' | 'package_amount' | 'package_unit' | 'pack_count'
     | 'labels' | 'allergens' | 'traces' | 'nutrition' | 'nutriscore' | 'nova' | 'storage' | 'form' | 'brand' | 'sold_anywhere'
   >
 >;

@@ -149,6 +149,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     type_name_en: (p.type_uid && t.types[p.type_uid]?.name_en) || null,
     package_amount: p.package_amount ?? null,
     package_unit: p.package_unit ?? null,
+    pack_count: p.pack_count ?? null,
     off_categories: p.off_categories ?? [],
     labels: p.labels ?? [],
     allergens: p.allergens ?? [],
@@ -418,6 +419,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
         labels: p.labels,
         package_amount: p.package_amount,
         package_unit: p.package_unit,
+        pack_count: p.pack_count,
       });
       return after((v) => productOut(v, v.products[uid]));
     },
