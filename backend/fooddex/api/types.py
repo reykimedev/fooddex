@@ -5,7 +5,7 @@ import re
 from flask import g, jsonify, request
 from sqlalchemy import String, cast, func, select
 
-from fooddex import schemas, serialize, services
+from fooddex import repeats, schemas, serialize, services  # noqa: F401  (repeats registers its job, #51)
 from fooddex.api import api, body, db
 from fooddex.api.inventory import _raise
 from fooddex.errors import ApiError, not_found

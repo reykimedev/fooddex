@@ -103,6 +103,11 @@ class ItemType(Synced, Base):
     # Restock by fill level: when all its products together, the open one counted by how full it is,
     # come to this percent of one package (20: the last bottle is a fifth full). 0: off (#92).
     min_fill: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Comes back on a schedule, not when stock runs out (#51): "bread every week", "water filter every
+    # 2 months". On `repeat_next` the job puts it on its list and moves the date on. `repeat_every` 0: off.
+    repeat_every: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    repeat_unit: Mapped[str] = mapped_column(String(5), default="week", server_default="week")  # day | week | month
+    repeat_next: Mapped[date | None] = mapped_column(Date)
     # On by default: when the last one of any kind is used, the type goes on the list.
     auto_list: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     list_id: Mapped[int | None] = mapped_column(ForeignKey("shopping_lists.id", ondelete="SET NULL"))
@@ -361,7 +366,7 @@ class ListEntry(Synced, Base):
     note: Mapped[str] = mapped_column(Text, default="")
     category: Mapped[str] = mapped_column(String(60), default="Other")
     done: Mapped[bool] = mapped_column(Boolean, default=False)
-    reason: Mapped[str] = mapped_column(String(20), default="manual")  # manual | used_up | restock
+    reason: Mapped[str] = mapped_column(String(20), default="manual")  # manual | used_up | restock | repeat
     # Only sold at this chain: shopping elsewhere, it waits in an "Only at ..." group at the end.
     chain_id: Mapped[int | None] = mapped_column(ForeignKey("store_chains.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

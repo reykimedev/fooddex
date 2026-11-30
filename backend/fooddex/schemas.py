@@ -9,6 +9,8 @@ Colour = Literal["mint", "lilac", "butter", "sky", "rose", "aqua", "green", "gre
 Form = Literal["fresh", "chilled", "frozen", "tinned", "dried"]
 # Units on the shopping list (stock uses the same names).
 Unit = Literal["pcs", "pack", "g", "kg", "ml", "l"]
+# How often an item comes back on the list (#51).
+RepeatUnit = Literal["day", "week", "month"]
 
 
 class In(BaseModel):
@@ -120,6 +122,9 @@ class TypeIn(In):
     tags: HouseTags = Field(default_factory=list)
     min_stock: float = Field(default=0, ge=0)
     min_fill: int = Field(default=0, ge=0, le=90)
+    repeat_every: int = Field(default=0, ge=0, le=12)
+    repeat_unit: RepeatUnit = "week"
+    repeat_next: date | None = None
     auto_list: bool = True
     list_id: int | None = None
 
@@ -135,6 +140,9 @@ class TypePatch(In):
     tags: HouseTags | None = None
     min_stock: float | None = Field(default=None, ge=0)
     min_fill: int | None = Field(default=None, ge=0, le=90)
+    repeat_every: int | None = Field(default=None, ge=0, le=12)
+    repeat_unit: RepeatUnit | None = None
+    repeat_next: date | None = None
     auto_list: bool | None = None
     # Days an opened package keeps; null: no rule.
     opened_days: int | None = Field(default=None, ge=1, le=3650)
@@ -409,6 +417,9 @@ class SyncTypeCreate(In):
     tags: HouseTags = Field(default_factory=list)
     min_stock: float = Field(default=0, ge=0)
     min_fill: int = Field(default=0, ge=0, le=90)
+    repeat_every: int = Field(default=0, ge=0, le=12)
+    repeat_unit: RepeatUnit = "week"
+    repeat_next: date | None = None
     auto_list: bool = True
     list_uid: Uid | None = None
 
@@ -424,6 +435,9 @@ class SyncTypeUpdate(In):
     tags: HouseTags | None = None
     min_stock: float | None = Field(default=None, ge=0)
     min_fill: int | None = Field(default=None, ge=0, le=90)
+    repeat_every: int | None = Field(default=None, ge=0, le=12)
+    repeat_unit: RepeatUnit | None = None
+    repeat_next: date | None = None
     auto_list: bool | None = None
     hidden: bool | None = None
     favourite: bool | None = None

@@ -127,6 +127,7 @@ def seed() -> None:
 def jobs() -> None:
     from zoneinfo import ZoneInfo
 
+    import fooddex.api  # noqa: F401  (reminders, repeats and the other jobs register on import)
     from fooddex.jobs import run_due
 
     cfg = Settings()
