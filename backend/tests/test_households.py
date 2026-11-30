@@ -114,7 +114,7 @@ def test_existing_data_becomes_household_one(tmp_path):
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.set_main_option("script_location", str(ROOT / "migrations"))
     cfg.set_main_option("sqlalchemy.url", url)
-    command.upgrade(cfg, "0019")
+    command.upgrade(cfg, "0020")
     engine = create_engine(url)
     with engine.begin() as conn:
         conn.exec_driver_sql(

@@ -4,15 +4,15 @@ The data already there becomes household 1 ("Home"). Keys that were unique on th
 (box label codes, item and category keys, barcodes, chain and brand names) become unique per household.
 The change counter (sync_state) and the built-in chains a household has seen are kept per household.
 
-Revision ID: 0020
-Revises: 0019
+Revision ID: 0021
+Revises: 0020
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0020"
-down_revision = "0019"
+revision = "0021"
+down_revision = "0020"
 branch_labels = None
 depends_on = None
 
