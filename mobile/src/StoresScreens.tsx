@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, View } from 'react-native';
 import { api } from './api';
+import { CatalogPicker } from './CatalogPicker';
 import { useNav } from './nav';
 import { BackHeader, Button, Card, Check, Choice, Empty, Field, Glyph, IconButton, Note, s, SectionTitle, Sheet, Text } from './ui';
 
@@ -288,9 +289,14 @@ function AislesEditor({ owner, aisles }: { owner: Owner; aisles: Aisle[] }) {
 function Placements({ owner, aisles, placements, inherited, chainName }: { owner: Owner; aisles: Aisle[]; placements: Placement[]; inherited: Placement[]; chainName?: string | null }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const [item, setItem] = useState('');
+  const [items, setItems] = useState<string[]>([]);
+  const [picking, setPicking] = useState(false);
   const [aisle, setAisle] = useState<string | null>(null);
-  const place = useMutation({ mutationFn: () => api.placeItem({ ...owner, item: item.trim(), aisle_name: aisle! }), onSuccess: () => { setItem(''); qc.invalidateQueries(); } });
+  // Several items at once, picked from the catalog (#96): each gets its own placement.
+  const place = useMutation({
+    mutationFn: () => Promise.all(items.map((item) => api.placeItem({ ...owner, item, aisle_name: aisle! }))),
+    onSuccess: () => { setItems([]); qc.invalidateQueries(); },
+  });
   const unplace = useMutation({ mutationFn: (pid: number) => api.unplaceItem(pid), onSuccess: () => qc.invalidateQueries() });
   const own = new Set(placements.map((p) => p.item));
   return (
@@ -316,11 +322,13 @@ function Placements({ owner, aisles, placements, inherited, chainName }: { owner
       )}
       {aisles.length > 0 ? (
         <Card>
-          <Field value={item} onChange={setItem} placeholder={t('stores.item')} />
+          <Button kind="quiet" icon="search" label={items.length ? items.join(', ') : t('stores.chooseItems')} onPress={() => setPicking(true)} />
           <Choice value={aisle} onChange={setAisle} options={aisles.map((a) => [a.name, a.name] as [string, string])} />
-          <Button label={t('stores.place')} disabled={!item.trim() || !aisle} onPress={() => place.mutate()} />
+          <Button label={t('stores.place')} disabled={!items.length || !aisle} onPress={() => place.mutate()} />
         </Card>
       ) : <Empty>{t('stores.noAisles')}</Empty>}
+      <CatalogPicker open={picking} onClose={() => setPicking(false)} multiple allowText title={t('stores.chooseItems')}
+        onPick={(picked) => setItems([...new Set([...items, ...picked.map((x) => x.name)])])} />
     </>
   );
 }
