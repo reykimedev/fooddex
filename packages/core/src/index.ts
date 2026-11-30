@@ -7,6 +7,7 @@ export * from './ingredients.ts';
 export * from './barcode.ts';
 export * from './location.ts';
 export * from './storeFilter.ts';
+export * from './sections.ts';
 export * from './places.ts';
 export * from './history.ts';
 export * from './catalog.ts';
