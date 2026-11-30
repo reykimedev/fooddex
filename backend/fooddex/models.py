@@ -243,7 +243,7 @@ class ProductRating(Owned, Base):
     user: Mapped["User"] = relationship()
 
 
-class OffShare(Base):
+class OffShare(Owned, Base):
     """A product a household member shared with Open Food Facts (opt-in, after seeing what is sent).
 
     One per product: what went out and when, so the app stops offering it. Online only.

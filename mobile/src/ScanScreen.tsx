@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Image, Keyboard, Platform, Pressable, ScrollView, View } from 'react-native';
+import { Image, Keyboard, PanResponder, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DatePicker } from './DatePicker';
 import { api } from './api';
@@ -19,18 +19,17 @@ import { Button, Choice, Field, Glyph, Icon, IconButton, Note, s, Stepper, Text,
 
 /** What the screen was opened for. The scan itself decides the rest. */
 type Mode = 'add' | 'use' | 'label' | 'check';
-type Tab = 'items' | 'check' | 'labels';
+type Tab = 'items' | 'check';
+const tabs: Tab[] = ['items', 'check'];
 type Action = 'add' | 'use';
 type Found =
   | { kind: 'product'; product: Product; source: 'local' | 'open_food_facts'; code: string }
   | { kind: 'unknown'; code: string }
   | { kind: 'check'; productId: number; entry?: HistoryEntry }
   | { kind: 'checkUnknown'; code: string }
-  | { kind: 'label'; code: string };
 type Message = { tone: 'mint' | 'butter' | 'rose'; text: string };
 
 const productCodes = ['ean13', 'ean8', 'upc_a', 'upc_e'] as const;
-const labelCodes = ['qr', 'code128', 'datamatrix', 'ean13', 'ean8'] as const;
 /** The "new box or place" chip in a place picker. */
 const web = Platform.OS === 'web';
 const NEW = -1;
@@ -38,10 +37,11 @@ const NEW = -1;
 const LAST_PLACE_KEY = 'scan.lastPlace';
 
 /**
- * Camera scanner (mockup "Scan"). "Items" scans products and then asks what to do: add, use up, or
- * use the code as a box label. "Check" scans or searches a product to see whether it is at home, what
- * the household thought of it and whether it is on never buy; it never adds anything. "Labels" scans box and place labels: a known one opens its box, a new
- * one is linked to a box or place, or to a new one.
+ * Camera scanner (mockup "Scan"). "Items" scans products and then asks what to do: add or use up.
+ * "Check" scans or searches a product to see whether it is at home, what the household thought of it and
+ * whether it is on never buy; it never adds anything. In both, a Fooddex label (our QR code, one per place
+ * or box) opens its place or box; other codes are not linked as labels (#185). The tabs sit at the bottom,
+ * in thumb reach, and a sideways swipe over the camera switches them.
  */
 export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; placeId?: number }) {
   const { t } = useTranslation();
@@ -50,7 +50,7 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
   const insets = useSafeAreaInsets();
   const typing = useKeyboardHeight() > 0;
   const [permission, requestPermission] = useCameraPermissions();
-  const [tab, setTab] = useState<Tab>(initial === 'label' ? 'labels' : initial === 'check' ? 'check' : 'items');
+  const [tab, setTab] = useState<Tab>(initial === 'label' || initial === 'check' ? 'check' : 'items');
   const [search, setSearch] = useState('');
   const [action, setAction] = useState<Action>(initial === 'use' ? 'use' : 'add');
   const [torch, setTorch] = useState(false);
@@ -83,27 +83,19 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
   const reset = () => { setFound(null); lastCode.current = null; };
   const done = (msg: Message) => { reset(); setMessage(msg); setCode(''); qc.invalidateQueries(); };
 
-  const linkHere = async (label: string) => {
-    const p = await api.updatePlace(placeId!, { label_code: label });
-    qc.invalidateQueries();
-    setMessage({ tone: 'mint', text: t('scan.labelLinked', { place: p.name }) });
-    setTimeout(() => nav.back(), 900);
-  };
-
   const lookup = async (barcode: string) => {
     if (busy.current) return;
     busy.current = true;
     setMessage(null);
     try {
-      // Opened from a box to give it a label: link the code straight away.
-      if (tab === 'labels' && placeId) return await linkHere(barcode);
-      // A label (or anything in the Labels tab) opens its box, or offers to link it.
-      if (tab === 'labels' || !/^\d{8,14}$/.test(barcode)) {
+      // Not a product code: one of our labels opens its place or box; anything else is not ours.
+      if (!/^\d{8,14}$/.test(barcode)) {
         try {
           const box = await api.placeByLabel(barcode);
           nav.replace({ name: 'place', id: box.id });
-        } catch {
-          setFound({ kind: 'label', code: barcode });
+        } catch (e) {
+          if (!(e instanceof ApiError && e.status === 404)) throw e;
+          setMessage({ tone: 'butter', text: t('scan.notOurLabel', { code: barcode }) });
         }
         return;
       }
@@ -138,14 +130,6 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
     }
   };
 
-  const asLabel = async (label: string) => {
-    if (placeId) {
-      try { await linkHere(label); } catch (e) { setMessage({ tone: 'rose', text: e instanceof ApiError ? e.message : t('common.error') }); }
-      return;
-    }
-    setFound({ kind: 'label', code: label });
-  };
-
   const onScan = (r: BarcodeScanningResult) => {
     if (found || manual) return;
     const data = r.data.trim();
@@ -168,26 +152,36 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
     lookup(data);
   };
 
+  const switchTab = (v: Tab) => { setTab(v); reset(); setMessage(null); };
+  // A sideways swipe over the camera goes to the other tab: left for Check, right for Items.
+  const tabRef = useRef(tab);
+  useEffect(() => { tabRef.current = tab; }, [tab]);
+  // eslint-disable-next-line react-hooks/refs -- the handler reads the ref only during a gesture, never while rendering
+  const [swipe] = useState(() => PanResponder.create({
+    onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > 24 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
+    onPanResponderRelease: (_e, g) => {
+      const i = tabs.indexOf(tabRef.current) + (g.dx < -60 ? 1 : g.dx > 60 ? -1 : 0);
+      const next = tabs[Math.max(0, Math.min(tabs.length - 1, i))];
+      if (next !== tabRef.current) { setTab(next); setFound(null); lastCode.current = null; setMessage(null); }
+    },
+  }));
   const camera = !web && permission?.granted;
   return (
     <View style={{ flex: 1, backgroundColor: '#0C0D0B' }}>
       {camera && (
         <CameraView style={{ position: 'absolute', inset: 0 } as never} facing="back" enableTorch={torch}
-          barcodeScannerSettings={{ barcodeTypes: [...(tab === 'labels' ? labelCodes : [...productCodes, 'qr'])] as never }}
+          barcodeScannerSettings={{ barcodeTypes: [...productCodes, 'qr'] as never }}
           onBarcodeScanned={found || manual ? undefined : onScan} />
       )}
-      {/* Top bar: close, Items / Labels, torch */}
-      <View style={{ paddingTop: insets.top + 10, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      {/* Top bar: close and torch; the tabs are at the bottom */}
+      <View style={{ paddingTop: insets.top + 10, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <IconButton glyph="close" label={t('common.close')} onPress={nav.back} />
-        <Segmented style={{ flex: 1, backgroundColor: 'rgba(21,22,19,0.85)' }} value={tab} role="tab"
-          onChange={(v) => { setTab(v); reset(); setMessage(null); }}
-          options={[['items', t('scan.tab.items')], ['check', t('scan.tab.check')], ['labels', t('scan.tab.labels')]]} />
         {!web && <IconButton glyph="torch" label={t('scan.torch')} light={torch} onPress={() => setTorch((v) => !v)} />}
       </View>
 
       {/* Viewfinder (hidden while typing or searching in Check, so the field and the results have room) */}
       {showViewfinder({ tab, found: !!found, manual, search, typing }) && (
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 18, paddingHorizontal: 30 }}>
+        <View {...swipe.panHandlers} style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 18, paddingHorizontal: 30 }}>
           {camera && (
             <View style={{ minHeight: 30, paddingHorizontal: 12, paddingVertical: 5, borderRadius: radii.chip, justifyContent: 'center',
               backgroundColor: read ? 'rgba(21,22,19,0.85)' : 'transparent' }} accessibilityLiveRegion="polite">
@@ -208,7 +202,7 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
           </Text>
           {permission && !permission.granted && !web && <Button small kind="light" label={t('scan.allowCamera')} onPress={requestPermission} />}
           {message && tab !== 'check' && <View style={{ alignSelf: 'stretch' }}><Note tone={message.tone}>{message.text}</Note></View>}
-          {tab !== 'check' && <Button small kind="quiet" icon="edit" label={t(tab === 'labels' ? 'scan.typeLabel' : 'scan.typeCode')} onPress={() => setManual(true)} />}
+          {tab !== 'check' && <Button small kind="quiet" icon="edit" label={t('scan.typeCode')} onPress={() => setManual(true)} />}
         </View>
       )}
 
@@ -226,8 +220,8 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
 
       {manual && !found && (
         <Sheet>
-          <Text style={s.h2}>{t(tab === 'labels' ? 'scan.typeLabel' : 'scan.typeCode')}</Text>
-          <Field value={code} onChange={setCode} placeholder={tab === 'labels' ? 'BOX-F2' : '7610000000000'} keyboard={tab === 'labels' ? 'default' : 'numeric'} autoFocus
+          <Text style={s.h2}>{t('scan.typeCode')}</Text>
+          <Field value={code} onChange={setCode} placeholder="7610000000000" keyboard="numeric" autoFocus
             onSubmit={() => code.trim() && lookup(code.trim())} />
           {message && <Note tone={message.tone}>{message.text}</Note>}
           <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -239,10 +233,10 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
 
       {found?.kind === 'product' && (
         <FoundPanel product={found.product} source={found.source} action={action} onAction={setAction} placeId={placeId}
-          onLabel={() => asLabel(found.code)} onDone={(text) => done({ tone: 'mint', text })} onCancel={reset} />
+          onDone={(text) => done({ tone: 'mint', text })} onCancel={reset} />
       )}
       {found?.kind === 'unknown' && (
-        <UnknownPanel barcode={found.code} onLabel={() => asLabel(found.code)} onCancel={reset} onRescan={() => { reset(); setManual(false); }}
+        <UnknownPanel barcode={found.code} onCancel={reset} onRescan={() => { reset(); setManual(false); }}
           onCreated={(p) => setFound({ kind: 'product', product: p, source: 'local', code: found.code })} />
       )}
       {found?.kind === 'check' && (
@@ -252,9 +246,20 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
         <CheckUnknownPanel code={found.code} onClose={reset}
           onAdded={(h) => setFound({ kind: 'check', productId: h.product.id, entry: h })} />
       )}
-      {found?.kind === 'label' && (
-        <LabelPanel code={found.code} onCancel={reset}
-          onLinked={(p) => done({ tone: 'mint', text: t('scan.labelLinked', { place: p.name }) })} />
+      {/* Items and Check at the bottom, in thumb reach (#185); hidden while a panel or the keyboard is up. */}
+      {!found && !manual && !typing && (
+        <View accessibilityRole="tablist" style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingTop: 8, paddingBottom: insets.bottom + 10, backgroundColor: 'rgba(12,13,11,0.9)' }}>
+          {tabs.map((k) => {
+            const on = k === tab;
+            return (
+              <Pressable key={k} onPress={() => switchTab(k)} accessibilityRole="tab" accessibilityState={{ selected: on }}
+                style={{ flex: 1, height: 56, borderRadius: radii.button, alignItems: 'center', justifyContent: 'center', gap: 2, backgroundColor: on ? dark.text : dark.surface }}>
+                <Glyph name={k === 'items' ? 'scan' : 'search'} size={20} color={on ? dark.ink : dark.text} />
+                <Text style={{ color: on ? dark.ink : dark.text, fontWeight: '700', fontSize: 12 }}>{t(`scan.tab.${k}`)}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
       )}
     </View>
   );
@@ -306,8 +311,8 @@ function newPlaceReady(n: NewPlace) {
   return !!n.name.trim() && (n.kind === 'place' || n.parent != null);
 }
 
-function createPlace(n: NewPlace, label_code?: string) {
-  return api.createPlace({ name: n.name.trim(), kind: n.kind, parent_id: n.kind === 'box' ? n.parent : null, ...(label_code ? { label_code } : {}) });
+function createPlace(n: NewPlace) {
+  return api.createPlace({ name: n.name.trim(), kind: n.kind, parent_id: n.kind === 'box' ? n.parent : null });
 }
 
 /** Name, box or place, and for a box the place it sits in. */
@@ -338,9 +343,9 @@ function useNewPlace(places: Place[] | undefined, placeId?: number) {
   return [value, setEdit as (n: NewPlace) => void] as const;
 }
 
-function FoundPanel({ product, source, action, onAction, placeId, onLabel, onDone, onCancel }: {
+function FoundPanel({ product, source, action, onAction, placeId, onDone, onCancel }: {
   product: Product; source: 'local' | 'open_food_facts'; action: Action; onAction: (a: Action) => void; placeId?: number;
-  onLabel: () => void; onDone: (msg: string) => void; onCancel: () => void;
+  onDone: (msg: string) => void; onCancel: () => void;
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -406,8 +411,7 @@ function FoundPanel({ product, source, action, onAction, placeId, onLabel, onDon
       </View>
       <AddPhoto product={product} />
       <ShareOff product={product} />
-      <Segmented value={action} onChange={(a) => (a === 'label' ? onLabel() : onAction(a))}
-        options={[['add', t('scan.mode.add')], ['use', t('scan.mode.use')], ['label', t('scan.mode.label')]] as ['add' | 'use' | 'label', string][]} />
+      <Segmented value={action} onChange={onAction} options={[['add', t('scan.mode.add')], ['use', t('scan.mode.use')]] as [Action, string][]} />
       {action === 'add' && (
         <>
           <Choice label={t('scan.location')} value={target} onChange={setWhere} options={placeOptions} />
@@ -424,37 +428,6 @@ function FoundPanel({ product, source, action, onAction, placeId, onLabel, onDon
       </View>
       {act.error && <Note tone="rose">{act.error instanceof ApiError ? act.error.message : t('common.error')}</Note>}
       <Text style={s.muted}>{t('scan.keepScanning')}</Text>
-    </Sheet>
-  );
-}
-
-/** A label code that is not linked yet: pick its box or place, or make a new one. */
-function LabelPanel({ code, onLinked, onCancel }: { code: string; onLinked: (p: Place) => void; onCancel: () => void }) {
-  const { t } = useTranslation();
-  const places = useQuery({ queryKey: ['places'], queryFn: api.places });
-  const all = places.data ?? [];
-  const [where, setWhere] = useState<number | null>(null);
-  const [draft, setDraft] = useNewPlace(places.data);
-  const target = where ?? (places.data && !all.length ? NEW : null);
-  const link = useMutation({
-    mutationFn: () => (target === NEW ? createPlace(draft, code) : api.updatePlace(target!, { label_code: code })),
-    onSuccess: onLinked,
-  });
-  const free = all.filter((p) => !p.label_code);
-  const options: [number, string][] = [...free.map((p) => [p.id, placeLabel(p, all)] as [number, string]), [NEW, t('scan.newPlace')]];
-  return (
-    <Sheet>
-      <View style={[s.row, { justifyContent: 'space-between' }]}>
-        <View style={{ flex: 1 }}>
-          <Text style={s.h2}>{t('scan.labelTitle')}</Text>
-          <Text style={s.muted}>{t('scan.labelHint', { code })}</Text>
-        </View>
-        <IconButton glyph="close" label={t('common.close')} onPress={onCancel} size={36} />
-      </View>
-      <Choice label={t('scan.labelFor')} value={target} onChange={setWhere} options={options} />
-      {target === NEW && <NewPlaceFields value={draft} onChange={setDraft} places={all} />}
-      {link.error && <Note tone="rose">{link.error instanceof ApiError ? link.error.message : t('common.error')}</Note>}
-      <Button label={t('scan.labelLink')} disabled={link.isPending || target == null || (target === NEW && !newPlaceReady(draft))} onPress={() => link.mutate()} />
     </Sheet>
   );
 }
@@ -481,8 +454,8 @@ function CheckUnknownPanel({ code, onAdded, onClose }: { code: string; onAdded: 
   );
 }
 
-function UnknownPanel({ barcode, onCreated, onLabel, onRescan, onCancel }: {
-  barcode: string; onCreated: (p: Product) => void; onLabel: () => void; onRescan: () => void; onCancel: () => void;
+function UnknownPanel({ barcode, onCreated, onRescan, onCancel }: {
+  barcode: string; onCreated: (p: Product) => void; onRescan: () => void; onCancel: () => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -497,7 +470,6 @@ function UnknownPanel({ barcode, onCreated, onLabel, onRescan, onCancel }: {
       <Text style={{ fontSize: 22, fontWeight: '700', letterSpacing: 2, textAlign: 'center' }}>{barcode}</Text>
       <Button kind="outline" icon="scan" label={t('scan.scanAgain')} onPress={onRescan} />
       <NewProductForm barcode={barcode} submitLabel={t('scan.createProduct')} onCreated={onCreated} />
-      <Button kind="quiet" icon="qr" label={t('scan.useAsLabel')} onPress={onLabel} />
     </Sheet>
   );
 }
