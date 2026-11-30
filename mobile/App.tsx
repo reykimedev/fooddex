@@ -18,6 +18,7 @@ import { NavProvider, tabOf, useNav, type Route, type Tab } from './src/nav';
 import { CheckScreen, PlaceScreen } from './src/PlaceScreen';
 import { ScanScreen } from './src/ScanScreen';
 import { SyncBar } from './src/SyncBar';
+import { useUpdateNotices } from './src/updates';
 import { CatalogScreen, TypeScreen } from './src/TypeScreen';
 import { LabelLinkScreen, LabelsScreen } from './src/LabelsScreen';
 import { BrandsScreen, ChainScreen, StoreScreen, StoresScreen } from './src/StoresScreens';
@@ -118,6 +119,7 @@ function useLiveUpdates(on: boolean) {
 
 function Screens({ onSignedOut }: { onSignedOut: () => void }) {
   const nav = useNav();
+  useUpdateNotices(() => nav.tab('account'));
   const r = nav.route;
   const typing = useKeyboardHeight() > 0;
   // The scanner places its own sheets above the keyboard.
