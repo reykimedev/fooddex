@@ -477,6 +477,19 @@ class OpenPriceFetch(Base):
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class OffProduct(Base):
+    """What Open Food Facts said about a barcode, shared by every household on the server.
+
+    A scan copies it into the household's own product, so a household's fixes never change it. Only the
+    server writes it (fooddex.off_cache). `info` is None when Open Food Facts didn't know the barcode.
+    """
+
+    __tablename__ = "off_products"
+    barcode: Mapped[str] = mapped_column(String(32), primary_key=True)
+    info: Mapped[dict | None] = mapped_column(JSON)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class Category(Synced, Base):
     """A category items group and sort under: Dairy, Drinks, or one the household made.
 

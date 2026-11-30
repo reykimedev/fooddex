@@ -5,7 +5,7 @@ from flask import jsonify, request
 from pydantic import BaseModel, Field
 from sqlalchemy import case, func, select
 
-from fooddex import history, off, off_builtin, schemas, serialize, services
+from fooddex import history, off_builtin, off_cache, schemas, serialize, services
 from fooddex.api import api, body, db, settings
 from fooddex.errors import ApiError, not_found
 from fooddex.models import ItemType, Place, Product, StockItem
@@ -214,7 +214,7 @@ def product_by_barcode(code: str):
         cfg = settings()
         info = off_builtin.lookup(code) if cfg.off_builtin else None
         if not info and cfg.off_enabled:
-            info = off.lookup(cfg.off_base_url, code)
+            info = off_cache.lookup(s, cfg.off_base_url, code)
         if not info:
             return jsonify({"found": None, "barcode": code}), 404
         p = Product(barcode=code, source="off", **info)

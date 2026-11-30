@@ -17,9 +17,11 @@ ROOT = Path(__file__).resolve().parent.parent
 OTHER = {"username": "nina", "display_name": "Nina", "password": "another long password"}
 
 # Tables that are not one household's: the households themselves, sign-in sessions (found by token before
-# the household is known), server jobs and the shared Open Prices data. list_stores links a household's
-# list to its stores and is reached only through them.
-NOT_OWNED = {"households", "auth_sessions", "job_runs", "open_prices", "open_price_fetches", "list_stores"}
+# the household is known), server jobs and the shared Open Prices and Open Food Facts data. list_stores
+# links a household's list to its stores and is reached only through them.
+NOT_OWNED = {
+    "households", "auth_sessions", "job_runs", "open_prices", "open_price_fetches", "off_products", "list_stores"
+}  # fmt: skip
 
 
 @pytest.fixture()
