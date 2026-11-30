@@ -11,7 +11,7 @@ import { ListTotal } from './types.ts';
 import { CustomTypeExport } from './types.ts';
 import { AddressResult, Brand, OnlyHere, StoreRule, WhereToGet, type RuleInput } from './types.ts';
 import { Category } from './types.ts';
-import { HistoryEntry } from './history.ts';
+import { HistoryEntry, StoreMatch } from './history.ts';
 
 /** What the item screen can change on a product (everything Open Food Facts filled in is editable). */
 type ProductPatch = Partial<
@@ -156,6 +156,9 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     checkProduct: (productId: number) => call(HistoryEntry, 'GET', `/history/product/${productId}`),
     /** Liked products due again by their usual gap, none at home or listed (#111). */
     buyAgain: () => call(z.array(Product), 'GET', '/history/buy-again'),
+    /** History products on sale at the store, or in an aisle the list walks; skips never-buy and listed (#112). */
+    storeMatch: (storeId: number, listId?: number) =>
+      call(z.array(StoreMatch), 'GET', `/history/store-match?store_id=${storeId}${listId ? `&list_id=${listId}` : ''}`),
     /** Into the history by hand: no stock, no rating. Already there: unchanged. */
     addToHistory: (productId: number) => call(HistoryEntry, 'POST', `/history/product/${productId}`),
     /** Products like this one the household has had (type, name, tags, ingredients), with ratings and never-buy. */

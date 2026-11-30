@@ -1,5 +1,5 @@
 import {
-  accents, ApiError, brand, type Aisle, categoryColour, dark, itemIcon, nearbyStores, radii, suggestIcon, type Colour, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
+  accents, ApiError, brand, type Aisle, categoryColour, dark, formatPrice, itemIcon, nearbyStores, radii, suggestIcon, type Colour, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
@@ -168,6 +168,7 @@ export function ListScreen() {
             <Text style={s.muted}>{l.store ? t('list.aisleOrder', { store: l.store.label }) : t('list.categoryOrder')}</Text>
           )}
           {l && open.length > 0 && <ListTotalLine listId={l.id} storeId={l.store?.id} />}
+          {l?.store && <StoreMatches list={l} store={l.store} />}
           {l && open.length === 0 && <Empty>{t('list.empty')}</Empty>}
 
           {done.length > 0 && (
@@ -432,6 +433,31 @@ function AddPanel({ list, text, onAdded, children }: { list: ListDetail | undefi
       )}
       {children}
     </ScrollView>
+  );
+}
+
+/**
+ * In a store: history products worth a look (#112), on sale here or in an aisle the list walks, so they are
+ * not forgotten. Tap adds one. Never-buy and listed ones never show; online only, and quiet when it fails.
+ */
+function StoreMatches({ list, store }: { list: ListDetail; store: Store }) {
+  const { t, i18n } = useTranslation();
+  const found = useQuery({ queryKey: ['history', 'store-match', store.id, list.id], queryFn: () => api.storeMatch(store.id, list.id), retry: false });
+  const add = useAdd(list, list.id);
+  if (!found.data?.length) return null;
+  return (
+    <View style={{ gap: 10, marginTop: 6 }}>
+      <Text style={label}>{t('list.worthALook').toUpperCase()}</Text>
+      <Grid>
+        {found.data.map(({ product: p, reason, aisle, amount_cents }) => {
+          const sale = reason === 'on_sale';
+          // On sale: the % badge says so, the line under the name gives the price.
+          const sub = sale ? (amount_cents != null ? formatPrice(amount_cents, 'CHF', i18n.language) : t('list.onSale')) : aisle ?? undefined;
+          const tile = { key: `m${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: lookColour(p), sub, badge: sale ? '%' : undefined };
+          return <TileView key={tile.key} tile={tile} dashed plus onPress={() => add.mutate({ name: p.name, category: p.category, product_id: p.id })} />;
+        })}
+      </Grid>
+    </View>
   );
 }
 
