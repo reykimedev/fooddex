@@ -1,0 +1,1 @@
+- Scanner: the viewfinder sits in the same place on Items and Check; it was lower on Check.
