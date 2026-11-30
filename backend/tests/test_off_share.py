@@ -1,0 +1,183 @@
+"""Opt-in share to Open Food Facts. Nothing here reaches Open Food Facts: the HTTP calls go to a mock."""
+
+import io
+
+import httpx
+import pytest
+
+from fooddex import off_share
+from fooddex.config import Settings
+
+JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
+
+
+@pytest.fixture()
+def app(tmp_path):
+    from fooddex import create_app
+
+    return create_app(
+        Settings(
+            database_url="sqlite://",
+            off_enabled=False,
+            off_builtin=False,
+            open_prices_enabled=False,
+            builtin_stores=False,
+            photo_dir=str(tmp_path / "photos"),
+            off_share_enabled=True,
+            off_share_base_url="https://off.test",
+            off_share_user="fooddex-app",
+            off_share_password="secret",
+        ),
+        create_tables=True,
+    )
+
+
+@pytest.fixture()
+def made(client):
+    """A product made by hand in the scanner, with brand, size and a photo."""
+    p = client.post(
+        "/api/products",
+        json={
+            "name": "Hafer Drink",
+            "barcode": "7612345678901",
+            "brand": "Bio Farm",
+            "package_amount": 1,
+            "package_unit": "l",
+        },
+    ).get_json()
+    client.post(f"/api/products/{p['id']}/photo", data={"photo": (io.BytesIO(JPEG), "p.jpg")})
+    return p
+
+
+@pytest.fixture()
+def off(monkeypatch):
+    """Records what would reach Open Food Facts; the product is unknown there."""
+    calls = []
+
+    def handler(request: httpx.Request):
+        calls.append(request)
+        if request.method == "GET":
+            return httpx.Response(404, json={"status": 0})
+        if request.url.path.endswith("product_jqm2.pl"):
+            return httpx.Response(200, json={"status": 1, "status_verbose": "fields saved"})
+        return httpx.Response(200, json={"status": "status ok"})
+
+    real = off_share.send
+
+    def send(*args, **kwargs):
+        return real(*args, client=httpx.Client(transport=httpx.MockTransport(handler)))
+
+    monkeypatch.setattr(off_share, "send", send)
+    return calls
+
+
+EXPECTED = {"barcode": "7612345678901", "name": "Hafer Drink", "brand": "Bio Farm", "quantity": "1 l"}
+
+
+def test_preview_shows_exactly_what_is_sent(client, made, off):
+    r = client.get(f"/api/products/{made['id']}/off-share").get_json()
+    assert r["enabled"] and r["ready"] and not r["dry_run"] and r["blocked"] is None
+    assert r["fields"] == EXPECTED
+    assert "/api/photos/" in r["photo_url"]
+    assert r["shared_at"] is None
+    assert off == []  # looking sends nothing
+
+
+def test_nothing_is_sent_without_confirming(client, made, off):
+    r = client.post(f"/api/products/{made['id']}/off-share", json={"fields": EXPECTED})
+    assert r.status_code == 422 and r.get_json()["error"]["code"] == "not_confirmed"
+    assert off == []
+
+
+def test_share_sends_fields_and_photo_once(client, made, off):
+    r = client.post(f"/api/products/{made['id']}/off-share", json={"confirm": True, "fields": EXPECTED, "lang": "de"})
+    assert r.status_code == 200, r.get_json()
+    out = r.get_json()
+    assert out["photo"] is True and out["preview"]["shared_at"]
+    check, fields, photo = off
+    assert check.method == "GET" and check.url.path == "/api/v2/product/7612345678901.json"
+    form = dict(httpx.QueryParams(fields.content.decode()))
+    assert form == {
+        "code": "7612345678901",
+        "user_id": "fooddex-app",
+        "password": "secret",
+        "lang": "de",
+        "product_name": "Hafer Drink",
+        "brands": "Bio Farm",
+        "quantity": "1 l",
+    }
+    assert photo.url.path == "/cgi/product_image_upload.pl" and b'name="imagefield"' in photo.content
+    assert b"front_de" in photo.content and JPEG in photo.content
+    # Shared once: the app stops offering it.
+    again = client.post(f"/api/products/{made['id']}/off-share", json={"confirm": True, "fields": EXPECTED})
+    assert again.status_code == 409 and again.get_json()["error"]["code"] == "already_shared"
+    assert client.get(f"/api/products/{made['id']}/off-share").get_json()["photo_sent"] is True
+
+
+def test_a_product_changed_since_the_preview_is_not_sent(client, made, off):
+    client.patch(f"/api/products/{made['id']}", json={"name": "Hafer Drink Barista"})
+    r = client.post(f"/api/products/{made['id']}/off-share", json={"confirm": True, "fields": EXPECTED})
+    assert r.status_code == 409 and r.get_json()["error"]["code"] == "changed"
+    assert off == []
+
+
+def test_products_open_food_facts_has_are_never_overwritten(client, made, monkeypatch):
+    sent = []
+
+    def handler(request):
+        sent.append(request)
+        return httpx.Response(200, json={"status": 1, "product": {"code": "7612345678901"}})
+
+    real = off_share.send
+    monkeypatch.setattr(
+        off_share, "send", lambda *a, **k: real(*a, client=httpx.Client(transport=httpx.MockTransport(handler)))
+    )
+    r = client.post(f"/api/products/{made['id']}/off-share", json={"confirm": True, "fields": EXPECTED})
+    assert r.status_code == 409 and r.get_json()["error"]["code"] == "already_on_off"
+    assert [q.method for q in sent] == ["GET"]
+    assert client.get(f"/api/products/{made['id']}/off-share").get_json()["shared_at"] is None
+
+
+def test_unreachable_open_food_facts_records_nothing(client, made, monkeypatch):
+    def handler(request):
+        raise httpx.ConnectError("offline")
+
+    real = off_share.send
+    monkeypatch.setattr(
+        off_share, "send", lambda *a, **k: real(*a, client=httpx.Client(transport=httpx.MockTransport(handler)))
+    )
+    r = client.post(f"/api/products/{made['id']}/off-share", json={"confirm": True, "fields": EXPECTED})
+    assert r.status_code == 502 and r.get_json()["error"]["code"] == "off_unreachable"
+    assert client.get(f"/api/products/{made['id']}/off-share").get_json()["shared_at"] is None
+
+
+def test_dry_run_sends_nothing(app, client, made, off):
+    cfg = app.extensions["fooddex_settings"]
+    cfg.off_share_dry_run, cfg.off_share_user, cfg.off_share_password = True, None, None
+    r = client.post(f"/api/products/{made['id']}/off-share", json={"confirm": True, "fields": EXPECTED})
+    assert r.status_code == 200
+    assert r.get_json()["dry_run"] is True and r.get_json()["sent"] == {**EXPECTED, "lang": "de"}
+    assert off == []
+    assert client.get(f"/api/products/{made['id']}/off-share").get_json()["shared_at"] is None
+
+
+def test_off_by_default_and_needs_an_account(app, client, made, off):
+    assert Settings().off_share_enabled is False
+    cfg = app.extensions["fooddex_settings"]
+    cfg.off_share_password = None
+    assert client.get(f"/api/products/{made['id']}/off-share").get_json()["ready"] is False
+    r = client.post(f"/api/products/{made['id']}/off-share", json={"confirm": True, "fields": EXPECTED})
+    assert r.get_json()["error"]["code"] == "off_share_not_set_up"
+    cfg.off_share_enabled = False
+    assert client.get(f"/api/products/{made['id']}/off-share").get_json()["enabled"] is False
+    r = client.post(f"/api/products/{made['id']}/off-share", json={"confirm": True, "fields": EXPECTED})
+    assert r.get_json()["error"]["code"] == "off_share_off"
+    assert off == []
+
+
+def test_only_hand_made_products_with_a_barcode(client, off):
+    loose = client.post("/api/products", json={"name": "Apples"}).get_json()
+    assert client.get(f"/api/products/{loose['id']}/off-share").get_json()["blocked"] == "no_barcode"
+    fields = {"barcode": None, "name": "Apples", "brand": None, "quantity": None}
+    r = client.post(f"/api/products/{loose['id']}/off-share", json={"confirm": True, "fields": fields})
+    assert r.status_code == 409 and off == []

@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,6 +14,13 @@ class Settings(BaseSettings):
     off_base_url: str = "https://world.openfoodfacts.org"
     # The Swiss Open Food Facts products shipped with Fooddex answer scans first, without the network.
     off_builtin: bool = True
+    # Sharing a hand-made product back to Open Food Facts: off unless switched on, and only when a member
+    # taps Share and confirms. Posts go under this Open Food Facts account. Dry run sends nothing.
+    off_share_enabled: bool = False
+    off_share_base_url: str = "https://world.openfoodfacts.org"
+    off_share_user: str | None = None
+    off_share_password: str | None = None
+    off_share_dry_run: bool = False
     # Products the household keeps on hand are flagged "use soon" this many days before expiry.
     use_soon_days: int = 3
     # Scheduled jobs (backups, reminders, clean-up) run in a background thread of the server (fooddex.jobs).
@@ -25,6 +34,9 @@ class Settings(BaseSettings):
     # Sign-in. Sessions slide: each use within the window extends them.
     session_days: int = 30
     invite_days: int = 7
+    # New households: "closed" (only the first owner at setup, then invite links) or "open" (anyone can sign up
+    # and gets a household of their own, for a server that hosts several households).
+    signup: Literal["closed", "open"] = "closed"
     # Set when Fooddex is served over HTTPS so the session cookie is never sent in clear text.
     secure_cookies: bool = False
     # Failed sign-ins allowed per address in 15 minutes.

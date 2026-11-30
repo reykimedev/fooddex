@@ -17,6 +17,7 @@ import { useTabSwipe } from './tabSwipe';
 import {
   BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, Pill, s, SectionTitle, Segmented, Sheet, Stepper, Text, useWide,
 } from './ui';
+import { ShareOff } from './ShareOff';
 import { TypePriceRange } from './TypePriceRange';
 import { ProductFilters, TagEditor, TagRow } from './CatalogFilters';
 
@@ -576,6 +577,7 @@ export function ProductDetails({ product: p }: { product: Product }) {
         <SoldAt product={p} />
         {p.source === 'off' && <Text style={[s.muted, { fontSize: 12 }]}>{t('details.source')}</Text>}
         {photos.length > 0 && <Text style={[s.muted, { fontSize: 12 }]}>{t('details.photoSource')}</Text>}
+        <ShareOff product={p} />
       </Card>
     </>
   );

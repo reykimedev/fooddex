@@ -11,6 +11,8 @@ import { ItemIdentity } from './ItemIdentity';
 import { useNav } from './nav';
 import { OpenedDays } from './OpenedDays';
 import { PriceCard } from './PriceCard';
+import { commitRemoval, RemoveForm } from './RemoveForm';
+import { SwipeRow, swipeColours } from './SwipeRow';
 import { useTabSwipe } from './tabSwipe';
 import { putOnList } from './toList';
 import { BatchPackages, batchSize, FillBar, OpenTwice, StockSheet } from './StockSheet';
@@ -55,6 +57,16 @@ export function ItemScreen({ id }: { id: number }) {
     onSuccess: (r) => { setAdded(r.added_to_list); setRated(r.suggest?.stars ?? null); refresh(); },
   });
   const listAgain = useMutation({ mutationFn: () => putOnList(id), onSuccess: refresh });
+  // Swipes on one batch (#151): right adds one to it, left uses one from it, far left asks to remove it.
+  const useFrom = useMutation({
+    mutationFn: (b: StockItem) => api.useStock(b.id, 1),
+    onSuccess: (r) => { setAdded(r.added_to_list); setRated(r.suggest?.stars ?? null); refresh(); },
+  });
+  const addTo = useMutation({
+    mutationFn: (b: StockItem) => api.addStock({ product_id: id, place_id: b.place_id, quantity: 1, unit: b.unit, expires_on: b.expires_on }),
+    onSuccess: () => { setAdded(null); refresh(); },
+  });
+  const [removing, setRemoving] = useState<StockItem | null>(null);
   const add = useMutation({
     mutationFn: () => {
       const target = first ?? null;
@@ -159,7 +171,11 @@ export function ItemScreen({ id }: { id: number }) {
               const bk = expiryKey(b.days_left);
               const bc = accents[expiryColour(b.days_left)];
               return [
-                <Pressable key={b.id} onPress={() => setBatch(b)} accessibilityRole="button" accessibilityHint={t('stock.edit')}
+                <SwipeRow key={b.id}
+                  right={{ label: t('place.swipeAdd'), glyph: 'plus', colour: swipeColours.add, run: () => addTo.mutate(b) }}
+                  left={b.quantity > 0 ? { label: t('place.swipeUse'), glyph: 'minus', colour: swipeColours.use, run: () => useFrom.mutate(b) } : undefined}
+                  longLeft={{ label: t('place.swipeRemove'), glyph: 'trash', colour: swipeColours.remove, run: () => setRemoving(b) }}>
+                <Pressable onPress={() => setBatch(b)} accessibilityRole="button" accessibilityHint={t('stock.edit')}
                   style={[s.row, { paddingVertical: 11, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
                   <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: b.days_left !== null ? bc : dark.faint }} />
                   <View style={{ flex: 1 }}>
@@ -170,7 +186,8 @@ export function ItemScreen({ id }: { id: number }) {
                     <Text style={{ color: dark.muted, fontSize: 13 }}>{b.place_name}</Text>
                     <FillBar percent={b.fill_percent} />
                   </View>
-                </Pressable>,
+                </Pressable>
+                </SwipeRow>,
                 <BatchPackages key={`p${b.id}`} item={b} onPress={() => setBatch(b)} />,
               ];
             })}
@@ -203,6 +220,10 @@ export function ItemScreen({ id }: { id: number }) {
       </ScrollView>
       </View>
       <ItemSheet product={p} open={editing} onClose={() => setEditing(false)} />
+      <Sheet open={removing !== null} onClose={() => setRemoving(null)}>
+        {removing && <RemoveForm place={removing.place_name} items={[removing]}
+          onDone={(r) => { setRemoving(null); if (r) void commitRemoval(r).finally(refresh); }} />}
+      </Sheet>
       <StockSheet item={batch} onClose={() => setBatch(null)} onOpenPlace={batch ? ((placeId) => () => nav.go({ name: 'place', id: placeId }))(batch.place_id) : undefined} />
       <TypePicker open={picking} onClose={() => setPicking(false)} initial={(i18n.language.startsWith('de') ? p.type_name_de : p.type_name_en) ?? p.name.replace(/\s*\d.*$/, '')} onPick={(x) => update.mutate({ type_id: x.id })} />
     </View>
