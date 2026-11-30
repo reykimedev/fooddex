@@ -11,6 +11,7 @@ const CLOUD_URL = process.env.EXPO_PUBLIC_FOODDEX_CLOUD_URL ?? '';
 
 type Where = 'cloud' | 'own';
 type Probe = 'idle' | 'checking' | 'ready' | 'setup' | 'none';
+type Mode = 'signin' | 'join' | 'household';
 
 /** Accepts a whole invite link (…/invite/<token>) or just the token. */
 const inviteToken = (v: string) => v.trim().split('/invite/').pop()!.replace(/[/?#].*$/, '');
@@ -25,14 +26,15 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
   const [where, setWhere] = useState<Where>(CLOUD_URL ? 'cloud' : 'own');
   const [server, setServer] = useState(CLOUD_URL && serverUrl() === CLOUD_URL ? '' : serverUrl());
   // The answer for the address it was asked about; anything else is still being checked.
-  const [found, setFound] = useState<{ address: string; probe: Probe } | null>(null);
+  const [found, setFound] = useState<{ address: string; probe: Probe; signup: boolean } | null>(null);
   // On the web, an invite link (/invite/<token>) opens the join form with the code filled in.
   const linked = onWeb ? window.location.pathname.match(/^\/invite\/([\w-]+)$/)?.[1] ?? '' : '';
-  const [mode, setMode] = useState<'signin' | 'join'>(linked ? 'join' : 'signin');
+  const [mode, setMode] = useState<Mode>(linked ? 'join' : 'signin');
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [invite, setInvite] = useState(linked);
+  const [household, setHousehold] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Servers signed in to before on this phone, so switching back is one tap.
@@ -51,16 +53,21 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
     let live = true;
     const timer = setTimeout(() => {
       createClient(address).authStatus()
-        .then((r) => live && setFound({ address, probe: r.setup_needed ? 'setup' : 'ready' }))
-        .catch(() => live && setFound({ address, probe: 'none' }));
+        .then((r) => live && setFound({ address, probe: r.setup_needed ? 'setup' : 'ready', signup: r.signup_open }))
+        .catch(() => live && setFound({ address, probe: 'none', signup: false }));
     }, onWeb ? 0 : 500);
     return () => { live = false; clearTimeout(timer); };
   }, [address]);
 
   const setup = probe === 'setup';
-  const creating = setup || mode === 'join';
+  // A server that takes sign-ups (a cloud for several households) offers a new household of your own.
+  const signupOpen = !setup && probe === 'ready' && !!found?.signup;
+  const newHousehold = signupOpen && mode === 'household';
+  const creating = setup || mode === 'join' || newHousehold;
   const ready = !cloudClosed && (probe === 'ready' || probe === 'setup') && !!username && !!password
-    && (!creating || !!name) && (mode !== 'join' || setup || !!invite);
+    && (!creating || !!name) && (mode !== 'join' || setup || !!invite) && (!newHousehold || !!household.trim());
+  const modes: [Mode, string][] = [['signin', t('auth.signIn')], ['join', t('auth.newAccount')]];
+  if (signupOpen) modes.push(['household', t('auth.newHousehold')]);
 
   const submit = async () => {
     setBusy(true);
@@ -69,7 +76,9 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
       const c = createClient(address);
       const r = setup
         ? await c.setup({ username, display_name: name, password, client })
-        : mode === 'join'
+        : newHousehold
+          ? await c.signup({ username, display_name: name, password, household_name: household.trim(), client })
+          : mode === 'join'
           ? await c.acceptInvite({ token: inviteToken(invite), username, display_name: name, password, client })
           : await c.login({ username, password, client });
       await saveSession(address, r.token, r.user);
@@ -120,7 +129,10 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
 
           {!cloudClosed && (
             <Section label={t('auth.account')}>
-              {!setup && <Segmented value={mode} onChange={setMode} options={[['signin', t('auth.signIn')], ['join', t('auth.newAccount')]]} />}
+              {!setup && <Segmented value={signupOpen || mode !== 'household' ? mode : 'signin'} onChange={setMode} options={modes} />}
+              {newHousehold && (
+                <Field label={t('auth.householdName')} value={household} onChange={setHousehold} hint={t('auth.householdNameHint')} />
+              )}
               {creating && <Field label={t('auth.displayName')} value={name} onChange={setName} autoComplete="name" />}
               <Field label={t('auth.username')} value={username} onChange={setUsername} autoComplete="username" />
               <Field label={t('auth.password')} value={password} onChange={setPassword} secret hint={creating ? t('auth.passwordHint') : undefined}
@@ -132,7 +144,7 @@ export function LoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
               <Pressable disabled={!ready || busy} onPress={submit}
                 style={({ pressed }) => ({ height: 52, borderRadius: radii.button, backgroundColor: accents.mint, alignItems: 'center', justifyContent: 'center',
                   opacity: !ready || busy ? 0.45 : pressed ? 0.85 : 1, marginTop: 4 })}>
-                <Text style={{ color: brand.greenDeep, fontWeight: '700', fontSize: 16 }}>{creating ? t('auth.create') : t('auth.signIn')}</Text>
+                <Text style={{ color: brand.greenDeep, fontWeight: '700', fontSize: 16 }}>{newHousehold ? t('auth.createHousehold') : creating ? t('auth.create') : t('auth.signIn')}</Text>
               </Pressable>
             </Section>
           )}

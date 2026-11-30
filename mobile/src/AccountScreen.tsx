@@ -21,8 +21,9 @@ export function AccountScreen({ onSignedOut }: { onSignedOut: () => void }) {
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const devices = useQuery({ queryKey: ['devices'], queryFn: api.devices });
   const members = useQuery({ queryKey: ['members'], queryFn: api.members });
+  const household = useQuery({ queryKey: ['household'], queryFn: api.household });
   const sync = useSyncStatus();
-  const [sheet, setSheet] = useState<'name' | 'password' | null>(null);
+  const [sheet, setSheet] = useState<'name' | 'password' | 'household' | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [invite, setInvite] = useState<string | null>(null);
@@ -92,8 +93,10 @@ export function AccountScreen({ onSignedOut }: { onSignedOut: () => void }) {
         {/* Household */}
         <SectionTitle>{t('settings.household')}</SectionTitle>
         <Card style={{ gap: 0, paddingVertical: 4 }}>
-          {members.data?.map((m, n) => (
-            <MemberRow key={m.id} member={m} me={m.id === u?.id} first={n === 0}
+          <Row glyph="home" title={household.data?.name ?? '…'} sub={t('settings.householdName')} first
+            chevron={owner} onPress={owner ? () => setSheet('household') : undefined} />
+          {members.data?.map((m) => (
+            <MemberRow key={m.id} member={m} me={m.id === u?.id} first={false}
               onRemove={owner && m.id !== u?.id ? () => setAsk({
                 title: t('settings.removeTitle', { name: m.display_name }), hint: t('settings.removeHint', { name: m.display_name }), action: t('settings.remove'),
                 run: async () => { await api.removeMember(m.id); await qc.invalidateQueries({ queryKey: ['members'] }); },
@@ -154,6 +157,8 @@ export function AccountScreen({ onSignedOut }: { onSignedOut: () => void }) {
       {/* Mounted only while open, so each opening starts with fresh fields. */}
       {sheet === 'name' && <NameSheet current={u?.display_name ?? ''} onClose={() => setSheet(null)}
         onSaved={() => { setSheet(null); setNotice(t('settings.nameSaved')); void qc.invalidateQueries({ queryKey: ['me'] }); void qc.invalidateQueries({ queryKey: ['members'] }); }} />}
+      {sheet === 'household' && <HouseholdSheet current={household.data?.name ?? ''} onClose={() => setSheet(null)}
+        onSaved={() => { setSheet(null); setNotice(t('settings.householdSaved')); void qc.invalidateQueries({ queryKey: ['household'] }); }} />}
       {sheet === 'password' && <PasswordSheet onClose={() => setSheet(null)}
         onChanged={(n) => { setSheet(null); setNotice(t('settings.passwordChanged', { count: n })); void qc.invalidateQueries({ queryKey: ['devices'] }); }} />}
       {ask && <AskSheet key={ask.title} ask={ask} onClose={() => setAsk(null)} />}
@@ -213,6 +218,20 @@ function NameSheet({ current, onClose, onSaved }: { current: string; onClose: ()
     <Sheet open onClose={onClose}>
       <Text style={s.h2}>{t('settings.editName')}</Text>
       <Field label={t('auth.displayName')} value={name} onChange={setName} autoFocus onSubmit={() => name.trim() && save.mutate()} />
+      {save.error && <Note tone="rose">{message(save.error, t('common.error'))}</Note>}
+      <SheetButtons onCancel={onClose} label={t('common.save')} disabled={!name.trim() || save.isPending} onPress={() => save.mutate()} />
+    </Sheet>
+  );
+}
+
+function HouseholdSheet({ current, onClose, onSaved }: { current: string; onClose: () => void; onSaved: () => void }) {
+  const { t } = useTranslation();
+  const [name, setName] = useState(current);
+  const save = useMutation({ mutationFn: () => api.renameHousehold(name.trim()), onSuccess: onSaved });
+  return (
+    <Sheet open onClose={onClose}>
+      <Text style={s.h2}>{t('settings.renameHousehold')}</Text>
+      <Field label={t('settings.householdName')} value={name} onChange={setName} autoFocus onSubmit={() => name.trim() && save.mutate()} />
       {save.error && <Note tone="rose">{message(save.error, t('common.error'))}</Note>}
       <SheetButtons onCancel={onClose} label={t('common.save')} disabled={!name.trim() || save.isPending} onPress={() => save.mutate()} />
     </Sheet>
