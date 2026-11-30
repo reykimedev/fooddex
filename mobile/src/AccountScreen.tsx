@@ -1,13 +1,13 @@
-import { accents, ApiError, dark, radii, type Device, type User } from '@fooddex/core';
+import { accents, ApiError, dark, percentOf, radii, type Device, type User } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
-import { canUpdate, newestBuild, thisBuild } from './updates';
+import { askToNotify, canUpdate, cancel, download, install, newestBuild, prefs, thisBuild, useUpdatePhase } from './updates';
 import { useTranslation } from 'react-i18next';
-import { Linking, Pressable, ScrollView, Share, View } from 'react-native';
+import { Pressable, ScrollView, Share, View } from 'react-native';
 import { version } from '../package.json';
 import { api, engine, loadLanguage, onWeb, saveLanguage, saveSession, serverUrl, type Language } from './api';
+import { Avatar } from './Avatar';
 import { useNav } from './nav';
-import { storage } from './storage';
 import { useSyncStatus } from './SyncBar';
 import { Button, Card, Check, Field, Glyph, Header, Note, Segmented, Sheet, s, SectionTitle, Text, type Glyph as G } from './ui';
 
@@ -58,7 +58,6 @@ export function AccountScreen({ onSignedOut }: { onSignedOut: () => void }) {
   }));
 
   const host = serverUrl().replace(/^https?:\/\//, '');
-  const initial = (u?.display_name ?? '?').trim().charAt(0).toUpperCase();
 
   return (
     <View style={s.screen}>
@@ -71,9 +70,7 @@ export function AccountScreen({ onSignedOut }: { onSignedOut: () => void }) {
 
         {/* You */}
         <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-          <View style={{ width: 52, height: 52, borderRadius: radii.card, backgroundColor: accents.lilac, alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ color: dark.ink, fontWeight: '700', fontSize: 22 }}>{initial}</Text>
-          </View>
+          <Avatar name={u?.display_name} size={52} />
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 18, fontWeight: '700' }} numberOfLines={1}>{u?.display_name ?? '…'}</Text>
             <Text style={s.muted}>{u ? `@${u.username} · ${t(`account.roles.${u.role}`)}` : ''}</Text>
@@ -283,37 +280,73 @@ function SheetButtons({ onCancel, label, onPress, disabled, danger }: { onCancel
   );
 }
 
-/** Android only: is there a newer APK on GitHub? The browser downloads it; Android installs it over this one. */
+/**
+ * Android only: is there a newer APK on GitHub? The app downloads it with progress, checks it against
+ * what GitHub published, and hands it to Android's installer, which installs it over this one.
+ */
 function UpdatesCard() {
   const { t } = useTranslation();
   const [previews, setPreviews] = useState(thisBuild.kind === 'preview');
+  const [notify, setNotify] = useState(true);
   useEffect(() => {
-    void storage.get('updates.previews').then((v) => v !== null && setPreviews(v === '1'), () => undefined);
+    void prefs.previews().then(setPreviews);
+    void prefs.notify().then(setNotify);
   }, []);
   const newest = useQuery({ queryKey: ['update', previews], queryFn: () => newestBuild(previews), staleTime: 10 * 60_000 });
+  const phase = useUpdatePhase();
   const b = newest.data;
   const newer = !!b && b.number > thisBuild.number;
   const otherKey = newer && b.kind !== thisBuild.kind;
-  const mb = b ? Math.round(b.size / 1e6) : 0;
+  const mb = (n: number) => (n / 1e6).toFixed(n < 10e6 ? 1 : 0);
+  // The build being downloaded, or the newest one when nothing is going on.
+  const busy = phase.state !== 'idle' ? phase.build : null;
+  const shown = busy ?? (newer ? b : null);
   return (
     <Card>
       <View style={s.row}>
-        <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: newer ? accents.butter : b ? accents.mint : dark.faint }} />
+        <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: newer || busy ? accents.butter : b ? accents.mint : dark.faint }} />
         <View style={{ flex: 1 }}>
           <Text style={s.text}>
-            {newest.isFetching ? t('settings.updateChecking')
-              : newer ? t('settings.updateAvailable', { build: b.number })
-                : b ? t('settings.updateNone') : t('settings.updateUnknown')}
+            {busy ? t('settings.updateAvailable', { build: busy.number })
+              : newest.isFetching ? t('settings.updateChecking')
+                : newer ? t('settings.updateAvailable', { build: b.number })
+                  : b ? t('settings.updateNone') : t('settings.updateUnknown')}
           </Text>
-          {newer && <Text style={s.muted}>{t(b.preview ? 'settings.updatePreview' : 'settings.updateRelease', { size: mb })}</Text>}
+          {shown && <Text style={s.muted}>{t(shown.preview ? 'settings.updatePreview' : 'settings.updateRelease', { size: mb(shown.size) })}</Text>}
         </View>
       </View>
       {otherKey && <Note tone="rose">{t('settings.updateOtherKey')}</Note>}
-      {newer && <Button icon="down" label={t('settings.updateDownload', { build: b.number })} onPress={() => void Linking.openURL(b.url)} />}
-      {newer && <Text style={s.muted}>{t('settings.updateHow')}</Text>}
+      {phase.state === 'idle' && newer && (
+        <Button icon="down" label={t('settings.updateDownload', { build: b.number })} onPress={() => void download(b)} />
+      )}
+      {phase.state === 'downloading' && (
+        <View style={{ gap: 6 }}>
+          <View style={{ height: 8, borderRadius: radii.badge, backgroundColor: dark.line, overflow: 'hidden' }}>
+            <View style={{ height: '100%', width: `${percentOf(phase.written, phase.total)}%`, backgroundColor: accents.mint }} />
+          </View>
+          <Text style={s.muted}>{t('settings.updateProgress', { percent: percentOf(phase.written, phase.total), done: mb(phase.written), size: mb(phase.total) })}</Text>
+          <Button small kind="quiet" label={t('common.cancel')} onPress={cancel} />
+        </View>
+      )}
+      {phase.state === 'checking' && <Text style={s.muted}>{t('settings.updateVerifying')}</Text>}
+      {phase.state === 'ready' && (
+        <>
+          <Note tone="mint">{t(phase.build.sha256 ? 'settings.updateVerified' : 'settings.updateVerifiedSize')}</Note>
+          <Button icon="down" label={t('settings.updateInstall', { build: phase.build.number })} onPress={() => void install()} />
+          <Text style={s.muted}>{t('settings.updateHow')}</Text>
+        </>
+      )}
+      {phase.state === 'failed' && (
+        <>
+          <Note tone="rose">{t(`updates.problem.${phase.problem}`)}</Note>
+          <Button kind="quiet" label={t('settings.updateRetry')} onPress={() => void download(phase.build)} />
+        </>
+      )}
       {thisBuild.kind === 'preview' && <Note tone="butter">{t('settings.updatePreviewKey')}</Note>}
+      <Check label={t('settings.updateNotify')} sub={t('settings.updateNotifyHint')} value={notify}
+        onChange={(v) => { setNotify(v); void prefs.setNotify(v).then(() => v && askToNotify()); }} />
       <Check label={t('settings.updatePreviews')} sub={t('settings.updatePreviewsHint')} value={previews}
-        onChange={(v) => { setPreviews(v); void storage.set('updates.previews', v ? '1' : '0').catch(() => undefined); }} />
+        onChange={(v) => { setPreviews(v); void prefs.setPreviews(v); }} />
       <Button small kind="quiet" label={t('settings.updateCheck')} disabled={newest.isFetching} onPress={() => void newest.refetch()} />
     </Card>
   );

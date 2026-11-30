@@ -1,0 +1,36 @@
+# Fooddex on Postgres (a server for several households): docker compose -f compose.postgres.yaml up -d
+# Change the password before you put this on the internet.
+services:
+  fooddex:
+    build: .
+    image: ghcr.io/reykimedev/fooddex:dev
+    ports:
+      - "8000:8000"
+    volumes:
+      - fooddex-data:/data
+    environment:
+      FOODDEX_DATABASE_URL: postgresql+psycopg://fooddex:fooddex@db:5432/fooddex
+      FOODDEX_OFF_ENABLED: "true"
+      FOODDEX_OPEN_PRICES_ENABLED: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: fooddex
+      POSTGRES_PASSWORD: fooddex
+      POSTGRES_DB: fooddex
+    volumes:
+      - fooddex-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "fooddex"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  fooddex-data:
+  fooddex-db:

@@ -26,6 +26,29 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pytest -q
 
+  # The same tests on Postgres, the database a server for several households runs on.
+  backend-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fooddex
+          POSTGRES_DB: fooddex_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      FOODDEX_TEST_DATABASE_URL: postgresql+psycopg://postgres:fooddex@localhost:5432/fooddex_test
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --frozen
+      - run: uv run pytest -q
+
   apps:
     runs-on: ubuntu-latest
     steps:
@@ -75,7 +98,7 @@ jobs:
   # The one check branch protection requires: green only when every job above is.
   ci:
     if: always()
-    needs: [backend, apps, image, pr-title, changelog]
+    needs: [backend, backend-postgres, apps, image, pr-title, changelog]
     runs-on: ubuntu-latest
     steps:
       - run: |

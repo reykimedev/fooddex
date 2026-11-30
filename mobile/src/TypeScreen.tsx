@@ -7,8 +7,10 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Image, Pressable, ScrollView, Share, useWindowDimensions, View } from 'react-native';
 import { api, onWeb } from './api';
+import { FavouriteStar } from './Favourites';
 import { Ingredients } from './Ingredients';
 import { useNav } from './nav';
+import { OpenedDays } from './OpenedDays';
 import { SoldAt } from './SoldAt';
 import { storage } from './storage';
 import {
@@ -363,7 +365,7 @@ export function TypeScreen({ id }: { id: number }) {
   return (
     <View style={s.screen}>
       <BackHeader title="" crumb={name} kicker={t(x.key ? 'type.starter' : 'type.own')}
-        right={<IconButton glyph="edit" label={t('item.edit')} onPress={() => setEditing(true)} />}>
+        right={<View style={{ flexDirection: 'row', gap: 6 }}><FavouriteStar on={x.favourite} onPress={() => update.mutate({ favourite: !x.favourite })} /><IconButton glyph="edit" label={t('item.edit')} onPress={() => setEditing(true)} /></View>}>
         <View style={[s.row, { alignItems: 'flex-start', gap: 14 }]}>
           <LookTile icon={typeIcon(x)} colour={c} size={88} onPress={() => setEditing(true)} label={t('item.editLook')} />
           <View style={{ flex: 1, gap: 4 }}>
@@ -393,6 +395,8 @@ export function TypeScreen({ id }: { id: number }) {
             </View>
             <Stepper value={x.min_stock} onMinus={() => update.mutate({ min_stock: Math.max(0, x.min_stock - 1) })} onPlus={() => update.mutate({ min_stock: x.min_stock + 1 })} />
           </View>
+          <View style={s.divider} />
+          <OpenedDays value={x.opened_days} onChange={(d) => update.mutate({ opened_days: d })} />
         </Card>
         {x.products.length > 1 && (
           <Choice label={t('type.usual')} value={x.preferred_product_id} onChange={(v) => update.mutate({ preferred_product_id: v })}

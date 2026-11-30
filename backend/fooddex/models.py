@@ -87,8 +87,12 @@ class ItemType(Synced, Base):
     form: Mapped[str | None] = mapped_column(String(10))
     # Starter types are hidden instead of deleted, so an update does not bring them back.
     hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Starred by the household: shown on Home and offered on the shopping list.
+    favourite: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # The unit this item was last put on a list in (6 pcs, 1 kg): the next entry starts with it.
     unit: Mapped[str | None] = mapped_column(String(12))
+    # Days an opened package keeps (milk 4); its products follow unless they have their own (fooddex.opened).
+    opened_days: Mapped[int | None] = mapped_column(Integer)
     # The household changed this starter item: catalog updates leave its names, icon and the rest alone.
     customised: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # How often it was put on a list, so the household's own items can be ranked for the starter catalog.
@@ -132,6 +136,8 @@ class Product(Synced, Base):
     nutriscore: Mapped[str | None] = mapped_column(String(1))
     nova: Mapped[int | None] = mapped_column(Integer)
     storage: Mapped[str | None] = mapped_column(Text)
+    # Days an opened package keeps; empty: its item's rule, else what `storage` says (fooddex.opened).
+    opened_days: Mapped[int | None] = mapped_column(Integer)
     form: Mapped[str | None] = mapped_column(
         String(10)
     )  # fresh | chilled | frozen | tinned | dried  # "Keep refrigerated. Use within 3 days of opening."
@@ -140,6 +146,8 @@ class Product(Synced, Base):
     # Its brand (from `brand` or Open Food Facts). The brand's store rules apply unless `sold_anywhere`.
     brand_id: Mapped[int | None] = mapped_column(ForeignKey("brands.id", ondelete="SET NULL"), index=True)
     sold_anywhere: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Starred by the household: shown on Home and offered on the shopping list.
+    favourite: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     stock: Mapped[list["StockItem"]] = relationship(back_populates="product", cascade="all, delete-orphan")
     type: Mapped[ItemType | None] = relationship(back_populates="products", foreign_keys=[type_id])

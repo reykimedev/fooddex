@@ -12,6 +12,7 @@ import { AddPhoto, NewProductForm } from './NewProduct';
 import { useNav } from './nav';
 import { ShareOff } from './ShareOff';
 import { showViewfinder } from './scanLayout';
+import { storage } from './storage';
 import { FillPicker } from './StockSheet';
 import { Button, Choice, Field, Glyph, Icon, IconButton, Note, s, Stepper, Text, useKeyboardHeight } from './ui';
 
@@ -32,6 +33,8 @@ const labelCodes = ['qr', 'code128', 'datamatrix', 'ean13', 'ean8'] as const;
 /** The "new box or place" chip in a place picker. */
 const web = Platform.OS === 'web';
 const NEW = -1;
+// Where the last scan went, so a new product goes there too instead of the first place (#80).
+const LAST_PLACE_KEY = 'scan.lastPlace';
 
 /**
  * Camera scanner (mockup "Scan"). "Items" scans products and then asks what to do: add, use up, or
@@ -348,7 +351,10 @@ function FoundPanel({ product, source, action, onAction, placeId, onLabel, onDon
   const batches = stock.data ?? [];
   const have = batches.reduce((n, b) => n + b.quantity, 0);
   const haveWhere = [...new Set(batches.map((b) => b.place_name))].join(', ');
-  const target = where ?? batches[0]?.place_id ?? places.data?.find((p) => p.kind === 'place')?.id ?? (places.data?.length ? null : NEW);
+  const [lastPlace, setLastPlace] = useState<number | null>(null);
+  useEffect(() => { storage.get(LAST_PLACE_KEY).then((v) => v && setLastPlace(Number(v))).catch(() => undefined); }, []);
+  const last = places.data?.find((p) => p.id === lastPlace)?.id;
+  const target = where ?? batches[0]?.place_id ?? last ?? places.data?.find((p) => p.kind === 'place')?.id ?? (places.data?.length ? null : NEW);
 
   const act = useMutation({
     mutationFn: async () => {
@@ -370,6 +376,7 @@ function FoundPanel({ product, source, action, onAction, placeId, onLabel, onDon
         qc.invalidateQueries({ queryKey: ['places'] });
       }
       await api.addStock({ product_id: product.id, place_id: place!.id, quantity: qty, expires_on: expires, fill_percent: fill });
+      void storage.set(LAST_PLACE_KEY, String(place!.id)).catch(() => undefined);
       return t('scan.added', { count: qty, name: product.name, place: place!.name });
     },
     onSuccess: onDone,

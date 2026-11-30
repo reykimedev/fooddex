@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, object_session
 
 from fooddex import availability as av
-from fooddex import history, well_rated
+from fooddex import history, opened, well_rated
 from fooddex.errors import ApiError
 from fooddex.models import Aisle, Category, ItemPlacement, ItemType, ListEntry, Product, ShoppingList, StockItem, Store
 from fooddex.off import FORM_CATEGORY, SHOWN_LABELS
@@ -110,9 +110,14 @@ def add_stock(
 
 
 def update_stock(item: StockItem, fields: dict) -> None:
-    """Set package size and fill level. Clearing the amount clears the unit too."""
+    """Set package size, fill level and opened-on. Clearing the amount clears the unit too.
+
+    A fill level below full means the package is open: it counts as opened today unless a date is given.
+    """
     for k, v in fields.items():
         setattr(item, k, v)
+    if "opened_on" not in fields and item.opened_on is None and (item.fill_percent or 100) < 100:
+        item.opened_on = date.today()
     if item.package_amount is None:
         item.package_unit = None
 
@@ -468,12 +473,61 @@ def on_list(s: Session, product: Product) -> bool:
     return s.scalar(select(ListEntry.id).where(ListEntry.done.is_(False), answers).limit(1)) is not None
 
 
+def type_on_list(s: Session, t: ItemType) -> bool:
+    """An open list entry for this item (or with its name, typed before items existed), or for one of its products."""
+    names = {t.name_de.lower(), t.name_en.lower()}
+    answers = (ListEntry.type_id == t.id) | func.lower(ListEntry.name).in_(names)
+    if ids := [p.id for p in t.products]:
+        answers = answers | ListEntry.product_id.in_(ids)
+    return s.scalar(select(ListEntry.id).where(ListEntry.done.is_(False), answers).limit(1)) is not None
+
+
+def favourites(s: Session) -> list[dict]:
+    """Starred items and products for Home and the list: how many are at home and whether one is on a list."""
+    out: list[dict] = []
+    for t in s.scalars(select(ItemType).where(ItemType.favourite.is_(True), ItemType.hidden.is_(False))):
+        out.append(
+            {
+                "kind": "type",
+                "id": t.id,
+                "name_de": t.name_de,
+                "name_en": t.name_en,
+                "brand": None,
+                "category": t.category,
+                "icon": t.icon,
+                "colour": t.colour,
+                "unit": t.unit,
+                "in_stock": type_in_stock(s, t.id),
+                "on_list": type_on_list(s, t),
+            }
+        )
+    for p in s.scalars(select(Product).where(Product.favourite.is_(True))):
+        out.append(
+            {
+                "kind": "product",
+                "id": p.id,
+                "name_de": p.name,
+                "name_en": p.name,
+                "brand": p.brand,
+                "category": p.category,
+                "icon": p.icon,
+                "colour": p.colour,
+                "unit": None,
+                "in_stock": sum(i.quantity for i in p.stock),
+                "on_list": on_list(s, p),
+            }
+        )
+    return sorted(out, key=lambda f: f["name_en"].lower())
+
+
 def use_soon(s: Session, days: int, today: date | None = None) -> list[StockItem]:
+    """Batches to use within `days`: by best-before, or by the opened countdown (fooddex.opened), soonest first."""
     limit = (today or date.today()) + timedelta(days=days)
     q = select(StockItem).where(
-        StockItem.expires_on.is_not(None), StockItem.expires_on <= limit, StockItem.quantity > 0
+        (StockItem.expires_on.is_not(None) | StockItem.opened_on.is_not(None)), StockItem.quantity > 0
     )
-    return list(s.scalars(q.order_by(StockItem.expires_on)))
+    due = [(d, i) for i in s.scalars(q) if (d := opened.use_by(i)) is not None and d <= limit]
+    return [i for _, i in sorted(due, key=lambda x: (x[0], x[1].id))]
 
 
 def store_aisles(s: Session, store: Store) -> list[Aisle]:

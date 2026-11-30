@@ -1,0 +1,1 @@
+Tick a batch as opened (or set how full it is) and it counts down by how long it keeps once open: set the days on the item or the product, or Fooddex reads them from the package's storage text. Opened things show up in Use soon.

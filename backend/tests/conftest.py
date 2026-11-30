@@ -1,7 +1,45 @@
+import os
+
 import pytest
+from sqlalchemy import create_engine
 
 from fooddex import auth, create_app
+from fooddex import db as fooddex_db
 from fooddex.config import Settings
+
+# Tests run on an in-memory SQLite database unless FOODDEX_TEST_DATABASE_URL names a Postgres database
+# (postgresql+psycopg://...). That database is wiped before every test.
+TEST_DB = os.environ.get("FOODDEX_TEST_DATABASE_URL") or "sqlite://"
+ON_POSTGRES = TEST_DB.startswith("postgresql")
+
+
+def reset_test_db() -> None:
+    """Postgres only: drop every table, so the next test starts empty."""
+    if not ON_POSTGRES:
+        return
+    engine = create_engine(TEST_DB)
+    with engine.begin() as conn:
+        conn.exec_driver_sql("DROP SCHEMA public CASCADE")
+        conn.exec_driver_sql("CREATE SCHEMA public")
+    engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_database(monkeypatch):
+    """Wipe the Postgres test database, and close every engine a test made so connections don't pile up."""
+    reset_test_db()
+    made = []
+    init = fooddex_db.Database.__init__
+
+    def tracked(self, url):
+        init(self, url)
+        made.append(self)
+
+    monkeypatch.setattr(fooddex_db.Database, "__init__", tracked)
+    yield
+    for database in made:
+        database.engine.dispose()
+
 
 OWNER = {"username": "owner", "display_name": "Owner", "password": "correct horse battery"}
 
@@ -21,7 +59,7 @@ def _no_job_thread(monkeypatch):
 def app():
     return create_app(
         Settings(
-            database_url="sqlite://",
+            database_url=TEST_DB,
             off_enabled=False,
             off_builtin=False,
             open_prices_enabled=False,
