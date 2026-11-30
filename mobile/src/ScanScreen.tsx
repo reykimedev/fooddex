@@ -28,6 +28,7 @@ type Message = { tone: 'mint' | 'butter' | 'rose'; text: string };
 const productCodes = ['ean13', 'ean8', 'upc_a', 'upc_e'] as const;
 const labelCodes = ['qr', 'code128', 'datamatrix', 'ean13', 'ean8'] as const;
 /** The "new box or place" chip in a place picker. */
+const web = Platform.OS === 'web';
 const NEW = -1;
 
 /**
@@ -63,7 +64,14 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
   };
   useEffect(() => () => { if (readTimer.current) clearTimeout(readTimer.current); }, []);
 
-  useEffect(() => { if (permission && !permission.granted && permission.canAskAgain) requestPermission(); }, [permission, requestPermission]);
+  // Ask for the camera once. The browser never scans with it, so it is not asked there: asking again
+  // on every answer looped without a camera (#89).
+  const asked = useRef(false);
+  useEffect(() => {
+    if (web || asked.current || !permission || permission.granted || !permission.canAskAgain) return;
+    asked.current = true;
+    requestPermission().catch(() => undefined);
+  }, [permission, requestPermission]);
 
   const reset = () => { setFound(null); lastCode.current = null; };
   const done = (msg: Message) => { reset(); setMessage(msg); setCode(''); qc.invalidateQueries(); };
@@ -153,7 +161,7 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
     lookup(data);
   };
 
-  const camera = Platform.OS !== 'web' && permission?.granted;
+  const camera = !web && permission?.granted;
   return (
     <View style={{ flex: 1, backgroundColor: '#0C0D0B' }}>
       {camera && (
@@ -167,7 +175,7 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
         <Segmented style={{ flex: 1, backgroundColor: 'rgba(21,22,19,0.85)' }} value={tab} role="tab"
           onChange={(v) => { setTab(v); reset(); setMessage(null); }}
           options={[['items', t('scan.tab.items')], ['check', t('scan.tab.check')], ['labels', t('scan.tab.labels')]]} />
-        <IconButton glyph="torch" label={t('scan.torch')} light={torch} onPress={() => setTorch((v) => !v)} />
+        {!web && <IconButton glyph="torch" label={t('scan.torch')} light={torch} onPress={() => setTorch((v) => !v)} />}
       </View>
 
       {/* Viewfinder (hidden while searching in Check, so the results have room) */}
@@ -189,9 +197,9 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
             )}
           </View>
           <Text style={{ color: dark.text, textAlign: 'center', fontSize: 15 }}>
-            {!camera ? (permission && !permission.granted ? t('scan.noPermission') : t('scan.noCamera')) : t(`scan.hint.${tab}`)}
+            {web ? t('scan.webNoCamera') : !camera ? (permission && !permission.granted ? t('scan.noPermission') : t('scan.noCamera')) : t(`scan.hint.${tab}`)}
           </Text>
-          {permission && !permission.granted && Platform.OS !== 'web' && <Button small kind="light" label={t('scan.allowCamera')} onPress={requestPermission} />}
+          {permission && !permission.granted && !web && <Button small kind="light" label={t('scan.allowCamera')} onPress={requestPermission} />}
           {message && tab !== 'check' && <View style={{ alignSelf: 'stretch' }}><Note tone={message.tone}>{message.text}</Note></View>}
           {tab !== 'check' && <Button small kind="quiet" icon="edit" label={t(tab === 'labels' ? 'scan.typeLabel' : 'scan.typeCode')} onPress={() => setManual(true)} />}
         </View>
