@@ -1,0 +1,1 @@
+A new product in the scanner now goes into an item: the item is suggested from the name, can be changed or left out, and a new item can be made right there when none fits. Its category comes from the item, so adding a product no longer moves the item to another category.

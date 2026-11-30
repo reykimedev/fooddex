@@ -1,6 +1,6 @@
-import { accents, categoryColour, categoryIcon, colourNames, dark, expiryColour, expiryKey, itemIcon, itemsWithin, radii, type Colour, type ListEntry, type StockItem } from '@fooddex/core';
+import { accents, brand, categoryColour, categoryIcon, colourNames, dark, expiryColour, expiryKey, itemIcon, itemsWithin, radii, type Colour, type ListEntry, type StockItem } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
@@ -12,6 +12,7 @@ import { LooseForm } from './LooseForm';
 import { useNav } from './nav';
 import { batchSize, FillBehind } from './StockSheet';
 import { storage } from './storage';
+import { commitRemoval, RemoveForm, type Removal, UNDO_MS } from './RemoveForm';
 import { putOnList } from './toList';
 import {
   BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Sheet, Stepper, Text,
@@ -76,6 +77,20 @@ export function PlaceScreen({ id }: { id: number }) {
   });
   const minus = (i: StockItem) => (i.quantity > 0 ? use.mutate(i) : setUsedUp({ item: i, listed: null }));
   const [removing, setRemoving] = useState(false);
+  // Removing waits a few seconds behind an undo bar (#80); a second removal or leaving the page removes at once.
+  const [gone, setGone] = useState<Removal | null>(null);
+  const goneRef = useRef(gone);
+  useEffect(() => { goneRef.current = gone; }, [gone]);
+  const startRemoval = (r: Removal) => {
+    if (goneRef.current) void commitRemoval(goneRef.current);
+    setGone(r);
+  };
+  useEffect(() => {
+    if (!gone) return;
+    const timer = setTimeout(() => { setGone(null); void commitRemoval(gone).finally(() => qc.invalidateQueries()); }, UNDO_MS);
+    return () => clearTimeout(timer);
+  }, [gone, qc]);
+  useEffect(() => () => { if (goneRef.current) void commitRemoval(goneRef.current).finally(() => qc.invalidateQueries()); }, [qc]);
   const add = useMutation({
     mutationFn: (i: StockItem) => api.addStock({ product_id: i.product_id, place_id: i.place_id, quantity: 1, unit: i.unit, expires_on: i.expires_on }),
     onSuccess: refresh,
@@ -96,18 +111,20 @@ export function PlaceScreen({ id }: { id: number }) {
 
   if (id === 0) return <PlaceForm onDone={(newId) => nav.replace({ name: 'place', id: newId })} />;
   const p = place.data;
-  if (!p) return <View style={s.screen}><BackHeader title="…" />{place.isError && <View style={s.content}><Empty>{t('common.error')}</Empty></View>}</View>;
+  if (!p) return <View style={s.screen}><BackHeader title="…" />{place.isError && <View style={s.content}><Empty>{t('common.error')}</Empty><Button small kind="quiet" label={t('place.retry')} disabled={pulling} onPress={pull} style={{ alignSelf: 'center' }} /></View>}</View>;
   if (editing) return <PlaceForm place={p} onDone={() => { setEditing(false); refresh(); }} />;
 
   const parent = places.data?.find((x) => x.id === p.parent_id);
   const inside = places.data?.filter((x) => x.parent_id === p.id) ?? [];
   const inBoxes = itemsWithin(p, places.data ?? []) - p.item_count;
-  const soon = p.stock.filter((i) => i.quantity > 0 && i.days_left !== null && i.days_left <= 3).length;
+  const hidden = new Set(gone?.items.map((i) => i.id) ?? []);
+  const stock = p.stock.filter((i) => !hidden.has(i.id));
+  const soon = stock.filter((i) => i.quantity > 0 && i.days_left !== null && i.days_left <= 3).length;
   const checked = p.last_checked_at ? ago(p.last_checked_at, t) : null;
   const kicker = [p.label_code ? t('place.labelled') : null, parent?.name].filter(Boolean).join(' · ');
   const grouped = group === 'category';
   const needle = q.trim().toLowerCase();
-  const sorted = sortStock(p.stock, sort).filter((i) => !needle || `${i.product_name} ${i.category}`.toLowerCase().includes(needle));
+  const sorted = sortStock(stock, sort).filter((i) => !needle || `${i.product_name} ${i.category}`.toLowerCase().includes(needle));
   const groups = new Map<string, StockItem[]>();
   for (const i of sorted) groups.set(i.category, [...(groups.get(i.category) ?? []), i]);
   const cats = [...groups].sort(([a], [b]) => a.localeCompare(b));
@@ -172,16 +189,15 @@ export function PlaceScreen({ id }: { id: number }) {
           {checkDue(p) && <Chip tone="butter">{t('home.checkDue')}</Chip>}
         </View>
       </BackHeader>
-      <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={pulling} onRefresh={pull} tintColor={accents.mint} />}>
+      <ScrollView contentContainerStyle={[s.content, { paddingBottom: 96 }]} refreshControl={<RefreshControl refreshing={pulling} onRefresh={pull} tintColor={accents.mint} />}>
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Button kind="light" icon="scan" label={t('place.scanIn')} style={{ flex: 1 }} onPress={() => nav.go({ name: 'scan', mode: 'add', placeId: p.id })} />
+          <Button kind="quiet" icon="plus" label={t('place.addLoose')} style={{ flex: 1 }} onPress={() => setLoose(true)} />
           {p.kind === 'place' && <Button kind="quiet" icon="plus" label={t('place.addBox')} style={{ flex: 1 }} onPress={() => setNewBox(true)} />}
         </View>
-        <Button kind="quiet" icon="plus" label={t('place.addLoose')} onPress={() => setLoose(true)} />
 
         <SectionTitle action={t('catalog.title')} onAction={() => nav.go({ name: 'catalog' })}>{t('place.inHere')}</SectionTitle>
-        {p.stock.length > 8 && <Field value={q} onChange={setQ} placeholder={t('place.search', { count: p.stock.length })} />}
-        {p.stock.length > 0 && (picked ? (
+        {stock.length > 8 && <Field value={q} onChange={setQ} placeholder={t('place.search', { count: stock.length })} />}
+        {stock.length > 0 && (picked ? (
           <View style={{ gap: 8 }}>
             <View style={[s.row, { gap: 8 }]}>
               <Button small kind="quiet" label={t('common.cancel')} onPress={() => setPicked(null)} style={{ flex: 1 }} />
@@ -196,15 +212,15 @@ export function PlaceScreen({ id }: { id: number }) {
         ) : (
           <Button small kind="quiet" icon="next" label={t('place.moveItems')} onPress={() => setPicked(new Set())} />
         ))}
-        {p.stock.length > 1 && (
+        {stock.length > 1 && (
           <View style={{ gap: 6 }}>
             {cats.length > 1 && <Chips label={t('place.group')} value={group} onChange={setGroup}
               options={[['category', t('place.byCategory')], ['none', t('place.allItems')]]} />}
             <Chips label={t('place.sort')} value={sort} onChange={setSort} options={sorts.map((x) => [x, t(`place.sort_${x}`)] as [Sort, string])} />
           </View>
         )}
-        {p.stock.length > 0 && sorted.length === 0 && <Empty>{t('place.noMatch')}</Empty>}
-        {p.stock.length > 0 ? (sorted.length === 0 ? null : grouped && cats.length > 1 ? cats.map(([cat, items]) => {
+        {stock.length > 0 && sorted.length === 0 && <Empty>{t('place.noMatch')}</Empty>}
+        {stock.length > 0 ? (sorted.length === 0 ? null : grouped && cats.length > 1 ? cats.map(([cat, items]) => {
           const cc = accents[categoryColour(cat)];
           return (
             <View key={cat} style={{ gap: 8 }}>
@@ -243,17 +259,37 @@ export function PlaceScreen({ id }: { id: number }) {
           </>
         )}
 
-        {p.stock.length > 0 && (
+        {stock.length > 0 && (
           <Button kind="quiet" icon="clipboard" label={t('check.start', { place: p.name })} onPress={() => nav.go({ name: 'check', placeId: p.id })} />
         )}
       </ScrollView>
+      {/* Scanning in is what a place page is mostly for: a round button in thumb reach (#185). */}
+      {!picked && (
+        <Pressable onPress={() => nav.go({ name: 'scan', mode: 'add', placeId: p.id })} accessibilityRole="button" accessibilityLabel={t('place.scanIn')}
+          style={({ pressed }) => ({ position: 'absolute', right: 16, bottom: gone ? 76 : 16, width: 60, height: 60, borderRadius: 30, backgroundColor: dark.text,
+            alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.8 : 1, elevation: 4 })}>
+          <Glyph name="scan" size={26} color={dark.ink} />
+        </Pressable>
+      )}
+      {gone && (
+        <View accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 16, right: 16, bottom: 16, flexDirection: 'row', alignItems: 'center', gap: 10,
+          paddingVertical: 10, paddingHorizontal: 14, borderRadius: radii.card, backgroundColor: dark.text }}>
+          <Glyph name="trash" size={18} color={dark.ink} />
+          <Text style={{ flex: 1, color: dark.ink, fontWeight: '600' }} numberOfLines={1}>
+            {gone.items.length === 1 ? t('place.removedOne', { name: gone.items[0].product_name }) : t('place.removedN', { count: gone.items.length })}
+          </Text>
+          <Pressable onPress={() => setGone(null)} hitSlop={8} accessibilityRole="button">
+            <Text style={{ color: brand.green, fontWeight: '700' }}>{t('common.undo')}</Text>
+          </Pressable>
+        </View>
+      )}
       <ItemSheetById id={look} onClose={() => setLook(null)} />
       <Sheet open={moving} onClose={() => setMoving(false)}>
         {moving && picked && <MoveForm from={p} stockIds={[...picked]} onDone={(to) => { setMoving(false); setPicked(null); refresh(); if (to) nav.go({ name: 'place', id: to }); }} />}
       </Sheet>
       <Sheet open={removing} onClose={() => setRemoving(false)}>
         {removing && picked && (
-          <RemoveForm place={p.name} items={p.stock.filter((i) => picked.has(i.id))} onDone={(gone) => { setRemoving(false); if (gone) { setPicked(null); refresh(); } }} />
+          <RemoveForm place={p.name} items={p.stock.filter((i) => picked.has(i.id))} onDone={(r) => { setRemoving(false); if (r) { setPicked(null); startRemoval(r); } }} />
         )}
       </Sheet>
       <Sheet open={usedUp !== null} onClose={() => setUsedUp(null)}>
@@ -284,30 +320,6 @@ function UsedUpForm({ item, listed, stars, onDone }: { item: StockItem; listed: 
       <Button kind={onList ? 'primary' : 'quiet'} icon="trash" label={t('place.usedUpRemove')} disabled={remove.isPending} onPress={() => remove.mutate()} />
       <Button kind="quiet" label={t('place.usedUpKeep')} onPress={onDone} />
       {(toList.isError || remove.isError) && <Text style={{ color: accents.rose }}>{t('common.error')}</Text>}
-    </>
-  );
-}
-
-/** Take the chosen items out of this place (eaten, thrown away, or a row at 0 nobody needs). */
-function RemoveForm({ place, items, onDone }: { place: string; items: StockItem[]; onDone: (gone: boolean) => void }) {
-  const { t } = useTranslation();
-  const [toList, setToList] = useState(false);
-  const remove = useMutation({
-    mutationFn: async () => {
-      for (const i of items) await api.deleteStock(i.id);
-      if (toList) for (const id of new Set(items.map((i) => i.product_id))) await putOnList(id);
-    },
-    onSuccess: () => onDone(true),
-  });
-  return (
-    <>
-      <Text style={s.h2}>{t('place.removeTitle', { count: items.length, place })}</Text>
-      <Text style={s.muted} numberOfLines={3}>{items.map((i) => i.product_name).join(', ')}</Text>
-      <Text style={s.muted}>{t('place.removeHint')}</Text>
-      <Check label={t('place.removeToList', { count: items.length })} value={toList} onChange={setToList} />
-      <Button kind="danger" icon="trash" label={t('place.removeN', { count: items.length })} disabled={remove.isPending} onPress={() => remove.mutate()} />
-      <Button kind="quiet" label={t('common.cancel')} onPress={() => onDone(false)} />
-      {remove.isError && <Text style={{ color: accents.rose }}>{t('common.error')}</Text>}
     </>
   );
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { browseByCategory, categoryLook, entryLook } from './listLook.ts';
+import { browseByCategory, categoryLook, collator, entryLook, searchProducts } from './listLook.ts';
 
 const cats = [
   { key: 'Dairy', name_de: 'Milchprodukte', name_en: 'Dairy', colour: null, icon: 'milk' },
@@ -27,6 +27,21 @@ test('entry look: product, then item, then category', () => {
   assert.equal(entryLook(entry({ name: 'Crisps', product_id: 2 }), { products: [{ id: 2, category: 'Snacks', colour: null, icon: null }], categories: cats }).colour, 'rose');
   // Nothing known: grey, the name's icon.
   assert.deepEqual(entryLook(entry({ name: 'Milch' }), {}), { colour: 'grey', icon: 'milk' });
+});
+
+test('one shared compare per language, sorting as the language does', () => {
+  assert.equal(collator('de'), collator('de'));
+  assert.deepEqual(['Zwiebeln', 'Äpfel', 'Birnen'].sort(collator('de')), ['Äpfel', 'Birnen', 'Zwiebeln']);
+});
+
+test('product search: name, brand or item name, names that start with it first', () => {
+  const p = (id: number, name: string, brand: string | null = null, type_name_en: string | null = null) =>
+    ({ id, name, brand, type_name_de: null, type_name_en });
+  const products = [p(1, 'Vollmilch', 'Emmi'), p(2, 'Milchschokolade'), p(3, 'Drink', null, 'Milk'), p(4, 'Bread', 'Milano')];
+  assert.deepEqual(searchProducts(products, 'mil').map((x) => x.id), [2, 1, 3, 4]);
+  assert.deepEqual(searchProducts(products, 'emmi').map((x) => x.id), [1]);
+  assert.deepEqual(searchProducts(products, '  '), []);
+  assert.equal(searchProducts(products, 'mil', 2).length, 2);
 });
 
 test('browse by category: household order, names sorted, query filters, empty rows left out', () => {

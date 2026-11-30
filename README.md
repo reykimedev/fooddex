@@ -18,7 +18,7 @@ The mockups and the plan are linked from the project; this repo is the app.
 
 | Folder | What |
 | --- | --- |
-| `backend/` | Flask API, SQLAlchemy and Alembic, SQLite by default |
+| `backend/` | Flask API, SQLAlchemy and Alembic, SQLite by default or Postgres |
 | `mobile/` | The app: Expo (React Native) for Android, and for the browser with react-native-web |
 | `packages/core/` | Shared TypeScript: types, API client, colours, icons, German and English texts |
 | `brand/` | Icon and brand notes |
@@ -33,6 +33,14 @@ The server runs its scheduled jobs (clean-up now; backups and reminders later) i
 at local times in `FOODDEX_TIMEZONE` (default `Europe/Zurich`). To run them from cron instead, set
 `FOODDEX_JOBS_ENABLED=false` and call `python -m fooddex jobs` every few minutes.
 
+### On Postgres
+
+SQLite is enough for one household at home. A server for several households runs on Postgres 16 or later:
+`docker compose -f compose.postgres.yaml up -d`, or point `FOODDEX_DATABASE_URL` at your own database
+(`postgresql+psycopg://user:password@host:5432/fooddex`). The server creates its tables on start.
+With `FOODDEX_SIGNUP=open` anyone can sign up and gets a household of their own; by default only the first
+owner sets up, and everyone else joins by invite link.
+
 ## Develop
 
 ```sh
@@ -46,7 +54,8 @@ The built-in Open Food Facts products (`backend/fooddex/off_ch.db`) are not in g
 workflow builds them monthly onto the `off-data` pre-release; `gh release download off-data -p off_ch.db.gz`
 gets them for development, or build them yourself with `scripts/off_builtin.py`.
 
-Checks (what CI runs): `uv run ruff check . && uv run pytest` in `backend/`, and
+Checks (what CI runs): `uv run ruff check . && uv run pytest` in `backend/` (CI runs pytest a second time on
+Postgres: set `FOODDEX_TEST_DATABASE_URL=postgresql+psycopg://...` to do the same; that database is wiped), and
 `npm run typecheck && npm run lint && npm --workspace @fooddex/core test` at the root.
 
 Follows the [BitsAndBricks handbook](https://github.com/bitsandbricks-ch/handbook), profiles web-app and mobile.

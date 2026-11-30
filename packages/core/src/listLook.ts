@@ -32,6 +32,42 @@ export function entryLook(
   return { colour, icon: itemIcon(product?.icon ?? type?.icon, e.name, category) };
 }
 
+const collators = new Map<string, (a: string, b: string) => number>();
+/**
+ * One shared compare per language (the device's without one). On Android, String.localeCompare sets up a new collator on every
+ * call, so sorting the whole catalog (about 1000 items) that way blocked the app for a moment each time.
+ */
+export function collator(locale?: string): (a: string, b: string) => number {
+  const key = locale ?? '';
+  let c = collators.get(key);
+  if (!c) {
+    c = new Intl.Collator(locale).compare;
+    collators.set(key, c);
+  }
+  return c;
+}
+
+/** A product as the add bar searches it: its name, brand and item name. */
+export interface ProductSearchable { id: number; name: string; brand: string | null; type_name_de: string | null; type_name_en: string | null }
+
+/**
+ * The household's products that match what is typed, from the copy already loaded, so matches show
+ * at once instead of after a server search per letter. As GET /products: the name, the brand, or the
+ * name of its item ("milk" finds every product of the item Milk). Names that start with it come first.
+ */
+export function searchProducts<T extends ProductSearchable>(products: readonly T[], query: string, limit = 50): T[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const starts: T[] = [];
+  const rest: T[] = [];
+  for (const p of products) {
+    const name = p.name.toLowerCase();
+    if (name.startsWith(q)) starts.push(p);
+    else if (name.includes(q) || [p.brand, p.type_name_de, p.type_name_en].some((x) => x?.toLowerCase().includes(q))) rest.push(p);
+  }
+  return [...starts, ...rest].slice(0, limit);
+}
+
 /** One collapsed row while adding: a category and the catalog items in it. */
 export interface CategoryGroup<T> { key: string; name: string; colour: Colour; icon: string | null; items: T[] }
 
@@ -60,7 +96,7 @@ export function browseByCategory<T extends { category: string; name_de: string; 
     g.items.push(x);
   }
   const out = [...groups.values()].filter((g) => g.items.length > 0);
-  for (const g of out) g.items.sort((a, b) => nameOf(a).localeCompare(nameOf(b), locale));
+  const compare = collator(locale);
+  for (const g of out) g.items.sort((a, b) => compare(nameOf(a), nameOf(b)));
   return out;
 }
-

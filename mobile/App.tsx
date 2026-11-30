@@ -10,6 +10,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { api, engine, loadSession, onWeb } from './src/api';
 import { HomeScreen } from './src/HomeScreen';
 import { AccountScreen } from './src/AccountScreen';
+import { Avatar } from './src/Avatar';
 import { HomieScreen, SearchScreen } from './src/HomieScreen';
 import { ItemScreen } from './src/ItemScreen';
 import { ListScreen } from './src/ListScreen';
@@ -18,6 +19,7 @@ import { NavProvider, tabOf, useNav, type Route, type Tab } from './src/nav';
 import { CheckScreen, PlaceScreen } from './src/PlaceScreen';
 import { ScanScreen } from './src/ScanScreen';
 import { SyncBar } from './src/SyncBar';
+import { useUpdateNotices } from './src/updates';
 import { CatalogScreen, TypeScreen } from './src/TypeScreen';
 import { LabelLinkScreen, LabelsScreen } from './src/LabelsScreen';
 import { useReminderNotifications } from './src/notify';
@@ -123,6 +125,7 @@ const GRID_PAGES = new Set<Route['name']>(['home', 'list', 'catalog']);
 
 function Screens({ onSignedOut }: { onSignedOut: () => void }) {
   const nav = useNav();
+  useUpdateNotices(() => nav.tab('account'));
   const r = nav.route;
   const typing = useKeyboardHeight() > 0;
   useReminderNotifications(true, () => nav.go({ name: 'reminders' }));
@@ -187,7 +190,6 @@ function Dock() {
       </Pressable>
     );
   };
-  const initial = (me.data?.user.display_name ?? '?').trim().charAt(0).toUpperCase();
   return (
     <View style={{ paddingTop: 10, paddingBottom: Math.max(bottom, 10), paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
       backgroundColor: dark.bar, borderTopWidth: 1, borderColor: dark.barLine, borderTopLeftRadius: radii.bar, borderTopRightRadius: radii.bar }}>
@@ -200,9 +202,8 @@ function Dock() {
       </Pressable>
       {item('stores', 'store', t('homie.stores'))}
       {item('homie', 'grid', t('nav.homie'))}
-      <Pressable onPress={() => nav.tab('account')} accessibilityRole="tab" accessibilityLabel={t('nav.account')} accessibilityState={{ selected: active === 'account' }}
-        style={{ width: 36, height: 36, borderRadius: radii.button, backgroundColor: accents.lilac, alignItems: 'center', justifyContent: 'center', borderWidth: active === 'account' ? 2 : 0, borderColor: dark.text }}>
-        <Text style={{ color: dark.ink, fontWeight: '700' }}>{initial}</Text>
+      <Pressable onPress={() => nav.tab('account')} accessibilityRole="tab" accessibilityLabel={t('nav.account')} accessibilityState={{ selected: active === 'account' }}>
+        <Avatar name={me.data?.user.display_name} ring={active === 'account'} />
       </Pressable>
     </View>
   );
@@ -224,7 +225,6 @@ function Sidebar() {
     </Pressable>
   );
   const u = me.data?.user;
-  const initial = (u?.display_name ?? '?').trim().charAt(0).toUpperCase();
   return (
     <View style={{ width: 248, backgroundColor: dark.bar, borderRightWidth: 1, borderColor: dark.barLine, borderTopRightRadius: radii.bar, borderBottomRightRadius: radii.bar,
       paddingHorizontal: 14, paddingTop: 26, paddingBottom: 18, gap: 4 }}>
@@ -247,9 +247,7 @@ function Sidebar() {
       <Pressable onPress={() => nav.tab('account')} accessibilityRole="tab" accessibilityLabel={t('nav.account')} accessibilityState={{ selected: active === 'account' }}
         style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 8, borderRadius: radii.button,
           backgroundColor: active === 'account' || pressed ? dark.surface : 'transparent' })}>
-        <View style={{ width: 36, height: 36, borderRadius: radii.button, backgroundColor: accents.lilac, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ color: dark.ink, fontWeight: '700' }}>{initial}</Text>
-        </View>
+        <Avatar name={u?.display_name} />
         <View style={{ flex: 1 }}>
           <Text style={{ fontWeight: '700' }} numberOfLines={1}>{u?.display_name ?? ''}</Text>
           <Text style={{ color: dark.muted, fontSize: 12 }}>{t('nav.account')}</Text>

@@ -9,6 +9,12 @@ services:
       - fooddex-data:/data
     environment:
       FOODDEX_OFF_ENABLED: "true"
+      # Let members share products made by hand with Open Food Facts (opt-in, after a preview and confirm).
+      # Posts go under this Open Food Facts account; DRY_RUN sends nothing.
+      # FOODDEX_OFF_SHARE_ENABLED: "true"
+      # FOODDEX_OFF_SHARE_USER: "your-off-login"
+      # FOODDEX_OFF_SHARE_PASSWORD: "..."
+      # FOODDEX_OFF_SHARE_DRY_RUN: "true"
       FOODDEX_OPEN_PRICES_ENABLED: "true"
     restart: unless-stopped
 

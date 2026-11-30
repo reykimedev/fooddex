@@ -1,20 +1,25 @@
 import {
-  accents, ApiError, brand, browseByCategory, type Aisle, categoryColour, categoryLook, type CategoryLook, dark, entryLook, itemIcon, nearbyStores, radii, suggestIcon, type Colour, type ItemType, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
+  accents, ApiError, brand, browseByCategory, type Aisle, categoryColour, categoryLook, type CategoryLook, dark, entryLook, itemIcon, listText, nearbyStores, radii, searchProducts, suggestIcon, type Colour, type ItemType, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
+  groupItems, groupTag, groupTagNames, LIST_GROUPINGS, type ListGrouping, type Placement, suggestSection,
 } from '@fooddex/core';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import * as Location from 'expo-location';
-import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, Pressable, RefreshControl, ScrollView, TextInput, View } from 'react-native';
+import { Keyboard, Platform, Pressable, RefreshControl, ScrollView, Share, TextInput, View } from 'react-native';
 import { api } from './api';
+import { usePullToClose } from './PullToClose';
 import { packSize } from './StockSheet';
 import { useNav } from './nav';
 import { Button, Choice, Empty, Field, Glyph, Header, Icon, s, Segmented, Sheet, Stepper, Text } from './ui';
 import { ListTotalLine } from './ListTotalLine';
+import { favouriteColour, favouriteIcon, favouriteName } from './Favourites';
 
 /** Tiles are at least this wide; a phone gets 4 per row, wider windows more. */
 const TILE = 96;
+/** The list's own tiles are bigger, so whole names fit: 3 per row on a phone. */
+const LIST_TILE = 128;
 const GAP = 8;
 
 /** One tile on the list, in matches or in suggestions. */
@@ -26,6 +31,9 @@ interface Tile {
   sub?: string;
   badge?: string;
 }
+
+/** One empty array, so a panel waiting for data does not see a new one on every render. */
+const NONE: never[] = [];
 
 /** A colour with a little of it as a fill: list tiles are tinted so the list doesn't look bare. */
 const tinted = (colour: string) => `${colour}24`;
@@ -52,6 +60,48 @@ export function parseAmount(text: string): Pick {
   return { name: m[3].trim(), amount: Number(m[1].replace(',', '.')), unit: unit && unit !== 'x' && unit !== '×' ? unit : undefined };
 }
 
+/** The list's grouping, kept while the app is open. */
+let lastGrouping: ListGrouping = 'sections';
+
+/** Each list item's main tag, from its item type (by id, else by name), and the main-tag names of any item name. */
+function useMainTags(enabled: boolean) {
+  const { i18n } = useTranslation();
+  const lang = i18n.language;
+  const types = useQuery({ queryKey: ['types', ''], queryFn: () => api.types(''), enabled });
+  return useMemo(() => {
+    const byId = new Map<number, ItemType>();
+    const byName = new Map<string, ItemType>();
+    for (const x of types.data ?? []) {
+      byId.set(x.id, x);
+      for (const n of [x.name_en, x.name_de]) if (!byName.has(itemKey(n))) byName.set(itemKey(n), x);
+    }
+    const typeOf = (e: { type_id?: number | null; name: string }) => (e.type_id != null ? byId.get(e.type_id) : undefined) ?? byName.get(itemKey(e.name));
+    return {
+      ready: !!types.data,
+      tagOf: (e: ListEntry) => groupTag(typeOf(e), lang),
+      namesOf: (e: ListEntry) => groupTagNames(typeOf(e)),
+      namesOfItem: (item: string) => groupTagNames(byName.get(itemKey(item))),
+    };
+  }, [types.data, lang]);
+}
+
+/**
+ * A section suggested from the item's main tag, for a store that has not placed the item itself: one named
+ * after the tag, else where its other items with that tag are. Shown until confirmed or moved elsewhere.
+ */
+function useSuggestedSection(entry: ListEntry | null, current: string | null, store: Store | null) {
+  const detail = useQuery({ queryKey: ['store', store?.id], queryFn: () => api.store(store!.id), enabled: !!store && !!entry });
+  const tags = useMainTags(!!store && !!entry);
+  if (!entry || !store || !detail.data || !tags.ready) return null;
+  const placements: Placement[] = [...detail.data.placements, ...detail.data.chain_placements];
+  const key = itemKey(entry.name);
+  if (placements.some((p) => itemKey(p.item) === key)) return null; // the store has its own spot for it
+  const found = suggestSection(tags.namesOf(entry), detail.data.aisles, placements, tags.namesOfItem, entry.name);
+  // With a section already, only one named after the tag is worth moving to.
+  if (!found || found.section.name === current || (current && found.why !== 'name')) return null;
+  return found;
+}
+
 export function ListScreen() {
   const { t } = useTranslation();
   const nav = useNav();
@@ -71,11 +121,17 @@ export function ListScreen() {
   const [switching, setSwitching] = useState(false);
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState('');
+  const closeAdding = () => { setText(''); setAdding(false); Keyboard.dismiss(); };
   const [checking, setChecking] = useState(false);
   // Sort mode: change the walking order right on the list, saved for the store being shopped.
   const [sorting, setSorting] = useState(false);
   const [moving, setMoving] = useState<ListEntry | null>(null);
   const [aisleEdit, setAisleEdit] = useState<Aisle | 'new' | null>(null);
+  // Flat in the store's section order, or under headings by main tag or category.
+  const [grouping, setGroupingState] = useState<ListGrouping>(lastGrouping);
+  const setGrouping = (g: ListGrouping) => { lastGrouping = g; setGroupingState(g); };
+  const mainTags = useMainTags(grouping === 'tag');
+  const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories, enabled: grouping === 'category' });
 
   // Nearest of this list's stores; the position stays on the phone.
   useEffect(() => {
@@ -127,14 +183,31 @@ export function ListScreen() {
       l.store ? `${l.store.label}, ${t('list.sortedByAisle')}` : t('list.sortedByCategory')].join(' · ')
     : '';
 
-  const openGrid = (
-    <Grid>
-      {open.map(({ entry: e, colour, onlyAt }) => (
+  const tiles = (items: typeof open) => (
+    <Grid big>
+      {items.map(({ entry: e, colour, onlyAt }) => (
         <EntryTile key={e.id} entry={e} icon={look(e).icon} colour={l?.store || onlyAt ? colour : accents[look(e).colour]} sub={[amountLabel(e.amount, e.unit), packSize(e), e.note || brandOf(e) || (onlyAt ? t('list.onlyAtShort', { chain: onlyAt }) : '')].filter(Boolean).join(' · ') || undefined}
           badge={e.reason === 'used_up' ? '0' : e.reason === 'restock' ? 'min' : undefined}
           hint={t('list.longPress')} onPress={() => toggle.mutate(e)} onLongPress={() => setEditing(e)} onRemove={() => remove.mutate(e)} />
       ))}
     </Grid>
+  );
+  // Under headings, each group keeps the store's walking order.
+  const order = new Map((cats.data ?? []).map((c, i) => [c, i]));
+  const openGrid = grouping === 'sections' ? tiles(open) : (
+    <View style={{ gap: 12 }}>
+      {groupItems(open, (o) => (grouping === 'tag' ? mainTags.tagOf(o.entry) : o.entry.category), grouping === 'tag' ? t('list.noTag') : 'Other', order)
+        .map((g) => (
+          <View key={g.title} style={{ gap: 8 }}>
+            <Text style={label} accessibilityRole="header">{`${g.title} · ${g.items.length}`.toUpperCase()}</Text>
+            {tiles(g.items)}
+          </View>
+        ))}
+    </View>
+  );
+  const groupChoice = (
+    <Choice label={t('list.groupBy')} value={grouping} onChange={setGrouping}
+      options={LIST_GROUPINGS.map((g) => [g, t(`list.group.${g}`)] as [ListGrouping, string])} />
   );
 
   return (
@@ -148,7 +221,6 @@ export function ListScreen() {
             </View>
             {!!subtitle && <Text style={s.muted} numberOfLines={1}>{subtitle}</Text>}
           </Pressable>
-          <HeaderButton glyph="store" label={t('list.store')} onPress={() => setPickingStore(true)} />
           <HeaderButton glyph="user" label={t('list.account')} onPress={() => nav.tab('account')} />
         </View>
       </Header>
@@ -157,17 +229,22 @@ export function ListScreen() {
         <SortPanel list={l} store={l.store} onMove={setMoving} onEditAisle={setAisleEdit} onDone={() => setSorting(false)} />
       ) : adding ? (
         // Adding is its own panel, apart from the list: the list folds into one row at its end.
-        <AddPanel list={l} text={text} onAdded={() => setText('')} types={allTypes.data ?? []} categories={categories.data ?? []}
-          openNames={open.map((o) => o.entry.name)} onList={openGrid} />
+        <AddPanel list={l} text={text} onAdded={() => setText('')} onClose={closeAdding} products={catalog.data ?? NONE} types={allTypes.data ?? NONE}
+          categories={categories.data ?? NONE} openNames={open.map((o) => o.entry.name)} onList={openGrid}>
+          <FavouriteTiles list={l} />
+        </AddPanel>
       ) : (
         <ScrollView contentContainerStyle={[s.content, { paddingBottom: 24 }]}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={accents.mint} />}>
           {l && open.length > 0 && openGrid}
-          {l && open.length > 0 && (
+          {l && open.length > 0 && grouping === 'sections' && (
             <Text style={s.muted}>{l.store ? t('list.aisleOrder', { store: l.store.label }) : t('list.categoryOrder')}</Text>
           )}
+          {l && open.length > 1 && groupChoice}
           {l && open.length > 0 && <ListTotalLine listId={l.id} storeId={l.store?.id} />}
+          {l && open.length > 0 && <ShareList list={l} line={(e) => [e.name, amountLabel(e.amount, e.unit), e.note].filter(Boolean).join(', ')} />}
           {l && open.length === 0 && <Empty>{t('list.empty')}</Empty>}
+          <FavouriteTiles list={l} />
 
           {done.length > 0 && (
             <View style={{ gap: 10, marginTop: 6 }}>
@@ -177,7 +254,7 @@ export function ListScreen() {
                   <Text style={s.link}>{t('list.clear')}</Text>
                 </Pressable>
               </View>
-              <Grid>
+              <Grid big>
                 {done.map((e) => (
                   <EntryTile key={e.id} entry={e} icon={look(e).icon} colour={dark.lineStrong} onPress={() => toggle.mutate(e)} onLongPress={() => setEditing(e)} />
                 ))}
@@ -188,7 +265,7 @@ export function ListScreen() {
       )}
 
       {listId && !sorting && (
-        <AddBar text={text} setText={setText} adding={adding} setAdding={setAdding} list={l} listId={listId} onScan={() => setChecking(true)} />
+        <AddBar text={text} setText={setText} adding={adding} setAdding={setAdding} list={l} listId={listId} onScan={() => setChecking(true)} onStore={() => setPickingStore(true)} />
       )}
 
       {removed && (
@@ -246,15 +323,18 @@ function HeaderButton({ glyph, label: name, onPress }: { glyph: Glyph; label: st
   );
 }
 
-/** Tiles that wrap: 4 on a phone, more in a wide window, all the same width. */
-function Grid({ children }: { children: ReactNode }) {
+/**
+ * Tiles that wrap: 4 on a phone, more in a wide window, all the same width. `big` (the list's own
+ * tiles): 3 on a phone, and a tile grows taller when its name needs more lines; a row keeps one height.
+ */
+function Grid({ children, big }: { children: ReactNode; big?: boolean }) {
   const [width, setWidth] = useState(0);
-  const cols = Math.max(4, Math.floor((width + GAP) / (TILE + GAP)));
+  const cols = Math.max(big ? 3 : 4, Math.floor((width + GAP) / ((big ? LIST_TILE : TILE) + GAP)));
   const size = width ? (width - GAP * (cols - 1)) / cols : 0;
   return (
     <View onLayout={(ev) => setWidth(ev.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: GAP }}>
       {!!size && (Array.isArray(children) ? children : [children]).flat().map((c, i) => (
-        <View key={(c as { key?: string })?.key ?? i} style={{ width: size, height: size }}>{c}</View>
+        <View key={(c as { key?: string })?.key ?? i} style={big ? { width: size, minHeight: size } : { width: size, height: size }}>{c}</View>
       ))}
     </View>
   );
@@ -267,13 +347,15 @@ function EntryTile({ entry: e, icon, colour, sub, badge, hint, onPress, onLongPr
   return (
     <TileView tile={{ key: String(e.id), name: e.name, icon, colour, sub, badge }} done={e.done} tint
       onPress={onPress} onLongPress={onLongPress} onRemove={onRemove} removeLabel={t('list.removeItem', { name: e.name })} editLabel={t('list.editItem', { name: e.name })}
-      role="checkbox" checked={e.done} hint={hint} />
+      role="checkbox" checked={e.done} hint={hint} wrap />
   );
 }
 
-function TileView({ tile, done, dashed, plus, tint, onList, onPress, onLongPress, onRemove, removeLabel, editLabel, role = 'button', checked, hint }: {
+function TileView({ tile, done, dashed, plus, tint, onList, onPress, onLongPress, onRemove, removeLabel, editLabel, role = 'button', checked, hint, wrap }: {
   tile: Tile; done?: boolean; dashed?: boolean; plus?: boolean; tint?: boolean; onList?: boolean; onPress: () => void; onLongPress?: () => void;
   onRemove?: () => void; removeLabel?: string; editLabel?: string; role?: 'button' | 'checkbox'; checked?: boolean; hint?: string;
+  /** The whole name on as many lines as it needs (list tiles), instead of cut after two. */
+  wrap?: boolean;
 }) {
   const fg = done ? dark.faint : dark.text;
   // In a browser, holding is hard with a mouse and impossible with a keyboard (#105): a right-click
@@ -284,7 +366,7 @@ function TileView({ tile, done, dashed, plus, tint, onList, onPress, onLongPress
     <Pressable onPress={onPress} onLongPress={onLongPress} delayLongPress={350} accessibilityRole={role} accessibilityLabel={tile.name} {...rightClick}
       accessibilityState={role === 'checkbox' ? { checked } : undefined} accessibilityHint={hint}
       style={({ pressed }) => ({
-        flex: 1, borderRadius: radii.card, borderWidth: 1.5, borderStyle: done || dashed ? 'dashed' : 'solid',
+        ...(wrap ? { flexGrow: 1, paddingTop: 20, paddingBottom: 12, paddingHorizontal: 6 } : { flex: 1 }), borderRadius: radii.card, borderWidth: 1.5, borderStyle: done || dashed ? 'dashed' : 'solid',
         // On the list: filled with a tint of its colour. Suggestions: an outline only, with a +.
         borderColor: done ? dark.line : tile.colour, backgroundColor: done ? 'transparent' : tint || onList ? tinted(tile.colour) : plus ? 'transparent' : dark.surface,
         alignItems: 'center', justifyContent: 'center', gap: 2, padding: 4, opacity: pressed ? 0.7 : 1,
@@ -313,8 +395,8 @@ function TileView({ tile, done, dashed, plus, tint, onList, onPress, onLongPress
         </View>
       )}
       <Icon name={tile.icon} size={24} color={done ? dark.faint : tile.colour} />
-      <Text numberOfLines={2} style={{ color: fg, fontWeight: '600', fontSize: 13, lineHeight: 16, textAlign: 'center', textDecorationLine: done ? 'line-through' : 'none' }}>{tile.name}</Text>
-      {!!tile.sub && !done && <Text numberOfLines={1} style={{ color: dark.muted, fontSize: 11 }}>{tile.sub}</Text>}
+      <Text numberOfLines={wrap ? undefined : 2} style={{ color: fg, fontWeight: '600', fontSize: 13, lineHeight: 16, textAlign: 'center', textDecorationLine: done ? 'line-through' : 'none' }}>{tile.name}</Text>
+      {!!tile.sub && !done && <Text numberOfLines={wrap ? 2 : 1} style={{ color: dark.muted, fontSize: 11, textAlign: 'center' }}>{tile.sub}</Text>}
     </Pressable>
   );
 }
@@ -342,17 +424,26 @@ function useAdd(list: ListDetail | undefined, listId: number) {
  * might need, then the catalog by category in collapsed rows (as in Bring). With a query the rows hold
  * only what matches. The list itself folds into one row at the end, which opens to show it.
  */
-function AddPanel({ list, text, onAdded, types, categories, openNames, onList, children }: {
-  list: ListDetail | undefined; text: string; onAdded: () => void; types: ItemType[]; categories: CategoryLook[];
+function AddPanel({ list, text, onAdded, onClose, products: catalog, types, categories, openNames, onList, children }: {
+  list: ListDetail | undefined; text: string; onAdded: () => void; onClose: () => void; products: Product[]; types: ItemType[]; categories: CategoryLook[];
   openNames: string[]; onList: ReactNode; children?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
-  const q = text.trim();
+  // Opening draws an empty panel first and fills it right after, so the keyboard comes up at once
+  // instead of waiting for the whole panel (#188). Typing works the same way: the letters show at once,
+  // the matches follow as soon as they are ready.
+  const ready = useDeferredValue(true, false);
+  const q = useDeferredValue(text.trim());
   const listId = list?.id ?? 0;
   const add = useAdd(list, listId);
   const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
   const [listShown, setListShown] = useState(false);
-  const products = useQuery({ queryKey: ['products', q], queryFn: () => api.products(q), enabled: !!q });
+  const pull = usePullToClose(onClose);
+  // The household's products are loaded already: matched here, they show at once. Only a catalog cut off
+  // at its 1000 asks the server for each search, and keeps the last answer on screen while it does.
+  const capped = catalog.length >= 1000;
+  const searched = useQuery({ queryKey: ['products', q], queryFn: () => api.products(q), enabled: !!q && capped, placeholderData: keepPreviousData });
+  const found = useMemo(() => (capped ? searched.data ?? [] : searchProducts(catalog, q)), [capped, searched.data, catalog, q]);
   const overview = useQuery({ queryKey: ['overview'], queryFn: api.overview });
   // Online only; offline it simply shows nothing.
   const again = useQuery({ queryKey: ['history', 'buy-again'], queryFn: api.buyAgain, retry: false });
@@ -369,7 +460,7 @@ function AddPanel({ list, text, onAdded, types, categories, openNames, onList, c
     const seen = new Set<string>();
     const lower = q.toLowerCase();
     // Every scanned product is its own tile: two mustards of different brands both show.
-    for (const p of products.data ?? []) {
+    for (const p of found) {
       if (openProducts.has(p.id)) continue;
       seen.add(p.name.toLowerCase());
       matches.push({ key: `p${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: accents[p.colour ?? categoryLook(categories, p.category)], sub: p.brand || t('list.inCatalog'), category: p.category, product_id: p.id });
@@ -424,8 +515,10 @@ function AddPanel({ list, text, onAdded, types, categories, openNames, onList, c
   });
 
   const pick = (p: Pick) => add.mutate(p, { onSuccess: onAdded });
+  if (!ready) return <View style={{ flex: 1, backgroundColor: dark.bar }} />;
   return (
-    <ScrollView style={{ backgroundColor: dark.bar }} contentContainerStyle={[s.content, { paddingBottom: 24 }]} keyboardShouldPersistTaps="handled">
+    // A pull down from the top closes adding; further down it scrolls as usual.
+    <ScrollView style={{ backgroundColor: dark.bar }} contentContainerStyle={[s.content, { paddingBottom: 24 }]} keyboardShouldPersistTaps="handled" {...pull}>
       {!!q && (
         <>
           <Text style={label}>{t('list.matches').toUpperCase()}</Text>
@@ -498,9 +591,67 @@ function AddPanel({ list, text, onAdded, types, categories, openNames, onList, c
   );
 }
 
+/**
+ * Sends the open list as text to someone who isn't on Fooddex (#80): the share sheet on the phone, and in a
+ * browser the share sheet where there is one, else the clipboard.
+ */
+function ShareList({ list, line }: { list: ListDetail; line: (e: ListEntry) => string }) {
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState(false);
+  const send = useMutation({
+    mutationFn: async () => {
+      const message = listText(list, line);
+      const nav = Platform.OS === 'web' ? (globalThis.navigator as Navigator | undefined) : undefined;
+      if (nav && !nav.share) {
+        await nav.clipboard.writeText(message);
+        setCopied(true);
+        return;
+      }
+      try {
+        await Share.share({ title: list.name, message });
+      } catch (e) {
+        if ((e as Error)?.name !== 'AbortError') throw e; // closed the browser's share sheet
+      }
+    },
+  });
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <Button small kind="quiet" icon="link" label={t('list.share')} disabled={send.isPending} onPress={() => { setCopied(false); send.mutate(); }} />
+      {(copied || send.isError) && <Text style={s.muted}>{send.isError ? t('common.error') : t('list.shareCopied')}</Text>}
+    </View>
+  );
+}
+
+/** Starred items and products not on this list yet: one tap adds them. Shown on the list and while adding. */
+function FavouriteTiles({ list }: { list: ListDetail | undefined }) {
+  const { t, i18n } = useTranslation();
+  const overview = useQuery({ queryKey: ['overview'], queryFn: api.overview });
+  const add = useAdd(list, list?.id ?? 0);
+  const open = list?.groups.flatMap((g) => g.entries).filter((e) => !e.done) ?? [];
+  const favs = (overview.data?.favourites ?? []).filter((f) => !open.some((e) => f.kind === 'product'
+    ? e.product_id === f.id
+    : e.type_id === f.id || [f.name_de, f.name_en].some((n) => n.toLowerCase() === e.name.toLowerCase())));
+  if (!list || favs.length === 0) return null;
+  return (
+    <View style={{ gap: 10, marginTop: 6 }}>
+      <Text style={label}>{t('fav.title').toUpperCase()}</Text>
+      <Grid>
+        {favs.map((f) => {
+          const name = favouriteName(f, i18n.language);
+          return (
+            <TileView key={`${f.kind}${f.id}`} dashed plus
+              tile={{ key: `${f.kind}${f.id}`, name, icon: favouriteIcon(f), colour: favouriteColour(f), sub: f.in_stock ? t('fav.atHome', { count: f.in_stock }) : f.brand ?? t('fav.noneAtHome') }}
+              onPress={() => add.mutate({ name, category: f.category, ...(f.kind === 'product' ? { product_id: f.id } : { type_id: f.id }) })} />
+          );
+        })}
+      </Grid>
+    </View>
+  );
+}
+
 /** The add bar at the bottom. Category chips above it decide where a new item is sorted. */
-function AddBar({ text, setText, adding, setAdding, list, listId, onScan }: {
-  text: string; setText: (v: string) => void; adding: boolean; setAdding: (v: boolean) => void; list: ListDetail | undefined; listId: number; onScan: () => void;
+function AddBar({ text, setText, adding, setAdding, list, listId, onScan, onStore }: {
+  text: string; setText: (v: string) => void; adding: boolean; setAdding: (v: boolean) => void; list: ListDetail | undefined; listId: number; onScan: () => void; onStore: () => void;
 }) {
   const { t } = useTranslation();
   const input = useRef<ComponentRef<typeof TextInput>>(null);
@@ -531,7 +682,7 @@ function AddBar({ text, setText, adding, setAdding, list, listId, onScan }: {
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 52, paddingHorizontal: 14, borderRadius: radii.card,
         backgroundColor: dark.surface, borderWidth: 1.5, borderColor: adding ? accents.mint : dark.line }}>
         <Glyph name="plus" size={20} color={accents.mint} />
-        <TextInput ref={input} value={text} onChangeText={setText} onFocus={() => setAdding(true)} onSubmitEditing={submit} submitBehavior="submit"
+        <TextInput ref={input} value={text} onChangeText={setText} onFocus={() => { if (!adding) setCategory(undefined); setAdding(true); }} onSubmitEditing={submit} submitBehavior="submit"
           placeholder={t('list.addPlaceholder')} placeholderTextColor={dark.faint} returnKeyType="done" accessibilityLabel={t('list.addPlaceholder')}
           style={{ flex: 1, color: dark.text, fontSize: 17, fontFamily: 'SpaceGrotesk_500Medium', height: '100%', outlineStyle: 'none' } as object} />
         {adding ? (
@@ -539,9 +690,15 @@ function AddBar({ text, setText, adding, setAdding, list, listId, onScan }: {
             <Glyph name="close" size={20} color={dark.muted} />
           </Pressable>
         ) : (
-          <Pressable onPress={onScan} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('list.checkScan')}>
-            <Glyph name="scan" size={22} color={dark.muted} />
-          </Pressable>
+          <>
+            {/* The store is picked down here, in thumb reach (#185). */}
+            <Pressable onPress={onStore} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('list.store')}>
+              <Glyph name="store" size={22} color={list?.store ? accents.mint : dark.muted} />
+            </Pressable>
+            <Pressable onPress={onScan} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('list.checkScan')}>
+              <Glyph name="scan" size={22} color={dark.muted} />
+            </Pressable>
+          </>
         )}
       </View>
     </View>
@@ -891,8 +1048,8 @@ function SortButton({ glyph, label: name, disabled, onPress }: { glyph: Glyph; l
 const itemKey = (name: string) => name.toLowerCase().split(/\s+/).filter(Boolean).join(' ');
 
 /** Chips for picking an aisle, plus a dashed one that names a new aisle right there. */
-function AisleChips({ aisles, current, busy, onPick, onNew }: {
-  aisles: Aisle[]; current?: string | null; busy?: boolean; onPick: (a: Aisle) => void; onNew: (name: string) => void;
+function AisleChips({ aisles, current, suggested, busy, onPick, onNew }: {
+  aisles: Aisle[]; current?: string | null; suggested?: string; busy?: boolean; onPick: (a: Aisle) => void; onNew: (name: string) => void;
 }) {
   const { t } = useTranslation();
   const [name, setName] = useState<string | null>(null);
@@ -901,10 +1058,11 @@ function AisleChips({ aisles, current, busy, onPick, onNew }: {
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {aisles.map((a) => {
           const on = a.name === current;
+          const tip = !on && a.name === suggested;
           return (
             <Pressable key={a.id} onPress={() => onPick(a)} disabled={busy} accessibilityRole="button" accessibilityState={{ selected: on }}
-              style={{ height: 40, paddingHorizontal: 14, borderRadius: radii.chip, justifyContent: 'center', backgroundColor: on ? dark.text : dark.ground, borderWidth: 1, borderColor: on ? dark.text : dark.line }}>
-              <Text style={{ fontWeight: '600', color: on ? dark.ink : dark.text }}>{a.name}</Text>
+              style={{ height: 40, paddingHorizontal: 14, borderRadius: radii.chip, justifyContent: 'center', backgroundColor: on ? dark.text : dark.ground, borderWidth: 1, borderColor: on ? dark.text : tip ? accents.mint : dark.line }}>
+              <Text style={{ fontWeight: '600', color: on ? dark.ink : tip ? accents.mint : dark.text }}>{tip ? t('list.suggestedChip', { section: a.name }) : a.name}</Text>
             </Pressable>
           );
         })}
@@ -937,6 +1095,7 @@ function MoveSheet({ entry, current, store, onClose }: { entry: ListEntry | null
   const { detail, forChain, owner } = useStoreOrder(store);
   const [error, setError] = useState<string | null>(null);
   const [whole, setWhole] = useState<boolean | null>(null);
+  const suggested = useSuggestedSection(entry, current, store);
   const key = entry ? itemKey(entry.name) : '';
   // The item's own spot, at the branch or its chain; moving the whole category lets it follow again.
   const own = [...(detail.data?.placements ?? []), ...(detail.data?.chain_placements ?? [])].filter((p) => itemKey(p.item) === key);
@@ -963,7 +1122,7 @@ function MoveSheet({ entry, current, store, onClose }: { entry: ListEntry | null
       <Text style={s.muted}>{forChain ? t('list.savedForChain', { chain: store.chain_name ?? '' }) : t('list.savedForBranch')}</Text>
       <Choice value={all ? 'all' : 'one'} onChange={(v) => setWhole(v === 'all')}
         options={[['all', t('list.moveAll', { category: cat })], ['one', t('list.moveOnly', { name: entry.name })]]} />
-      <AisleChips aisles={detail.data?.aisles ?? []} current={current} busy={move.isPending} onPick={(a) => move.mutate(a)} onNew={(n) => move.mutate(n)} />
+      <AisleChips aisles={detail.data?.aisles ?? []} current={current} suggested={suggested?.section.name} busy={move.isPending} onPick={(a) => move.mutate(a)} onNew={(n) => move.mutate(n)} />
       {!!error && <Text style={{ color: accents.rose }}>{error}</Text>}
       <Button kind="quiet" label={t('common.cancel')} onPress={onClose} />
     </Sheet>
@@ -1108,6 +1267,34 @@ function listIcon(name: string): string {
   if (/ikea|möbel|furniture/.test(n)) return 'shelf';
   if (/pharma|apotheke|drog/.test(n)) return 'pill';
   return 'basket';
+}
+
+/** "Probably in Pasta (Pasta)": one tap places the item there for this store, as Move > Only this item would. */
+function SuggestedSection({ entry, current, store }: { entry: ListEntry; current: string | null; store: Store }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const { owner } = useStoreOrder(store);
+  const found = useSuggestedSection(entry, current, store);
+  const [error, setError] = useState<string | null>(null);
+  const place = useMutation({
+    mutationFn: () => api.placeItem({ ...owner, item: entry.name, aisle_name: found!.section.name }),
+    onSuccess: () => { setError(null); void qc.invalidateQueries(); },
+    onError: (e) => setError(e instanceof ApiError ? e.message : t('list.sortOffline')),
+  });
+  if (!found) return null;
+  const text = t(found.why === 'name' ? 'list.suggested' : 'list.suggestedNeighbours', { section: found.section.name, tag: found.tag });
+  return (
+    <View style={{ gap: 6 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: radii.card, borderWidth: 1, borderStyle: 'dashed', borderColor: accents.mint }}>
+        <Glyph name="pin" size={20} color={accents.mint} />
+        <Text style={{ flex: 1, fontSize: 14 }}>{text}</Text>
+        <Pressable onPress={() => place.mutate()} disabled={place.isPending} hitSlop={8} accessibilityRole="button">
+          <Text style={s.link}>{t('list.putThere')}</Text>
+        </Pressable>
+      </View>
+      {!!error && <Text style={{ color: accents.rose }}>{error}</Text>}
+    </View>
+  );
 }
 
 /** A field that opens into a list to pick one value from: for long lists, where chips would fill the sheet. */
@@ -1294,6 +1481,7 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose, onMove }: {
           </Pressable>
         )}
       </View>
+      {store && <SuggestedSection entry={entry} current={aisle} store={store} />}
       {kinds.length > 0 && (
         <View style={{ gap: 6 }}>
           <Text style={{ color: dark.muted, fontSize: 13 }}>{t('list.whichOne')}</Text>

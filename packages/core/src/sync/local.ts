@@ -8,6 +8,7 @@ import type {
   ListDetail,
   ListEntry,
   Overview,
+  Favourite,
   Place,
   Placement,
   Product,
@@ -18,6 +19,8 @@ import type {
   StoreRule,
   UseResult,
 } from '../types.ts';
+import { collator } from '../listLook.ts';
+import { openedUseBy, useBy } from '../opened.ts';
 import { offDetails } from '../types.ts';
 import type { ActionData, ActionType } from './actions.ts';
 import type { SyncEngine } from './engine.ts';
@@ -52,7 +55,9 @@ function uidFor(t: Tables, table: TableName, id: number): string {
 
 const byPosition = <T extends { position: number; id?: number | null }>(a: T, b: T) =>
   a.position - b.position || (a.id ?? 1e12) - (b.id ?? 1e12);
-const byName = <T extends { name: string }>(a: T, b: T) => a.name.localeCompare(b.name);
+// One shared collator: localeCompare sets up a new one per call on Android, slow over the whole catalog.
+const compare = collator();
+const byName = <T extends { name: string }>(a: T, b: T) => compare(a.name, b.name);
 const byExpiry = (a: StockRow, b: StockRow) => (a.expires_on ?? '9999').localeCompare(b.expires_on ?? '9999');
 
 export type OfflineOptions = {
@@ -128,6 +133,27 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
         return { ...stockOut(t, s), on_list: onList };
       });
   };
+  /** Starred items and products, as services.favourites: how many are at home, and whether one is on a list. */
+  const favourites = (t: Tables): Favourite[] => {
+    const open = Object.values(t.entries).filter((e) => !e.done);
+    const types = Object.values(t.types).filter((x) => x.favourite && !x.hidden).map((x): Favourite => {
+      const products = Object.values(t.products).filter((p) => p.type_uid === x.uid);
+      const uids = new Set(products.map((p) => p.uid));
+      return {
+        kind: 'type', id: idOf(x)!, name_de: x.name_de, name_en: x.name_en, brand: null, category: x.category,
+        icon: x.icon, colour: x.colour as Favourite['colour'], unit: x.unit ?? null,
+        in_stock: products.reduce((n, p) => n + inStock(t, p.uid), 0),
+        on_list: open.some((e) => e.type_uid === x.uid || (e.product_uid != null && uids.has(e.product_uid))
+          || [x.name_de, x.name_en].some((n) => n.toLowerCase() === e.name.toLowerCase())),
+      };
+    });
+    const products = Object.values(t.products).filter((p) => p.favourite).map((p): Favourite => ({
+      kind: 'product', id: idOf(p)!, name_de: p.name, name_en: p.name, brand: p.brand, category: p.category,
+      icon: p.icon, colour: p.colour as Favourite['colour'], unit: null, in_stock: inStock(t, p.uid),
+      on_list: open.some((e) => e.product_uid === p.uid || (p.type_uid != null && e.type_uid === p.type_uid)),
+    }));
+    return [...types, ...products].sort((a, b) => compare(a.name_en.toLowerCase(), b.name_en.toLowerCase()));
+  };
   const inStock = (t: Tables, uid: string) =>
     Object.values(t.stock).filter((s) => s.product_uid === uid).reduce((n, s) => n + s.quantity, 0);
   const productOut = (t: Tables, p: ProductRow): Product => ({
@@ -158,9 +184,12 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     nutriscore: p.nutriscore ?? null,
     nova: p.nova ?? null,
     storage: p.storage ?? null,
+    opened_days: p.opened_days ?? null,
+    opened_days_suggested: null,
     form: p.form ?? null,
     brand_id: idOf(p.brand_uid ? t.brands[p.brand_uid] : null),
     sold_anywhere: p.sold_anywhere ?? false,
+    favourite: p.favourite ?? false,
     details: offDetails(p.off_data),
   });
   const ruleOut = (t: Tables, r: RuleRow): StoreRule => ({
@@ -193,9 +222,11 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       list_id: idOf(x.list_uid ? t.lists[x.list_uid] : null),
       preferred_product_id: idOf(x.preferred_product_uid ? t.products[x.preferred_product_uid] : null),
       hidden: x.hidden,
+      favourite: x.favourite ?? false,
       product_count: products.length,
       in_stock: products.reduce((n, p) => n + inStock(t, p.uid), 0),
       unit: x.unit ?? null,
+      opened_days: x.opened_days ?? null,
     };
   };
   const categoryOut = (t: Tables, c: CategoryRow): Category => ({
@@ -216,7 +247,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     ...typeOut(t, x),
     products: Object.values(t.products).filter((p) => p.type_uid === x.uid).sort(byName).map((p) => productOut(t, p)),
   });
-  const byType = (a: TypeRow, b: TypeRow) => a.category.localeCompare(b.category) || a.name_de.localeCompare(b.name_de);
+  const byType = (a: TypeRow, b: TypeRow) => compare(a.category, b.category) || compare(a.name_de, b.name_de);
   /** As services.open_twice: open batches of one product, or of one item type, open more than once. */
   const openTwice = (t: Tables): StockRow[][] => {
     const groups = new Map<string, StockRow[]>();
@@ -231,6 +262,8 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
   const stockOut = (t: Tables, s: StockRow): StockItem => {
     const product = t.products[s.product_uid];
     const place = t.places[s.place_uid];
+    const rule = product?.opened_days ?? (product?.type_uid ? t.types[product.type_uid]?.opened_days : null) ?? null;
+    const openBy = openedUseBy(s.opened_on, rule);
     return {
       id: idOf(s)!,
       product_id: idOf(product)!,
@@ -242,8 +275,9 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       quantity: s.quantity,
       unit: s.unit,
       expires_on: s.expires_on,
-      days_left: daysLeft(s.expires_on),
+      days_left: daysLeft(useBy(s.expires_on, openBy)),
       opened_on: s.opened_on,
+      opened_use_by: openBy,
       colour: (product?.colour as StockItem['colour']) ?? null,
       package_amount: s.package_amount ?? null,
       package_unit: s.package_unit ?? null,
@@ -343,6 +377,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
             open_list_entries: Object.values(t.entries).filter((e) => !e.done).length,
             open_twice: openTwice(t).map((g) => g.map((s) => stockOut(t, s))),
             used_up: usedUp(t),
+            favourites: favourites(t),
           };
         },
         online.overview,

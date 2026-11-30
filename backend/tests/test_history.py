@@ -146,7 +146,7 @@ def _bought_weeks_ago(app, pid, weeks, times=1, first_weeks=None):
     from fooddex.models import ProductHistory
 
     now = datetime.now(UTC)
-    with app.extensions["fooddex_db"].session() as s:
+    with app.extensions["fooddex_db"].session(1) as s:
         h = s.query(ProductHistory).filter_by(product_id=pid).one()
         h.last_added_at = now - timedelta(weeks=weeks)
         h.first_seen_at = now - timedelta(weeks=first_weeks if first_weeks is not None else weeks)

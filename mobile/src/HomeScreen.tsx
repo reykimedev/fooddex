@@ -1,11 +1,14 @@
-import { accents, brand, dark, expiryColour, expiryKey, itemsWithin, radii, type Place, type StockItem } from '@fooddex/core';
+import { accents, brand, dark, expiryColour, expiryKey, itemsWithin, radii, type ListEntry, type Place, type StockItem } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { api } from './api';
 import { useNav } from './nav';
 import { OpenTwice } from './StockSheet';
+import { SwipeRow, swipeColours } from './SwipeRow';
 import { putOnList } from './toList';
+import { HomeFavourites } from './Favourites';
 import { Button, Empty, Glyph, Header, Icon, IconButton, Pill, s, SectionTitle, Text, useWide } from './ui';
 
 /** Days since a stock check, or null when the place has no check rhythm. */
@@ -30,6 +33,27 @@ export function HomeScreen() {
   const wide = useWide(); // the side menu already shows the name
   // Three place cards a row on the phone, six on a wide window (#94).
   const placeWidth = wide ? '15.6%' : '31.6%';
+  const qc = useQueryClient();
+  // Used one, right from a Use soon row (#80), with a short undo bar like the item page.
+  const [used, setUsed] = useState<{ item: StockItem; listed: ListEntry | null } | null>(null);
+  const use = useMutation({
+    mutationFn: (i: StockItem) => api.useStock(i.id, 1),
+    onSuccess: (r, i) => { setUsed({ item: i, listed: r.added_to_list }); void qc.invalidateQueries(); },
+  });
+  const undo = useMutation({
+    mutationFn: async (u: { item: StockItem; listed: ListEntry | null }) => {
+      if (u.listed) await api.deleteEntry(u.listed.id);
+      await api.addStock({ product_id: u.item.product_id, place_id: u.item.place_id, quantity: 1, unit: u.item.unit, expires_on: u.item.expires_on });
+    },
+    onSuccess: () => { setUsed(null); void qc.invalidateQueries(); },
+  });
+  // Swipe a Use soon row (#185): right puts it on the list, left uses one.
+  const toList = useMutation({ mutationFn: putOnList, onSuccess: () => qc.invalidateQueries() });
+  useEffect(() => {
+    if (!used) return;
+    const timer = setTimeout(() => setUsed(null), 4000);
+    return () => clearTimeout(timer);
+  }, [used]);
 
   return (
     <View style={s.screen}>
@@ -41,7 +65,12 @@ export function HomeScreen() {
         </View>
       </Header>
       <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={accents.mint} />}>
-        {overview.isError && <Empty>{t('common.error')}</Empty>}
+        {(overview.isError || places.isError) && (
+          <View style={{ gap: 10 }}>
+            <Empty>{t('common.error')}</Empty>
+            <Button small kind="quiet" label={t('home.retry')} disabled={refreshing} onPress={refresh} style={{ alignSelf: 'center' }} />
+          </View>
+        )}
         {o && (
           <>
             <View style={{ backgroundColor: brand.green, borderRadius: radii.hero, padding: 16, gap: 2, overflow: 'hidden' }}>
@@ -68,7 +97,10 @@ export function HomeScreen() {
                 const c = accents[expiryColour(i.days_left)];
                 const k = expiryKey(i.days_left);
                 return (
-                  <Pressable key={i.id} onPress={() => nav.go({ name: 'item', id: i.product_id })}
+                  <SwipeRow key={i.id}
+                    right={{ label: t('home.toList'), glyph: 'list', colour: swipeColours.add, run: () => toList.mutate(i.product_id) }}
+                    left={i.quantity > 0 ? { label: t('home.swipeUse'), glyph: 'minus', colour: swipeColours.use, run: () => !use.isPending && use.mutate(i) } : undefined}>
+                  <Pressable onPress={() => nav.go({ name: 'item', id: i.product_id })}
                     style={({ pressed }) => [s.row, { borderTopWidth: 1, borderColor: dark.line, paddingVertical: 10, opacity: pressed ? 0.7 : 1 }]}>
                     <View style={{ width: 42, height: 42, borderRadius: radii.button, borderWidth: 1.5, borderColor: c, alignItems: 'center', justifyContent: 'center' }}>
                       <Icon name={i.icon} color={c} />
@@ -78,10 +110,15 @@ export function HomeScreen() {
                       <Text style={s.muted}>{i.place_name}</Text>
                     </View>
                     {k && <Pill colour={c}>{t(k.key, { count: k.count })}</Pill>}
+                    {i.quantity > 0 && (
+                      <IconButton glyph="minus" size={36} label={t('home.usedOne', { name: i.product_name })} onPress={() => !use.isPending && use.mutate(i)} />
+                    )}
                   </Pressable>
+                  </SwipeRow>
                 );
               })}
             </View>
+            <HomeFavourites items={o.favourites} />
             <OpenTwice groups={o.open_twice} />
             {o.used_up.length > 0 && <UsedUp items={o.used_up} />}
             {o.item_count === 0 && <Empty>{t('home.empty')}</Empty>}
@@ -119,6 +156,18 @@ export function HomeScreen() {
           </Pressable>
         </View>
       </ScrollView>
+      {used && (
+        <View accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 16, right: 16, bottom: 16, flexDirection: 'row', alignItems: 'center', gap: 10,
+          paddingVertical: 10, paddingHorizontal: 14, borderRadius: radii.card, backgroundColor: dark.text }}>
+          <Glyph name="minus" size={18} color={dark.ink} />
+          <Text style={{ flex: 1, color: dark.ink, fontWeight: '600' }} numberOfLines={1}>
+            {t(used.listed ? 'home.usedOneListed' : 'home.usedOne', { name: used.item.product_name })}
+          </Text>
+          <Pressable onPress={() => undo.mutate(used)} disabled={undo.isPending} hitSlop={8} accessibilityRole="button">
+            <Text style={{ color: brand.green, fontWeight: '700' }}>{t('common.undo')}</Text>
+          </Pressable>
+        </View>
+      )}
     </View>
   );
 }
@@ -138,12 +187,17 @@ function UsedUp({ items }: { items: (StockItem & { on_list: boolean })[] }) {
   const nav = useNav();
   const qc = useQueryClient();
   const add = useMutation({ mutationFn: putOnList, onSuccess: () => qc.invalidateQueries() });
+  // Swipe (#185): right puts it on the list, left takes the empty row away.
+  const drop = useMutation({ mutationFn: (sid: number) => api.deleteStock(sid), onSuccess: () => qc.invalidateQueries() });
   return (
     <>
       <SectionTitle>{t('home.usedUp')}</SectionTitle>
       <View>
         {items.slice(0, 8).map((i) => (
-          <Pressable key={i.id} onPress={() => nav.go({ name: 'item', id: i.product_id })}
+          <SwipeRow key={i.id}
+            right={i.on_list ? undefined : { label: t('home.toList'), glyph: 'list', colour: swipeColours.add, run: () => add.mutate(i.product_id) }}
+            left={{ label: t('home.swipeRemove'), glyph: 'trash', colour: swipeColours.remove, run: () => drop.mutate(i.id) }}>
+          <Pressable onPress={() => nav.go({ name: 'item', id: i.product_id })}
             style={({ pressed }) => [s.row, { borderTopWidth: 1, borderColor: dark.line, paddingVertical: 10, opacity: pressed ? 0.7 : 1 }]}>
             <View style={{ width: 42, height: 42, borderRadius: radii.button, borderWidth: 1.5, borderColor: dark.lineStrong, alignItems: 'center', justifyContent: 'center' }}>
               <Icon name={i.icon} color={dark.muted} />
@@ -155,6 +209,7 @@ function UsedUp({ items }: { items: (StockItem & { on_list: boolean })[] }) {
             {i.on_list ? <Pill colour={accents.mint}>{t('home.isOnList')}</Pill>
               : <Button small kind="quiet" icon="list" label={t('home.toList')} disabled={add.isPending} onPress={() => add.mutate(i.product_id)} />}
           </Pressable>
+          </SwipeRow>
         ))}
       </View>
     </>
