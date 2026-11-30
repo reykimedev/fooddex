@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { itemsWithin } from './places.ts';
+import { itemsWithin, placeMatches } from './places.ts';
+
+test('a search finds a place or box by its name or the place it is in', () => {
+  const byId = new Map([[1, { name: 'Gefrierschrank' }]]);
+  const drawer = { name: 'Schublade 2', parent_id: 1 };
+  assert.ok(placeMatches(drawer, byId, 'schublade'));
+  assert.ok(placeMatches(drawer, byId, 'gefrier 2'));
+  assert.ok(!placeMatches(drawer, byId, 'keller'));
+  assert.ok(placeMatches({ name: 'Küche', parent_id: null }, byId, 'KUCHE'));
+  assert.ok(placeMatches(drawer, byId, '  '));
+});
 
 test('a place counts the items in its boxes, however deep', () => {
   const fridge = { id: 1, parent_id: null, item_count: 0 };
