@@ -73,13 +73,19 @@ const categoryColours: Record<string, Colour> = {
   // The other starter-catalog categories, same colours as there.
   Baking: 'butter',
   'Bathroom and pharmacy': 'aqua',
+  Clothes: 'rose',
   Breakfast: 'butter',
+  'Free time': 'mint',
+  Furniture: 'butter',
+  Hobby: 'lilac',
   Household: 'sky',
   'Pasta and rice': 'butter',
   'Pets and baby': 'lilac',
   'Ready meals': 'rose',
   Snacks: 'lilac',
   'Spices and sauces': 'mint',
+  Sport: 'aqua',
+  Tech: 'sky',
   'Tins and jars': 'rose',
 };
 

@@ -17,7 +17,7 @@ import { HistoryEntry } from './history.ts';
 type ProductPatch = Partial<
   Pick<
     Product,
-    | 'name' | 'category' | 'icon' | 'colour' | 'min_stock' | 'auto_list' | 'type_id' | 'package_amount' | 'package_unit'
+    | 'name' | 'category' | 'icon' | 'colour' | 'min_stock' | 'auto_list' | 'type_id' | 'package_amount' | 'package_unit' | 'pack_count'
     | 'labels' | 'allergens' | 'traces' | 'nutrition' | 'nutriscore' | 'nova' | 'storage' | 'form' | 'brand' | 'sold_anywhere'
   >
 >;
@@ -33,6 +33,7 @@ type TypeFields = {
   colour?: ItemType['colour'];
   form?: string | null;
   off_tags?: string[];
+  tags?: string[];
   min_stock?: number;
   auto_list?: boolean;
   list_id?: number | null;
@@ -153,8 +154,12 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     history: (q = '', o: { never_buy?: boolean } = {}) =>
       call(z.array(HistoryEntry), 'GET', `/history?q=${encodeURIComponent(q)}${o.never_buy ? '&never_buy=1' : ''}`),
     checkProduct: (productId: number) => call(HistoryEntry, 'GET', `/history/product/${productId}`),
+    /** Liked products due again by their usual gap, none at home or listed (#111). */
+    buyAgain: () => call(z.array(Product), 'GET', '/history/buy-again'),
     /** Into the history by hand: no stock, no rating. Already there: unchanged. */
     addToHistory: (productId: number) => call(HistoryEntry, 'POST', `/history/product/${productId}`),
+    /** Products like this one the household has had (type, name, tags, ingredients), with ratings and never-buy. */
+    similarProducts: (productId: number) => call(z.array(HistoryEntry), 'GET', `/history/product/${productId}/similar`),
     /** A scanned barcode in the household's products only; checking never adds a product (404 when unknown). */
     checkBarcode: (code: string) => call(HistoryEntry, 'GET', `/history/barcode/${code}`),
     /** The signed-in member's own rating; both empty removes it. */
