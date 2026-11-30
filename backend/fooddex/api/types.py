@@ -1,9 +1,10 @@
 """Item types: the generic items (Milk, Mustard) that products group under and list entries name."""
 
 import re
+import unicodedata
 
 from flask import g, jsonify, request
-from sqlalchemy import String, cast, func, select
+from sqlalchemy import func, select
 
 from fooddex import schemas, serialize, services
 from fooddex.api import api, body, db
@@ -22,6 +23,28 @@ def _stock_by_type(s) -> dict[int, float]:
     return {tid: float(n or 0) for tid, n in rows}
 
 
+def fold(text: str) -> str:
+    """Lower case without accents, so "kase" finds "Käse"."""
+    return "".join(c for c in unicodedata.normalize("NFD", text.strip().lower()) if not unicodedata.combining(c))
+
+
+def item_tag_names(t: ItemType) -> list[str]:
+    """The household's tags and the starter tags in both languages."""
+    return [*(t.tags or []), *(n for x in t.catalog_tags or [] for n in (x.get("en"), x.get("de")) if n)]
+
+
+def _rank(t: ItemType, q: str) -> int:
+    """0: the name starts with it, 1: the name has it, 2: a tag or other name has it, 3: no match."""
+    names = [fold(t.name_de), fold(t.name_en)]
+    if any(n.startswith(q) for n in names):
+        return 0
+    if any(q in n for n in names):
+        return 1
+    if any(q in fold(x) for x in [*item_tag_names(t), *(t.aliases or [])]):
+        return 2
+    return 3
+
+
 @api.get("/types")
 def list_types():
     """The catalog: every type with how many products it has and how much is at home.
@@ -29,21 +52,19 @@ def list_types():
     `q` searches the German and English names and the household's tags; `tag` lists the items with that
     tag (any case). Hidden starter types come only with `hidden=1`.
     """
-    q = (request.args.get("q") or "").strip().lower()
+    q = fold(request.args.get("q") or "")
     tag = (request.args.get("tag") or "").strip().casefold()
     with db().session() as s:
         stmt = select(ItemType).order_by(ItemType.category, ItemType.name_de)
         if not request.args.get("hidden"):
             stmt = stmt.where(ItemType.hidden.is_(False))
+        found = list(s.scalars(stmt))
+        # JSON text differs between databases (and escapes umlauts), so tags and aliases are matched here.
         if q:
-            stmt = stmt.where(
-                func.lower(ItemType.name_de).contains(q)
-                | func.lower(ItemType.name_en).contains(q)
-                | func.lower(cast(ItemType.tags, String)).contains(q)
-            )
-        found = s.scalars(stmt)
-        if tag:  # JSON text differs between databases, so the exact match is done here
-            found = [t for t in found if tag in {x.casefold() for x in t.tags or []}]
+            names = [(t, _rank(t, q)) for t in found]
+            found = [t for t, r in sorted(names, key=lambda x: x[1]) if r < 3]
+        if tag:
+            found = [t for t in found if tag in {x.casefold() for x in item_tag_names(t)}]
         stock = _stock_by_type(s)
         return jsonify([serialize.item_type(t, stock.get(t.id, 0)) for t in found])
 

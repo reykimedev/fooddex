@@ -1,5 +1,5 @@
 import {
-  accents, categoryColour, categoryIcon, colourNames, dark, filterProducts, filterTypesByTag, formNames, householdTags, icons, productGroups, productTypeName, radii, shownLabels, suggestIcon, typeName,
+  accents, catalogTagName, categoryColour, categoryIcon, colourNames, dark, filterProducts, filterTypesByTag, formNames, householdTags, icons, mainTag, productGroups, productTypeName, radii, searchWords, shownLabels, suggestIcon, tagChips, typeName,
   type Colour, type ItemType, type Product, type ProductFilter,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -136,14 +136,19 @@ export function CatalogScreen() {
   const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories, enabled: tab === 'products' });
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const share = useMutation({ mutationFn: () => api.exportCustomTypes().then(shareExport) });
-  const tags = householdTags(allTypes.data ?? []);
-  const tagsById = new Map((allTypes.data ?? []).map((x) => [x.id, x.tags]));
+  // Tag chips: the household's own, then the starter tags (Pasta, Swiss cheese) of the items found.
+  const tags = tagChips(types.data ?? [], i18n.language);
+  const productTags = tagChips(allTypes.data ?? [], i18n.language);
+  const tagsById = new Map((allTypes.data ?? []).map((x) => [x.id, searchWords(x)]));
   const products = filterProducts(allProducts.data ?? [], { ...filter, q }, (id) => tagsById.get(id) ?? []);
   const filtering = !!q.trim() || !!filter.labels?.length || !!filter.without?.length || !!filter.tag;
   const shown = filterTypesByTag(types.data ?? [], tag);
   const own = shown.filter((x) => x.key === null);
   const groups = new Map<string, ItemType[]>();
   for (const x of shown) if (x.key !== null) groups.set(x.category, [...(groups.get(x.category) ?? []), x]);
+  // Within a category, items with the same main tag sit together (all the pasta, then the rice).
+  const byTag = (a: ItemType, b: ItemType) => (mainTag(a, i18n.language) ?? '~').localeCompare(mainTag(b, i18n.language) ?? '~');
+  if (!q.trim()) for (const [cat, list] of groups) groups.set(cat, [...list].sort(byTag));
   // Small tiles: four a row on the phone, eight on a wide screen.
   const tile = wide ? '11.6%' : '23.4%';
   const tiles = (list: ItemType[]) => (
@@ -199,7 +204,7 @@ export function CatalogScreen() {
       ) : (
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
         <Text style={s.muted}>{t('catalog.productsHint')} {t('filter.searchHint')}</Text>
-        <ProductFilters value={filter} onChange={setFilter} tags={tags} />
+        <ProductFilters value={filter} onChange={setFilter} tags={productTags} />
         {allProducts.isError && <Empty>{t('common.error')}</Empty>}
         {allProducts.data?.length === 0 && <Empty>{t('catalog.productsEmpty')}</Empty>}
         {!!allProducts.data?.length && products.length === 0 && <Empty>{filtering && !q ? t('filter.none') : t('catalog.noProductMatch')}</Empty>}
@@ -330,6 +335,7 @@ export function TypeScreen({ id }: { id: number }) {
               <Chip>{t('type.atHome', { count: x.in_stock })}</Chip>
               <Chip>{t('type.products', { count: x.product_count })}</Chip>
               {x.hidden && <Chip tone="butter">{t('catalog.hidden')}</Chip>}
+              {x.catalog_tags.map((tag) => <Pill key={tag.key} colour={accents[typeColour(x)]}>{catalogTagName(tag, i18n.language)}</Pill>)}
               {x.tags.map((tag) => <Pill key={tag} colour={accents.lilac}>{tag}</Pill>)}
             </View>
           </View>

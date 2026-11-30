@@ -75,6 +75,11 @@ class ItemType(Synced, Base):
     off_tags: Mapped[list[str]] = mapped_column(JSON, default=list)
     # The household's own tags to group and filter by ("Raclette", "BBQ", "Cleaning"), as typed.
     tags: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
+    # Starter tags from the catalog, the main one first: [{"key": "pasta", "en": "Pasta", "de": "Teigwaren"}].
+    # The main tag groups the item; the others also list it under their filter chip.
+    catalog_tags: Mapped[list[dict]] = mapped_column(JSON, default=list, server_default="[]")
+    # Other names search finds it by, German and English ("Carolina-Reis", "Hörnli").
+    aliases: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
     min_stock: Mapped[float] = mapped_column(Float, default=0)
     # On by default: when the last one of any kind is used, the type goes on the list.
     auto_list: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())

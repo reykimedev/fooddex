@@ -38,6 +38,36 @@ def test_starter_catalog_is_there(client):
     assert "mustard" in [t["key"] for t in client.get("/api/types?q=senf").get_json()]
 
 
+def test_search_finds_starter_tags_and_aliases(client):
+    def keys(q):
+        return [t["key"] for t in client.get(f"/api/types?q={q}").get_json()]
+
+    pasta = keys("teigwaren")
+    assert "spaghetti" in pasta and "penne" in pasta
+    assert pasta.index("pasta") < pasta.index("spaghetti")  # the name match first
+    assert "long_grain_rice" in keys("carolina")
+    assert "macaroni" in keys("hörnli")
+    assert "gruyere" in keys("kase")  # Käse, without the umlaut
+    spaghetti = type_named(client, "Spaghetti")
+    assert spaghetti["catalog_tags"][0] == {"key": "pasta", "en": "Pasta", "de": "Teigwaren"}
+    salt = [t["key"] for t in client.get("/api/types?tag=Gewürze").get_json()]
+    assert "salt" in salt and "cumin" in salt
+
+
+def test_starter_tags_follow_updates_on_edited_items(app, client, monkeypatch):
+    from fooddex import catalog
+
+    milk = type_named(client, "Milk")
+    client.patch(f"/api/types/{milk['id']}", json={"name_de": "Kuhmilch"})
+    items = [dict(i, aliases_en=["Moo juice"]) if i["key"] == "milk" else i for i in catalog.ITEMS]
+    monkeypatch.setattr(catalog, "ITEMS", items)
+    with app.extensions["fooddex_db"].session() as s:
+        catalog.sync_catalog(s)
+        s.commit()
+    milk = type_named(client, "Kuhmilch")
+    assert "Moo juice" in milk["aliases"] and milk["name_de"] == "Kuhmilch"
+
+
 def test_catalog_sync_adds_only_missing_keys(app):
     from fooddex.catalog import ITEMS, sync_catalog
 
@@ -194,9 +224,10 @@ def test_household_tags_on_items(client):
     assert res.status_code == 200 and res.get_json()["tags"] == ["Cleaning", "Salad dressing"]
     # Tagging a starter item is the household's own grouping, not a change to the item itself.
     assert client.get(f"/api/types/{vinegar['id']}").get_json()["tags"] == ["Cleaning", "Salad dressing"]
-    assert [t["name_en"] for t in client.get("/api/types?tag=CLEANING").get_json()] == ["Vinegar"]
+    cleaning = [t["name_en"] for t in client.get("/api/types?tag=CLEANING").get_json()]
+    assert "Vinegar" in cleaning and "Cleaning vinegar" in cleaning  # the household's tag and the starter one
     assert "Vinegar" in [t["name_en"] for t in client.get("/api/types?q=clean").get_json()]
-    own = client.post("/api/types", json={"name_de": "Grillkohle", "tags": ["BBQ"]}).get_json()
+    own = client.post("/api/types", json={"name_de": "Räucherchips", "tags": ["BBQ"]}).get_json()
     assert own["tags"] == ["BBQ"]
     assert client.patch(f"/api/types/{own['id']}", json={"tags": ["x" * 31]}).status_code == 422
     assert client.patch(f"/api/types/{own['id']}", json={"tags": []}).get_json()["tags"] == []

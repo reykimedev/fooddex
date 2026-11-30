@@ -1,0 +1,1 @@
+Starter items now come with tags in German and English, such as Pasta, Swiss cheese or Cleaning. Each item has a main tag, its tag chips filter the catalog, and search also finds items by their tags and other names, so "Teigwaren" lists the pasta shapes and "Carolina" finds long grain rice.

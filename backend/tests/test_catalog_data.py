@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-from fooddex.catalog import ITEMS
+from fooddex.catalog import ITEMS, TAGS
 from fooddex.categories import STARTER
 
 ICONS = Path(__file__).resolve().parents[2] / "packages" / "core" / "src" / "icons.ts"
@@ -30,8 +30,30 @@ def test_every_icon_is_drawn():
     assert used <= drawn, used - drawn
 
 
+def test_starter_tags_are_known_and_named():
+    for item in ITEMS:
+        tags = item.get("tags", [])
+        assert len(tags) == len(set(tags)), item["key"]
+        assert set(tags) <= set(TAGS), (item["key"], set(tags) - set(TAGS))
+    for t in TAGS.values():
+        assert t["en"].strip() and t["de"].strip(), t["key"]
+    used = {k for i in ITEMS for k in i.get("tags", [])}
+    assert used == set(TAGS), set(TAGS) - used
+    assert sum("tags" in i for i in ITEMS) > 0.95 * len(ITEMS)
+
+
+def test_aliases_are_other_names():
+    for item in ITEMS:
+        for lang in ("en", "de"):
+            aliases = [a.lower() for a in item.get(f"aliases_{lang}", [])]
+            assert item[lang].lower() not in aliases, item["key"]
+            assert all(a.strip() for a in aliases), item["key"]
+
+
 def test_the_household_basics_are_there():
     by_key = {i["key"]: i for i in ITEMS}
     assert by_key["cleaning_vinegar"]["de"] == "Reinigungsessig"
+    assert by_key["spaghetti"]["tags"][0] == "pasta"
+    assert by_key["salt"]["tags"] == ["salt", "spices"]
     for cat in ("Clothes", "Sport", "Tech", "Furniture", "Hobby", "Free time"):
         assert sum(i["category"] == cat for i in ITEMS) >= 10, cat

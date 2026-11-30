@@ -34,6 +34,33 @@ export function householdTags(types: { tags?: string[] }[]): string[] {
   return tidyTags(types.flatMap((x) => x.tags ?? [])).sort((a, b) => a.localeCompare(b));
 }
 
+/** A starter tag from the catalog, with its names. */
+export interface CatalogTag { key: string; en: string; de: string }
+type Tagged = { tags?: string[]; catalog_tags?: CatalogTag[]; aliases?: string[] };
+
+export const catalogTagName = (t: CatalogTag, locale: string) => (locale.startsWith('de') ? t.de : t.en);
+
+/** An item's main tag in the app's language (Spaghetti: "Teigwaren"), or null. */
+export const mainTag = (x: Tagged, locale: string) => (x.catalog_tags?.length ? catalogTagName(x.catalog_tags[0], locale) : null);
+
+/** Every tag an item is filed under: the household's and the starter ones in both languages. */
+export const allTags = (x: Tagged) => [...(x.tags ?? []), ...(x.catalog_tags ?? []).flatMap((t) => [t.en, t.de])];
+
+/** What search finds an item by besides its name: all its tags and its other names. */
+export const searchWords = (x: Tagged) => [...allTags(x), ...(x.aliases ?? [])];
+
+/**
+ * The tag chips of the catalog: the household's own first, then the starter tags in the app's language,
+ * most used first. Only tags the given items carry, so a search narrows them down.
+ */
+export function tagChips(types: Tagged[], locale: string): string[] {
+  const own = householdTags(types);
+  const count = new Map<string, number>();
+  for (const x of types) for (const t of x.catalog_tags ?? []) count.set(catalogTagName(t, locale), (count.get(catalogTagName(t, locale)) ?? 0) + 1);
+  const starter = [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
+  return tidyTags([...own, ...starter]);
+}
+
 /** What the catalog's Products tab filters by. */
 export interface ProductFilter {
   /** Free text. Words must all match; "no nuts", "ohne Nüsse" or "-nuts" leaves something out. */
@@ -79,7 +106,7 @@ export const knowsContents = (p: Product) => !!p.details.ingredients || p.allerg
 const contents = (p: Product) => fold([p.details.ingredients ?? '', ...[...p.allergens, ...p.traces].flatMap(allergenNames)].join(' '));
 
 /**
- * The catalog's product filter. `tagsOf` gives the household tags of an item by its id. Leaving something
+ * The catalog's product filter. `tagsOf` gives the tags (and other names) of an item by its id. Leaving something
  * out ("Without nuts", "no nuts") keeps only products whose contents are known and don't name it.
  */
 export function filterProducts(products: Product[], f: ProductFilter, tagsOf: (typeId: number) => string[] = () => []): Product[] {
@@ -106,6 +133,6 @@ export function filterProducts(products: Product[], f: ProductFilter, tagsOf: (t
   });
 }
 
-/** The items with a household tag (the catalog's tag filter); all of them without one. */
-export const filterTypesByTag = <T extends { tags?: string[] }>(types: T[], tag: string | null | undefined) =>
-  tag ? types.filter((x) => hasTag(x.tags, tag)) : types;
+/** The items with a tag, the household's or a starter one (the catalog's tag filter); all of them without one. */
+export const filterTypesByTag = <T extends Tagged>(types: T[], tag: string | null | undefined) =>
+  tag ? types.filter((x) => hasTag(allTags(x), tag)) : types;

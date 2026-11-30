@@ -19,6 +19,7 @@ import type {
   UseResult,
 } from '../types.ts';
 import { offDetails } from '../types.ts';
+import { fold, searchWords } from '../filters.ts';
 import type { ActionData, ActionType } from './actions.ts';
 import type { SyncEngine } from './engine.ts';
 import type { AisleRow, CategoryRow, EntryRow, ListRow, PlaceRow, PlacementRow, ProductRow, RuleRow, StockRow, StoreRow, TableName, Tables, TypeRow } from './rows.ts';
@@ -187,6 +188,8 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       colour: x.colour as ItemType['colour'],
       off_tags: x.off_tags ?? [],
       tags: x.tags ?? [],
+      catalog_tags: x.catalog_tags ?? [],
+      aliases: x.aliases ?? [],
       form: x.form,
       min_stock: x.min_stock,
       auto_list: x.auto_list,
@@ -656,11 +659,16 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     types: (q = '', withHidden = false) =>
       local(
         (t) => {
-          const n = q.toLowerCase();
+          const n = fold(q.trim());
+          // As the server: name matches first, then items found by a tag or another name ("Teigwaren", "Hörnli").
+          const rank = (x: TypeRow) => {
+            const names = [fold(x.name_de), fold(x.name_en)];
+            if (!n || names.some((v) => v.includes(n))) return 0;
+            return searchWords(x).some((w) => fold(w).includes(n)) ? 1 : 2;
+          };
           return Object.values(t.types)
-            .filter((x) => (withHidden || !x.hidden) && (!n || x.name_de.toLowerCase().includes(n) || x.name_en.toLowerCase().includes(n)
-              || (x.tags ?? []).some((tag) => tag.toLowerCase().includes(n))))
-            .sort(byType)
+            .filter((x) => (withHidden || !x.hidden) && rank(x) < 2)
+            .sort((a, b) => rank(a) - rank(b) || byType(a, b))
             .map((x) => typeOut(t, x));
         },
         () => online.types(q, withHidden),
