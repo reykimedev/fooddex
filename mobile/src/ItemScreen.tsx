@@ -4,7 +4,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Image, Pressable, ScrollView, View } from 'react-native';
+import { Image, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { api } from './api';
 import { ItemIdentity } from './ItemIdentity';
 import { useNav } from './nav';
@@ -35,6 +35,8 @@ export function ItemScreen({ id }: { id: number }) {
   const [tab, setTab] = useState<'stock' | 'details' | 'prices'>('stock');
   const [batch, setBatch] = useState<StockItem | null>(null);
   const refresh = () => qc.invalidateQueries();
+  const [pulling, setPulling] = useState(false);
+  const pull = () => { setPulling(true); void qc.invalidateQueries().finally(() => setPulling(false)); };
 
   const batches = stock.data ?? [];
   const total = batches.reduce((n, b) => n + b.quantity, 0);
@@ -105,7 +107,7 @@ export function ItemScreen({ id }: { id: number }) {
         <Segmented value={tab} onChange={setTab} style={{ marginTop: 12 }}
           options={[['stock', t('item.tabStock'), total], ['details', t('item.tabDetails')], ['prices', t('item.tabPrices')]]} />
       </BackHeader>
-      <ScrollView contentContainerStyle={s.content}>
+      <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={pulling} onRefresh={pull} tintColor={accents.mint} />}>
         {tab === 'stock' && <>
         <Card style={[s.row, { justifyContent: 'space-between' }]}>
           <View>
