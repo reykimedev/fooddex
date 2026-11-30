@@ -319,7 +319,7 @@ export function TypeScreen({ id }: { id: number }) {
   const name = typeName(x, i18n.language);
   return (
     <View style={s.screen}>
-      <BackHeader title="" kicker={t(x.key ? 'type.starter' : 'type.own')}
+      <BackHeader title="" crumb={name} kicker={t(x.key ? 'type.starter' : 'type.own')}
         right={<IconButton glyph="edit" label={t('item.edit')} onPress={() => setEditing(true)} />}>
         <View style={[s.row, { alignItems: 'flex-start', gap: 14 }]}>
           <LookTile icon={typeIcon(x)} colour={c} size={88} onPress={() => setEditing(true)} label={t('item.editLook')} />
