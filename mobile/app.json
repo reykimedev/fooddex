@@ -33,7 +33,8 @@
         "expo-build-properties",
         {
           "android": {
-            "usesCleartextTraffic": true
+            "usesCleartextTraffic": true,
+            "extraProguardRules": "-keep class * extends androidx.room.RoomDatabase { <init>(); }\n-keep class * extends androidx.work.InputMerger { <init>(); }"
           }
         }
       ],
@@ -67,6 +68,7 @@
           "defaultChannel": "reminders"
         }
       ],
+      "expo-background-task",
       "expo-font"
     ],
     "web": {
