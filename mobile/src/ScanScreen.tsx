@@ -189,13 +189,17 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
 
       {/* Viewfinder (hidden while typing or searching in Check, so the field and the results have room) */}
       {showViewfinder({ tab, found: !!found, manual, search, typing }) && (
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 18, paddingHorizontal: 30 }}>
-          {camera && (
-            <View style={{ minHeight: 30, paddingHorizontal: 12, paddingVertical: 5, borderRadius: radii.chip, justifyContent: 'center',
-              backgroundColor: read ? 'rgba(21,22,19,0.85)' : 'transparent' }} accessibilityLiveRegion="polite">
-              {read && <Text style={{ color: read.ok ? accents.mint : accents.rose, fontWeight: '700', fontSize: 13, textAlign: 'center' }}>{read.text}</Text>}
-            </View>
-          )}
+        // The frame sits in the middle of the free space, in the same place on Items and Check: what is
+        // above and below it (the read note, the hint, Type code on Items only) gets equal halves around it.
+        <View style={{ flex: 1, alignItems: 'center', paddingHorizontal: 30 }}>
+          <View style={{ flex: 1, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 18 }}>
+            {camera && (
+              <View style={{ minHeight: 30, paddingHorizontal: 12, paddingVertical: 5, borderRadius: radii.chip, justifyContent: 'center',
+                backgroundColor: read ? 'rgba(21,22,19,0.85)' : 'transparent' }} accessibilityLiveRegion="polite">
+                {read && <Text style={{ color: read.ok ? accents.mint : accents.rose, fontWeight: '700', fontSize: 13, textAlign: 'center' }}>{read.text}</Text>}
+              </View>
+            )}
+          </View>
           <View style={{ width: 260, height: 170, borderRadius: radii.hero, borderWidth: read ? 3 : 2,
             borderColor: read ? (read.ok ? accents.mint : accents.rose) : 'rgba(236,235,230,0.85)', backgroundColor: camera ? 'transparent' : dark.surface, alignItems: 'center', justifyContent: 'center' }}>
             {!camera && <Glyph name="scan" size={48} color={dark.faint} />}
@@ -205,12 +209,14 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
               </View>
             )}
           </View>
-          <Text style={{ color: dark.text, textAlign: 'center', fontSize: 15 }}>
-            {web ? t('scan.webNoCamera') : !camera ? (permission && !permission.granted ? t('scan.noPermission') : t('scan.noCamera')) : t(`scan.hint.${tab}`)}
-          </Text>
-          {permission && !permission.granted && !web && <Button small kind="light" label={t('scan.allowCamera')} onPress={requestPermission} />}
-          {message && tab !== 'check' && <View style={{ alignSelf: 'stretch' }}><Note tone={message.tone}>{message.text}</Note></View>}
-          {tab !== 'check' && <Button small kind="quiet" icon="edit" label={t('scan.typeCode')} onPress={() => setManual(true)} />}
+          <View style={{ flex: 1, alignSelf: 'stretch', alignItems: 'center', gap: 18, paddingTop: 18 }}>
+            <Text style={{ color: dark.text, textAlign: 'center', fontSize: 15 }}>
+              {web ? t('scan.webNoCamera') : !camera ? (permission && !permission.granted ? t('scan.noPermission') : t('scan.noCamera')) : t(`scan.hint.${tab}`)}
+            </Text>
+            {permission && !permission.granted && !web && <Button small kind="light" label={t('scan.allowCamera')} onPress={requestPermission} />}
+            {message && tab !== 'check' && <View style={{ alignSelf: 'stretch' }}><Note tone={message.tone}>{message.text}</Note></View>}
+            {tab !== 'check' && <Button small kind="quiet" icon="edit" label={t('scan.typeCode')} onPress={() => setManual(true)} />}
+          </View>
         </View>
       )}
 
