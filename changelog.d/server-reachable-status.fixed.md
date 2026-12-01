@@ -1,0 +1,1 @@
+The phone no longer shows the server as connected when it cannot reach it (for example on mobile data): a sync that gets no answer within 10 seconds, or a gateway reporting the server down, now reads as "not reachable", and sync requests give up after 30 seconds instead of hanging.

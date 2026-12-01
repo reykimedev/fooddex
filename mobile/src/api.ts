@@ -59,10 +59,14 @@ const online = Object.fromEntries(
     (createClient(state.serverUrl, onWeb ? {} : { token: () => state.token })[key] as (...a: unknown[]) => unknown)(...args)]),
 ) as Client;
 
+/** Sync requests give up after this long, so a hanging one cannot keep the last "connected" standing or block the next try. */
+const SYNC_TIMEOUT_MS = 30_000;
+const syncClient = () => createClient(state.serverUrl, { token: () => state.token, timeoutMs: SYNC_TIMEOUT_MS });
+
 /** The phone's copy of the household, its queue of offline changes, and syncing both ways (never used in a browser). */
 export const engine = new SyncEngine({
   storage: syncStorage,
-  transport: { pull: (since) => online.syncPull(since), push: (actions) => online.syncPush(actions) },
+  transport: { pull: (since) => syncClient().syncPull(since), push: (actions) => syncClient().syncPush(actions) },
 });
 
 /**

@@ -71,7 +71,15 @@ export type EngineOptions = {
   transport: SyncTransport;
   newUid?: () => string;
   now?: () => Date;
+  /** How long any sync may take before the status says offline (default SYNC_PATIENCE_MS). A late answer still brings it back. */
+  patienceMs?: number;
 };
+
+/** A sync with no answer after this long reads as "not reachable", also for the sync every 30 seconds. */
+export const SYNC_PATIENCE_MS = 10_000;
+
+/** A gateway in front of the server answering "bad gateway / unavailable / timed out" means the server itself is not reachable. */
+const GATEWAY_DOWN = new Set([502, 503, 504]);
 
 /**
  * The phone's copy of the household's data, the queue of changes made on it, and syncing both ways.
@@ -200,15 +208,21 @@ export class SyncEngine {
       } catch (e) {
         const status = statusOf(e);
         if (status === 401) this.signedOut = true;
-        else if (status === undefined) this.online = false;
-        // Other server errors: keep the queue and try again at the next trigger.
+        else if (status === undefined || GATEWAY_DOWN.has(status)) this.online = false;
+        // Other server errors: the server answered, so keep the queue and try again at the next trigger.
       } finally {
         this.running = null;
         this.changed();
       }
     })();
+    const run = this.running;
+    // Online only after a real answer: a request that hangs (a server cut off from mobile data can
+    // leave it open for minutes) must not leave the last "connected" standing.
+    const timer = setTimeout(() => this.slow(run), this.opts.patienceMs ?? SYNC_PATIENCE_MS);
+    (timer as { unref?: () => void }).unref?.();
+    void run.finally(() => clearTimeout(timer));
     this.changed();
-    return this.running;
+    return run;
   }
 
   /**
@@ -219,11 +233,15 @@ export class SyncEngine {
   async syncWithin(ms: number): Promise<'done' | 'slow'> {
     const run = this.sync();
     if ((await within(run, ms)) === 'done') return 'done';
-    if (this.running === run) {
-      this.online = false;
-      this.changed();
-    }
+    this.slow(run);
     return 'slow';
+  }
+
+  /** `run` is still waiting for the server: say offline until it answers. */
+  private slow(run: Promise<void>): void {
+    if (this.running !== run || this.online === false) return;
+    this.online = false;
+    this.changed();
   }
 
   private async pushAll(): Promise<void> {
