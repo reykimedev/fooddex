@@ -3,6 +3,12 @@
 /** How far a finger must move sideways (and how much more sideways than up or down) before a swipe is taken. */
 export const isSideways = (dx: number, dy: number, min: number) => Math.abs(dx) > min && Math.abs(dx) > Math.abs(dy) * 2;
 
+/** A drag mostly up or down (twice as much as sideways) and longer than `min`; null for anything else. */
+export function upOrDown(dx: number, dy: number, min: number): 'up' | 'down' | null {
+  if (Math.abs(dy) <= min || Math.abs(dy) <= Math.abs(dx) * 2) return null;
+  return dy < 0 ? 'up' : 'down';
+}
+
 /** Which tab a released swipe goes to: left for the next one, right for the one before, staying at the ends. */
 export function tabAfterSwipe<T>(tabs: readonly T[], now: T, dx: number): T {
   const i = tabs.indexOf(now) + (dx < -60 ? 1 : dx > 60 ? -1 : 0);

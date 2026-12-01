@@ -10,7 +10,7 @@ import Svg, { Path, Rect } from 'react-native-svg';
 import { api } from './api';
 import { qrPath } from './labels';
 import { useNav } from './nav';
-import { BackHeader, Button, Card, Check, Choice, Empty, Field, Glyph, Note, s, Segmented, Sheet, Text } from './ui';
+import { BackHeader, Button, Card, Check, Choice, Empty, Field, Glyph, Note, s, Segmented, Sheet, SheetScroll, Text } from './ui';
 
 // A till scanner reads black on white; these two are the barcode itself, not the app's colours.
 const INK = '#000000';
@@ -127,7 +127,7 @@ function CardForm({ card, onDone }: { card: LoyaltyCard | null; onDone: () => vo
   const badEan = f.format === 'ean13' && !/^\d{13}$/.test(number);
   const chainOptions: [number | null, string][] = [[null, t('cards.noChain')], ...(chains.data?.chains ?? []).map((c) => [c.id, c.name] as [number, string])];
   return (
-    <ScrollView style={{ maxHeight: 620 }} contentContainerStyle={{ gap: 14 }} keyboardShouldPersistTaps="handled">
+    <SheetScroll style={{ maxHeight: 620 }} contentContainerStyle={{ gap: 14 }} keyboardShouldPersistTaps="handled">
       <Text style={[s.h2, { fontSize: 20 }]}>{card ? t('cards.edit') : t('cards.add')}</Text>
       {scanning ? (
         <CardScanner onCode={(code, as) => { setScanning(false); set({ number: code, format: guessCardFormat(code, as) }); }} onCancel={() => setScanning(false)} />
@@ -146,7 +146,7 @@ function CardForm({ card, onDone }: { card: LoyaltyCard | null; onDone: () => vo
       {save.error && <Note tone="rose">{save.error.message}</Note>}
       <Button label={t('cards.save')} disabled={!f.name.trim() || !number || badEan || save.isPending} onPress={() => save.mutate()} />
       {card && <Button kind="quiet" icon="trash" label={t('cards.remove')} disabled={remove.isPending} onPress={() => remove.mutate()} />}
-    </ScrollView>
+    </SheetScroll>
   );
 }
 

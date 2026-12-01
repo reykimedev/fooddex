@@ -20,7 +20,7 @@ import { putOnList } from './toList';
 import { BatchPackages, batchSize, FillBar, OpenTwice, StockSheet } from './StockSheet';
 import { CategorySelect, LookPicker, ProductDetails, TypePicker } from './TypeScreen';
 import {
-  BackHeader, Button, Card, Check, Chip, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Segmented, Sheet, Stepper, Text,
+  BackHeader, Button, Card, Check, Chip, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Segmented, Sheet, SheetScroll, Stepper, Text,
 } from './ui';
 
 /** An item's own colour, or its category's when it has none. */
@@ -266,7 +266,7 @@ function ItemForm({ product, onDone }: { product: Product; onDone: () => void })
   });
   const shown = accents[colour ?? categoryColour(category)];
   return (
-    <ScrollView style={{ maxHeight: 560 }} contentContainerStyle={{ gap: 14 }} keyboardShouldPersistTaps="handled">
+    <SheetScroll style={{ maxHeight: 560 }} contentContainerStyle={{ gap: 14 }} keyboardShouldPersistTaps="handled">
       <View style={[s.row, { gap: 12 }]}>
         <View style={{ width: 52, height: 52, borderRadius: radii.button, borderWidth: 1.5, borderColor: shown, alignItems: 'center', justifyContent: 'center' }}>
           <Icon name={icon} size={28} color={shown} />
@@ -280,6 +280,6 @@ function ItemForm({ product, onDone }: { product: Product; onDone: () => void })
         <Glyph name="book" size={16} color={accents.mint} />
         <Text style={s.link}>{t('catalog.open')}</Text>
       </Pressable>
-    </ScrollView>
+    </SheetScroll>
   );
 }

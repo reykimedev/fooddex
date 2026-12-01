@@ -1,12 +1,13 @@
 import { accents, brand, dark, iconPath, radii } from '@fooddex/core';
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  BackHandler, Keyboard, Modal, Platform, Pressable, ScrollView, type StyleProp, StyleSheet, Text as RNText, TextInput, type TextProps, type TextStyle, useWindowDimensions, View, type ViewStyle,
+  BackHandler, Keyboard, Modal, type NativeScrollEvent, type NativeSyntheticEvent, Platform, Pressable, ScrollView, type ScrollViewProps, type StyleProp, StyleSheet, Text as RNText, TextInput, type TextProps, type TextStyle, useWindowDimensions, View, type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { keyboardCover } from './keyboard';
+import { usePullToClose } from './PullToClose';
 import { rememberTitle, titleOf, useNav, type Route } from './nav';
 
 /** Wide windows (a desktop browser, a tablet) get a side menu and a centred column instead of the dock. */
@@ -346,15 +347,39 @@ export function Sheet({ open, onClose, children }: { open: boolean; onClose: () 
   );
 }
 
-/** The backdrop and the card. Rises above the keyboard and scrolls when taller than the space left. */
+/**
+ * A list that scrolls inside a sheet tells the sheet, when a finger goes down on it, whether it is
+ * scrolled down. A pull down there then scrolls the list back up instead of closing the sheet.
+ */
+const SheetListCtx = createContext<RefObject<boolean> | null>(null);
+
+/** A ScrollView for a list inside a sheet (see SheetListCtx). Outside a sheet it is a plain ScrollView. */
+export function SheetScroll({ onScroll, onTouchStart, ...rest }: ScrollViewProps) {
+  const scrolledRef = useContext(SheetListCtx);
+  const offset = useRef(0);
+  return (
+    <ScrollView scrollEventThrottle={32} {...rest}
+      onScroll={(e: NativeSyntheticEvent<NativeScrollEvent>) => { offset.current = e.nativeEvent.contentOffset.y; onScroll?.(e); }}
+      // The list hears the touch before the sheet around it does.
+      onTouchStart={(e) => { if (scrolledRef) scrolledRef.current = offset.current > 1; onTouchStart?.(e); }} />
+  );
+}
+
+/**
+ * The backdrop and the card. Rises above the keyboard and scrolls when taller than the space left.
+ * On the phone a pull down from its top closes it, like the list's add panel (touch only, not on a wide window).
+ */
 function SheetFrame({ onClose, children }: { onClose: () => void; children: ReactNode }) {
   const insets = useSafeAreaInsets();
   const wide = useWide();
   const keyboard = useKeyboardHeight();
+  const inListRef = useRef(false);
+  const pull = usePullToClose(onClose, () => { const skip = inListRef.current; inListRef.current = false; return skip; });
   return (
     <View style={[StyleSheet.absoluteFill, { justifyContent: wide ? 'center' : 'flex-end', alignItems: wide ? 'center' : 'stretch', paddingTop: insets.top + 12, paddingBottom: keyboard }]}>
       <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.55)' }]} onPress={onClose} accessibilityLabel="Close" />
-      <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+      <SheetListCtx.Provider value={inListRef}>
+      <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} {...(wide ? {} : pull)}
         style={wide
           ? { flexGrow: 0, width: '100%', maxWidth: 520, backgroundColor: dark.surface, borderRadius: radii.bar }
           : { flexGrow: 0, backgroundColor: dark.surface, borderTopLeftRadius: radii.bar, borderTopRightRadius: radii.bar }}
@@ -362,6 +387,7 @@ function SheetFrame({ onClose, children }: { onClose: () => void; children: Reac
         {!wide && <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: dark.lineStrong }} />}
         {children}
       </ScrollView>
+      </SheetListCtx.Provider>
     </View>
   );
 }

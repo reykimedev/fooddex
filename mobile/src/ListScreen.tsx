@@ -14,7 +14,7 @@ import { CardShortcut } from './CardsScreen';
 import { usePullToClose, usePushToOpen, useSwipe } from './PullToClose';
 import { packSize } from './StockSheet';
 import { useNav } from './nav';
-import { Button, Choice, Empty, Field, Glyph, Header, Icon, s, Segmented, Sheet, Stepper, Text } from './ui';
+import { Button, Choice, Empty, Field, Glyph, Header, Icon, s, Segmented, Sheet, SheetScroll, Stepper, Text } from './ui';
 import { ListTotalLine } from './ListTotalLine';
 import { favouriteColour, favouriteIcon, favouriteName } from './Favourites';
 
@@ -913,7 +913,7 @@ function StoreSheet({ open, list, auto, nearHere, onPick, onSort, onClose }: {
   return (
     <Sheet open={open} onClose={close}>
       <Text style={[s.h2, { fontSize: 20 }]}>{t('list.pickStore')}</Text>
-      <ScrollView style={{ maxHeight: 460 }} contentContainerStyle={{ gap: 12 }} keyboardShouldPersistTaps="handled">
+      <SheetScroll style={{ maxHeight: 460 }} contentContainerStyle={{ gap: 12 }} keyboardShouldPersistTaps="handled">
         {list.stores.length > 0 && (
           <Choice label={t('list.listStores')} value={list.store?.id ?? null} onChange={(id) => id != null && onPick(id)}
             options={list.stores.map((st) => [st.id, st.label] as [number, string])} />
@@ -958,7 +958,7 @@ function StoreSheet({ open, list, auto, nearHere, onPick, onSort, onClose }: {
             </View>
           );
         })}
-      </ScrollView>
+      </SheetScroll>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         {list.store && <Button kind="outline" label={t('list.changeOrder')} style={{ flex: 1 }} onPress={onSort} />}
         <Button kind="outline" icon="store" label={t('list.manageStores')} style={{ flex: 1 }}
@@ -1196,7 +1196,7 @@ function AisleSheet({ aisle, store, onClose }: { aisle: Aisle | 'new' | null; st
       <Text style={[s.h2, { fontSize: 20 }]}>{editing ? t('list.editAisle') : t('list.addAisle')}</Text>
       <Field label={t('list.aisleName')} value={name} onChange={setName} autoFocus={!editing} />
       <Text style={{ color: dark.muted, fontSize: 13 }}>{t('list.aisleCategories')}</Text>
-      <ScrollView style={{ maxHeight: 260 }} contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }} keyboardShouldPersistTaps="handled">
+      <SheetScroll style={{ maxHeight: 260 }} contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }} keyboardShouldPersistTaps="handled">
         {options.map((c) => {
           const on = picked.includes(c);
           const other = holder(c);
@@ -1210,7 +1210,7 @@ function AisleSheet({ aisle, store, onClose }: { aisle: Aisle | 'new' | null; st
             </Pressable>
           );
         })}
-      </ScrollView>
+      </SheetScroll>
       <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
         <Field value={extra} onChange={setExtra} placeholder={t('list.newCategory')} style={{ flex: 1 }} onSubmit={addExtra} />
         <Button small kind="outline" label={t('list.add')} disabled={!extra.trim()} onPress={addExtra} />
@@ -1247,7 +1247,7 @@ function ListsSheet({ open, lists, current, onPick, onClose }: {
   return (
     <Sheet open={open} onClose={done}>
       <Text style={[s.h2, { fontSize: 20 }]}>{t('list.yourLists')}</Text>
-      <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ gap: 10 }} keyboardShouldPersistTaps="handled">
+      <SheetScroll style={{ maxHeight: 420 }} contentContainerStyle={{ gap: 10 }} keyboardShouldPersistTaps="handled">
         {lists.map((li, i) => {
           const c = accents[listColours[i % listColours.length]];
           const on = li.id === current;
@@ -1290,7 +1290,7 @@ function ListsSheet({ open, lists, current, onPick, onClose }: {
             <Button small label={t('list.add')} disabled={!newName.trim() || create.isPending} onPress={() => create.mutate(newName.trim())} />
           </View>
         )}
-      </ScrollView>
+      </SheetScroll>
       <Text style={s.muted}>{t('list.listsHint')}</Text>
     </Sheet>
   );
@@ -1348,7 +1348,7 @@ function Dropdown<T extends string | number>({ label, value, valueLabel, options
         <Glyph name={open ? 'up' : 'down'} size={18} color={dark.muted} />
       </Pressable>
       {open && (
-        <ScrollView style={{ maxHeight: 260, borderRadius: radii.card, backgroundColor: dark.ground }} contentContainerStyle={{ padding: 6 }} nestedScrollEnabled>
+        <SheetScroll style={{ maxHeight: 260, borderRadius: radii.card, backgroundColor: dark.ground }} contentContainerStyle={{ padding: 6 }} nestedScrollEnabled>
           {options.map(([v, name]) => {
             const on = v === value;
             return (
@@ -1359,7 +1359,7 @@ function Dropdown<T extends string | number>({ label, value, valueLabel, options
               </Pressable>
             );
           })}
-        </ScrollView>
+        </SheetScroll>
       )}
     </View>
   );
@@ -1431,7 +1431,7 @@ function OnlyAtPicker({ entry, productName }: { entry: ListEntry; productName: s
         <View style={{ gap: 8, padding: 10, borderRadius: radii.card, backgroundColor: dark.ground }}>
           {scopes.length > 1 && <Segmented value={scope} onChange={setScope} options={scopes} />}
           {all.length > 8 && <Field value={query} onChange={setQuery} placeholder={t('list.searchStores')} />}
-          <ScrollView style={{ maxHeight: 260 }} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+          <SheetScroll style={{ maxHeight: 260 }} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
             {[null, ...shown.map((c) => c.id)].map((id) => {
               const on = scope === from ? (id == null ? !current.length : current.includes(id)) : false;
               return (
@@ -1443,7 +1443,7 @@ function OnlyAtPicker({ entry, productName }: { entry: ListEntry; productName: s
                 </Pressable>
               );
             })}
-          </ScrollView>
+          </SheetScroll>
         </View>
       )}
     </View>

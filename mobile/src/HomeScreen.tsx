@@ -1,8 +1,8 @@
 import { accents, brand, dark, expiryColour, expiryKey, itemsWithin, radii, type ListEntry, type Place, type StockItem } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { Platform, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { api } from './api';
 import { useManualRefresh } from './refresh';
 import { useNav } from './nav';
@@ -10,7 +10,7 @@ import { OpenTwice } from './StockSheet';
 import { SwipeRow, swipeColours } from './SwipeRow';
 import { putOnList } from './toList';
 import { HomeFavourites } from './Favourites';
-import { Button, Empty, Glyph, Header, Icon, IconButton, Pill, s, SectionTitle, Text, useWide } from './ui';
+import { Button, Empty, Glyph, Header, Icon, IconButton, Pill, s, SectionTitle, Sheet, Text, useWide } from './ui';
 
 /** Days since a stock check, or null when the place has no check rhythm. */
 export function checkDue(p: Place): boolean {
@@ -48,6 +48,11 @@ export function HomeScreen() {
     },
     onSuccess: () => { setUsed(null); void qc.invalidateQueries(); },
   });
+  // Long-press a place card (right-click in a browser) for a quick menu, without opening the place first.
+  const [menu, setMenu] = useState<Place | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  // A browser sends a click where the finger lets go, which would land on the menu that just opened under it.
+  const letGoAt = useRef(0);
   // Swipe a Use soon row (#185): right puts it on the list, left uses one.
   const toList = useMutation({ mutationFn: putOnList, onSuccess: () => qc.invalidateQueries() });
   useEffect(() => {
@@ -140,6 +145,9 @@ export function HomeScreen() {
             const subColour = p.use_soon_count > 0 ? accents.rose : checkDue(p) ? accents.butter : dark.muted;
             return (
               <Pressable key={p.id} onPress={() => nav.go({ name: 'place', id: p.id })} accessibilityRole="button"
+                onLongPress={() => setMenu(p)} delayLongPress={350} onPressOut={() => { letGoAt.current = Date.now(); }} accessibilityHint={t('home.placeMenuHint')}
+                accessibilityActions={[{ name: 'longpress' }]} onAccessibilityAction={() => setMenu(p)}
+                {...(Platform.OS === 'web' ? { onContextMenu: (ev: { preventDefault: () => void }) => { ev.preventDefault(); setMenu(p); } } : {})}
                 style={({ pressed }) => ({ width: placeWidth, backgroundColor: dark.surface, borderRadius: radii.card, borderWidth: 1, borderColor: dark.line, borderTopWidth: 3, borderTopColor: c, padding: 10, gap: 4, opacity: pressed ? 0.75 : 1 })}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                   <Icon name={p.icon} size={20} color={c} />
@@ -157,6 +165,9 @@ export function HomeScreen() {
           </Pressable>
         </View>
       </ScrollView>
+      <Sheet open={menu !== null} onClose={closeMenu}>
+        {menu && <PlaceMenu place={menu} onDone={closeMenu} letGoAt={letGoAt} />}
+      </Sheet>
       {used && (
         <View accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 16, right: 16, bottom: 16, flexDirection: 'row', alignItems: 'center', gap: 10,
           paddingVertical: 10, paddingHorizontal: 14, borderRadius: radii.card, backgroundColor: dark.text }}>
@@ -170,6 +181,29 @@ export function HomeScreen() {
         </View>
       )}
     </View>
+  );
+}
+
+/** The quick menu of a place card: what you would otherwise open the place for. */
+function PlaceMenu({ place, onDone, letGoAt }: { place: Place; onDone: () => void; letGoAt: RefObject<number> }) {
+  const { t } = useTranslation();
+  const nav = useNav();
+  const go = (r: Parameters<typeof nav.go>[0]) => {
+    if (Date.now() - letGoAt.current < 400) return; // the click of letting go, not a tap
+    onDone();
+    nav.go(r);
+  };
+  return (
+    <>
+      <View style={[s.row, { gap: 10 }]}>
+        <Icon name={place.icon} color={accents[place.colour]} />
+        <Text style={[s.h2, { flex: 1 }]} numberOfLines={1}>{place.name}</Text>
+      </View>
+      <Button icon="scan" label={t('home.placeScanIn')} onPress={() => go({ name: 'scan', mode: 'add', placeId: place.id })} />
+      <Button kind="outline" icon="minus" label={t('home.placeScanUse')} onPress={() => go({ name: 'scan', mode: 'use', placeId: place.id })} />
+      <Button kind="outline" icon="clipboard" label={t('home.placeCheck')} onPress={() => go({ name: 'check', placeId: place.id })} />
+      <Button kind="outline" icon="next" label={t('home.placeOpen', { place: place.name })} onPress={() => go({ name: 'place', id: place.id })} />
+    </>
   );
 }
 

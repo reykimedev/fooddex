@@ -1,9 +1,9 @@
 import { accents, dark, radii, type Problem } from '@fooddex/core';
 import { useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { engine } from './api';
-import { Button, Sheet, Text } from './ui';
+import { Button, Sheet, SheetScroll, Text } from './ui';
 
 export const useSyncStatus = () => useSyncExternalStore((cb) => engine.subscribe(cb), () => engine.status);
 
@@ -40,9 +40,9 @@ export function SyncBar() {
       <Sheet open={open} onClose={() => setOpen(false)}>
         <Text style={{ fontSize: 18, fontWeight: '700' }}>{t('sync.sheetTitle')}</Text>
         <Text style={{ color: dark.muted, fontSize: 13 }}>{t('sync.sheetHint')}</Text>
-        <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: 8 }}>
+        <SheetScroll style={{ maxHeight: 360 }} contentContainerStyle={{ gap: 8 }}>
           {st.problems.map((p) => <ProblemRow key={p.action.id} problem={p} />)}
-        </ScrollView>
+        </SheetScroll>
         <Button kind="quiet" label={t('sync.close')} onPress={() => setOpen(false)} />
       </Sheet>
     </>

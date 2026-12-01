@@ -13,9 +13,10 @@ import { useNav } from './nav';
 import { ShareOff } from './ShareOff';
 import { showViewfinder } from './scanLayout';
 import { usePullToClose } from './PullToClose';
+import { PULL_TO_CLOSE } from './pullToClose';
 import { ScanHistoryList, useScanHistory } from './ScanHistory';
 import { storage } from './storage';
-import { isSideways, tabAfterSwipe } from './swipeRules';
+import { isSideways, tabAfterSwipe, upOrDown } from './swipeRules';
 import { FillPicker } from './StockSheet';
 import { Button, Choice, Field, Glyph, Icon, IconButton, Note, s, Stepper, Text, useKeyboardHeight } from './ui';
 
@@ -176,6 +177,18 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
       if (next !== tabRef.current) { setTab(next); setFound(null); lastCode.current = null; setMessage(null); }
     },
   }));
+  // Over the camera, a swipe down closes the scanner, as the X does (the X is out of thumb reach), and a
+  // swipe up opens the scan history. Sideways swipes pass through to the tab swipe around it.
+  const upDownRef = useRef({ up: () => setShowHistory(true), down: nav.back });
+  useEffect(() => { upDownRef.current = { up: () => setShowHistory(true), down: nav.back }; });
+  // eslint-disable-next-line react-hooks/refs -- the handler reads the ref only during a gesture, never while rendering
+  const [upDown] = useState(() => PanResponder.create({
+    onMoveShouldSetPanResponder: (_e, g) => upOrDown(g.dx, g.dy, 24) !== null,
+    onPanResponderRelease: (_e, g) => {
+      const way = upOrDown(g.dx, g.dy, PULL_TO_CLOSE);
+      if (way) upDownRef.current[way]();
+    },
+  }));
   const camera = !web && permission?.granted;
   return (
     // The swipe works over the whole screen, the Check panel too (not only the viewfinder), until a product is open.
@@ -203,7 +216,7 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
       {showViewfinder({ tab, found: !!found, manual: manual || showHistory, search, typing }) && (
         // The frame sits in the middle of the free space, in the same place on Items and Check: what is
         // above and below it (the read note, the hint, Type code on Items only) gets equal halves around it.
-        <View style={{ flex: 1, alignItems: 'center', paddingHorizontal: 30 }}>
+        <View {...upDown.panHandlers} style={{ flex: 1, alignItems: 'center', paddingHorizontal: 30 }}>
           <View style={{ flex: 1, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 18 }}>
             {camera && (
               <View style={{ minHeight: 30, paddingHorizontal: 12, paddingVertical: 5, borderRadius: radii.chip, justifyContent: 'center',

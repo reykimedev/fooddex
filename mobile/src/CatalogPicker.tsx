@@ -2,9 +2,9 @@ import { accents, dark, pickerRows, radii, type PickerRow } from '@fooddex/core'
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { api } from './api';
-import { Button, Field, Glyph, Icon, s, Sheet, Text } from './ui';
+import { Button, Field, Glyph, Icon, s, Sheet, SheetScroll, Text } from './ui';
 
 /** What the picker hands back: a catalog item, a product, or a name typed that matched nothing. */
 export type Picked = { kind: 'type' | 'product' | 'text'; id: number | null; name: string };
@@ -43,7 +43,7 @@ function Body({ title, multiple, allowText, onPick }: { title?: string; multiple
       <Text style={s.h2}>{title ?? t('picker.title')}</Text>
       <Field value={q} onChange={setQ} placeholder={t('type.search')} autoFocus
         onSubmit={() => { if (!multiple && rows[0]) onPick([asPicked(rows[0])]); }} />
-      <ScrollView style={{ maxHeight: 380 }} keyboardShouldPersistTaps="handled">
+      <SheetScroll style={{ maxHeight: 380 }} keyboardShouldPersistTaps="handled">
         {rows.map((r) => {
           const on = chosen.has(r.key);
           const c = accents[r.colour];
@@ -75,7 +75,7 @@ function Body({ title, multiple, allowText, onPick }: { title?: string; multiple
           </Pressable>
         )}
         {!rows.length && !text && types.isFetched && <Text style={s.muted}>{t('picker.empty')}</Text>}
-      </ScrollView>
+      </SheetScroll>
       {multiple && (
         <Button label={chosen.size ? t('picker.pickN', { count: chosen.size }) : t('common.done')} disabled={!chosen.size}
           onPress={() => onPick([...chosen.values()])} />

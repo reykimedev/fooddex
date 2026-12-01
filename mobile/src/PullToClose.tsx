@@ -8,9 +8,10 @@ const xOf = (e: GestureResponderEvent) => e.nativeEvent.touches?.[0]?.pageX ?? e
 
 /**
  * Props for a ScrollView that closes its panel on a pull down from the top (see pullToClose.ts).
- * Touch only: a mouse in a browser keeps the close button.
+ * Touch only: a mouse in a browser keeps the close button. `skip` is asked when a finger goes down:
+ * true leaves that gesture alone (a bottom sheet skips one that starts in a list of its own scrolled down).
  */
-export function usePullToClose(onClose: () => void) {
+export function usePullToClose(onClose: () => void, skip?: () => boolean) {
   const offset = useRef(0);
   const gesture = useRef<{ startOffset: number; startY: number; endY: number } | null>(null);
   const end = () => {
@@ -23,7 +24,7 @@ export function usePullToClose(onClose: () => void) {
     onScroll: (e: NativeSyntheticEvent<NativeScrollEvent>) => { offset.current = e.nativeEvent.contentOffset.y; },
     onTouchStart: (e: GestureResponderEvent) => {
       const y = yOf(e);
-      gesture.current = { startOffset: offset.current, startY: y, endY: y };
+      gesture.current = skip?.() ? null : { startOffset: offset.current, startY: y, endY: y };
     },
     onTouchMove: (e: GestureResponderEvent) => { if (gesture.current) gesture.current.endY = yOf(e); },
     onTouchEnd: end,
