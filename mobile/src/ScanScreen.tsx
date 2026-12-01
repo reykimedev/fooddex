@@ -13,6 +13,7 @@ import { useNav } from './nav';
 import { ShareOff } from './ShareOff';
 import { showViewfinder } from './scanLayout';
 import { usePullToClose } from './PullToClose';
+import { ScanHistoryList, useScanHistory } from './ScanHistory';
 import { storage } from './storage';
 import { isSideways, tabAfterSwipe } from './swipeRules';
 import { FillPicker } from './StockSheet';
@@ -59,6 +60,9 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
   const [manual, setManual] = useState(false);
   const [code, setCode] = useState('');
   const [message, setMessage] = useState<Message | null>(null);
+  // The codes scanned last, on either tab; the clock in the top bar lists them (#226).
+  const history = useScanHistory();
+  const [showHistory, setShowHistory] = useState(false);
   const busy = useRef(false);
   const lastCode = useRef<{ code: string; at: number } | null>(null);
   const firstRead = useRef<{ code: string; at: number } | null>(null);
@@ -93,6 +97,7 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
       if (!/^\d{8,14}$/.test(barcode)) {
         try {
           const box = await api.placeByLabel(barcode);
+          history.record({ code: barcode, name: box.name, label: true });
           nav.replace({ name: 'place', id: box.id });
         } catch (e) {
           if (!(e instanceof ApiError && e.status === 404)) throw e;
@@ -107,32 +112,38 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
       if (tab === 'check') {
         try {
           const h = await checkByBarcode(barcode);
+          history.record({ code: gtin13(barcode), name: h.product.name });
           setFound({ kind: 'check', productId: h.product.id, entry: h });
         } catch (e) {
           if (!(e instanceof ApiError && e.status === 404)) throw e;
           // Never scanned here: ask Open Food Facts. Found there, the server adds it to the history at once.
           try {
             const p = await byBarcode(barcode);
+            history.record({ code: gtin13(barcode), name: p.name });
             setFound({ kind: 'check', productId: p.id });
           } catch (e2) {
-            if (e2 instanceof ApiError && e2.status === 404) setFound({ kind: 'checkUnknown', code: gtin13(barcode) });
-            else throw e2;
+            if (!(e2 instanceof ApiError && e2.status === 404)) throw e2;
+            history.record({ code: gtin13(barcode) });
+            setFound({ kind: 'checkUnknown', code: gtin13(barcode) });
           }
         }
         return;
       }
       const r = await byBarcode(barcode);
+      history.record({ code: gtin13(barcode), name: r.name });
       setFound({ kind: 'product', product: r, source: r.found, code: barcode });
     } catch (e) {
-      if (e instanceof ApiError && e.status === 404) setFound({ kind: 'unknown', code: gtin13(barcode) });
-      else setMessage({ tone: 'rose', text: e instanceof ApiError ? e.message : t('common.error') });
+      if (e instanceof ApiError && e.status === 404) {
+        history.record({ code: gtin13(barcode) });
+        setFound({ kind: 'unknown', code: gtin13(barcode) });
+      } else setMessage({ tone: 'rose', text: e instanceof ApiError ? e.message : t('common.error') });
     } finally {
       busy.current = false;
     }
   };
 
   const onScan = (r: BarcodeScanningResult) => {
-    if (found || manual) return;
+    if (found || manual || showHistory) return;
     const data = r.data.trim();
     const now = Date.now();
     // A product code with a wrong length or check digit is a misread: say so and keep reading.
@@ -184,11 +195,12 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
               onSubmit={() => { const v = search.trim(); if (/^\d{8,14}$/.test(v)) lookup(v); }} />
           </View>
         )}
+        {!found && !manual && <IconButton glyph="history" label={t('scanHistory.open')} light={showHistory} onPress={() => setShowHistory((v) => !v)} />}
         {!web && <IconButton glyph="torch" label={t('scan.torch')} light={torch} onPress={() => setTorch((v) => !v)} />}
       </View>
 
       {/* Viewfinder (hidden while typing or searching in Check, so the field and the results have room) */}
-      {showViewfinder({ tab, found: !!found, manual, search, typing }) && (
+      {showViewfinder({ tab, found: !!found, manual: manual || showHistory, search, typing }) && (
         // The frame sits in the middle of the free space, in the same place on Items and Check: what is
         // above and below it (the read note, the hint, Type code on Items only) gets equal halves around it.
         <View style={{ flex: 1, alignItems: 'center', paddingHorizontal: 30 }}>
@@ -221,13 +233,20 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
       )}
 
       {/* Check: the matches of the top bar search, items first, then products. */}
-      {tab === 'check' && !found && !manual && (!!search.trim() || !!message) && (
+      {tab === 'check' && !found && !manual && !showHistory && (!!search.trim() || !!message) && (
         // A pull down from the top of the results ends the search and brings the viewfinder back.
         <Sheet onPullClose={() => { setSearch(''); Keyboard.dismiss(); }}>
           {message && <Note tone={message.tone}>{message.text}</Note>}
           {/* Picking a result ends the search: put the keyboard away, Android leaves it open over the panel. */}
           <CheckResults q={search.trim()} onPick={(productId, entry) => { Keyboard.dismiss(); setFound({ kind: 'check', productId, entry }); }}
             onPickItem={(id) => { Keyboard.dismiss(); nav.go({ name: 'type', id }); }} />
+        </Sheet>
+      )}
+
+      {showHistory && !found && !manual && (
+        <Sheet onPullClose={() => setShowHistory(false)}>
+          <ScanHistoryList list={history.list} onClose={() => setShowHistory(false)} onClear={history.clear}
+            onPick={(c) => { setShowHistory(false); setMessage(null); lookup(c); }} />
         </Sheet>
       )}
 
@@ -250,14 +269,14 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
       )}
       {found?.kind === 'unknown' && (
         <UnknownPanel barcode={found.code} onCancel={reset} onRescan={() => { reset(); setManual(false); }}
-          onCreated={(p) => setFound({ kind: 'product', product: p, source: 'local', code: found.code })} />
+          onCreated={(p) => { history.record({ code: found.code, name: p.name }); setFound({ kind: 'product', product: p, source: 'local', code: found.code }); }} />
       )}
       {found?.kind === 'check' && (
         <Sheet><CheckPanel key={found.productId} productId={found.productId} initial={found.entry} onClose={reset} /></Sheet>
       )}
       {found?.kind === 'checkUnknown' && (
         <CheckUnknownPanel code={found.code} onClose={reset}
-          onAdded={(h) => setFound({ kind: 'check', productId: h.product.id, entry: h })} />
+          onAdded={(h) => { history.record({ code: found.code, name: h.product.name }); setFound({ kind: 'check', productId: h.product.id, entry: h }); }} />
       )}
       {/* Items and Check at the bottom, in thumb reach (#185); hidden while a panel or the keyboard is up. */}
       {!found && !manual && !typing && (
