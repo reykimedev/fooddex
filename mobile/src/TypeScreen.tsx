@@ -12,6 +12,7 @@ import { Ingredients } from './Ingredients';
 import { useNav } from './nav';
 import { MinFill } from './MinFill';
 import { Repeat } from './Repeat';
+import { RecentSearches, useSearchHistory } from './SearchHistory';
 import { OpenedDays } from './OpenedDays';
 import { SoldAt } from './SoldAt';
 import { storage } from './storage';
@@ -141,6 +142,7 @@ export function CatalogScreen() {
   const nav = useNav();
   const wide = useWide();
   const [q, setQ] = useState('');
+  const recent = useSearchHistory('catalog', q);
   const [tab, setTab] = useState<'items' | 'products'>('items');
   const swipeTabs = useTabSwipe(['items', 'products'] as const, tab, setTab);
   // The tab button switches at once; the long list under it is drawn afterwards, in the background,
@@ -285,7 +287,7 @@ export function CatalogScreen() {
       <BackHeader title={t('catalog.title')}
         kicker={onItems ? t('place.items', { count: shown.length }) : t('catalog.products', { count: products.length })}
         right={onItems ? <IconButton glyph="plus" label={t('type.new')} onPress={() => setCreating(true)} /> : undefined}>
-        <Field value={q} onChange={setQ} placeholder={t(onItems ? 'catalog.search' : 'catalog.searchProducts')} />
+        <Field value={q} onChange={setQ} placeholder={t(onItems ? 'catalog.search' : 'catalog.searchProducts')} onSubmit={() => recent.record(q)} />
         <Segmented value={tab} onChange={setTab} style={{ marginTop: 10 }}
           options={[['items', t('catalog.tabItems'), shown.length], ['products', t('catalog.tabProducts'), allProducts.data ? products.length : undefined]]} />
       </BackHeader>
@@ -295,6 +297,7 @@ export function CatalogScreen() {
         ListHeaderComponent={(
           <View style={{ gap: 14 }}>
             <Text style={s.muted}>{t('catalog.hint')}</Text>
+            {!q.trim() && <RecentSearches history={recent} onPick={setQ} />}
             <TagRow tags={tags} value={tag} onChange={setTag} />
             {types.isPending && loading}
             {types.data?.length === 0 && <Empty>{q ? t('catalog.none') : t('catalog.empty')}</Empty>}
@@ -307,6 +310,7 @@ export function CatalogScreen() {
         ListHeaderComponent={(
           <View style={{ gap: 14 }}>
             <Text style={s.muted}>{t('catalog.productsHint')} {t('filter.searchHint')}</Text>
+            {!q.trim() && <RecentSearches history={recent} onPick={setQ} />}
             <ProductFilters value={filter} onChange={setFilter} tags={tags} />
             {allProducts.isPending && loading}
             {allProducts.isError && <Empty>{t('common.error')}</Empty>}
