@@ -6,7 +6,7 @@ export interface Keep {
 }
 
 /** The answers kept so that the account still shows without the server (who you are, your household). */
-export const rememberedKeys = ['me', 'members', 'devices', 'cards'] as const;
+export const rememberedKeys = ['me', 'members', 'devices', 'cards', 'scans'] as const;
 
 /** Keep an answer that came another way (who you are, from signing in). */
 export async function keepAnswer(keep: Keep, key: string, value: unknown): Promise<void> {

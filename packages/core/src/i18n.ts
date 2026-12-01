@@ -10,6 +10,7 @@ import * as account from './i18n/account.ts';
 import * as places from './i18n/places.ts';
 import * as dates from './i18n/dates.ts';
 import * as scan from './i18n/scan.ts';
+import * as scanHistory from './i18n/scanHistory.ts';
 import * as sync from './i18n/sync.ts';
 import * as items from './i18n/items.ts';
 import * as filters from './i18n/filters.ts';
@@ -22,7 +23,7 @@ import * as reminders from './i18n/reminders.ts';
 import * as cards from './i18n/cards.ts';
 import * as crash from './i18n/crash.ts';
 
-const areas = [common, home, list, stores, account, places, dates, scan, sync, items, filters, prices, history, favourites, repeat, offShare, reminders, cards, crash];
+const areas = [common, home, list, stores, account, places, dates, scan, scanHistory, sync, items, filters, prices, history, favourites, repeat, offShare, reminders, cards, crash];
 
 export const resources = {
   en: { translation: Object.assign({}, ...areas.map((a) => a.en)) as Record<string, string> },

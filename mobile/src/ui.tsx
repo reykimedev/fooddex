@@ -44,6 +44,7 @@ const glyphs = {
   up: 'M6 15l6-6 6 6',
   down: 'M6 9l6 6 6-6',
   search: 'M11 4a7 7 0 1 0 .01 0z M20 20l-3.5-3.5',
+  history: 'M4 12a8 8 0 1 0 2.3-5.7 M4 4v5h5 M12 8v4l3 2',
   plus: 'M12 5v14 M5 12h14',
   minus: 'M5 12h14',
   close: 'M6 6l12 12 M18 6L6 18',
