@@ -36,6 +36,9 @@ const web = Platform.OS === 'web';
 const NEW = -1;
 // Where the last scan went, so a new product goes there too instead of the first place (#80).
 const LAST_PLACE_KEY = 'scan.lastPlace';
+// A lookup that has had no answer after this long gives up and says so, instead of leaving the scanner
+// silent: a server that is off can keep a request open for minutes, and until then every scan was ignored.
+const LOOKUP_PATIENCE_MS = 10_000;
 
 /**
  * Camera scanner (mockup "Scan"). "Items" scans products and then asks what to do: add or use up.
@@ -60,6 +63,10 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
   const [code, setCode] = useState('');
   const [message, setMessage] = useState<Message | null>(null);
   const busy = useRef(false);
+  // Each lookup gets a number; switching tabs or giving up moves it on, so a late answer is dropped.
+  const run = useRef(0);
+  // The code being looked up, shown while the server answers.
+  const [looking, setLooking] = useState<string | null>(null);
   const lastCode = useRef<{ code: string; at: number } | null>(null);
   const firstRead = useRef<{ code: string; at: number } | null>(null);
   // Last camera read, shown as the frame colour and a short note above it.
@@ -87,16 +94,27 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
   const lookup = async (barcode: string) => {
     if (busy.current) return;
     busy.current = true;
+    const mine = ++run.current;
+    // Only the lookup still wanted may open a result: not one from the other tab, nor one given up on.
+    const wanted = () => run.current === mine;
     setMessage(null);
+    setLooking(barcode);
+    const giveUp = setTimeout(() => {
+      if (!wanted()) return;
+      run.current++;
+      busy.current = false;
+      setLooking(null);
+      setMessage({ tone: 'rose', text: t('scan.noAnswer') });
+    }, LOOKUP_PATIENCE_MS);
     try {
       // Not a product code: one of our labels opens its place or box; anything else is not ours.
       if (!/^\d{8,14}$/.test(barcode)) {
         try {
           const box = await api.placeByLabel(barcode);
-          nav.replace({ name: 'place', id: box.id });
+          if (wanted()) nav.replace({ name: 'place', id: box.id });
         } catch (e) {
           if (!(e instanceof ApiError && e.status === 404)) throw e;
-          setMessage({ tone: 'butter', text: t('scan.notOurLabel', { code: barcode }) });
+          if (wanted()) setMessage({ tone: 'butter', text: t('scan.notOurLabel', { code: barcode }) });
         }
         return;
       }
@@ -107,27 +125,32 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
       if (tab === 'check') {
         try {
           const h = await checkByBarcode(barcode);
-          setFound({ kind: 'check', productId: h.product.id, entry: h });
+          if (wanted()) setFound({ kind: 'check', productId: h.product.id, entry: h });
         } catch (e) {
           if (!(e instanceof ApiError && e.status === 404)) throw e;
           // Never scanned here: ask Open Food Facts. Found there, the server adds it to the history at once.
           try {
             const p = await byBarcode(barcode);
-            setFound({ kind: 'check', productId: p.id });
+            if (wanted()) setFound({ kind: 'check', productId: p.id });
           } catch (e2) {
-            if (e2 instanceof ApiError && e2.status === 404) setFound({ kind: 'checkUnknown', code: gtin13(barcode) });
-            else throw e2;
+            if (!(e2 instanceof ApiError && e2.status === 404)) throw e2;
+            if (wanted()) setFound({ kind: 'checkUnknown', code: gtin13(barcode) });
           }
         }
         return;
       }
       const r = await byBarcode(barcode);
-      setFound({ kind: 'product', product: r, source: r.found, code: barcode });
+      if (wanted()) setFound({ kind: 'product', product: r, source: r.found, code: barcode });
     } catch (e) {
+      if (!wanted()) return;
       if (e instanceof ApiError && e.status === 404) setFound({ kind: 'unknown', code: gtin13(barcode) });
       else setMessage({ tone: 'rose', text: e instanceof ApiError ? e.message : t('common.error') });
     } finally {
-      busy.current = false;
+      clearTimeout(giveUp);
+      if (wanted()) {
+        busy.current = false;
+        setLooking(null);
+      }
     }
   };
 
@@ -153,16 +176,31 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
     lookup(data);
   };
 
-  const switchTab = (v: Tab) => { setTab(v); reset(); setMessage(null); };
+  // The other tab starts clean: no open result, no note, no code still shown as read, no lookup still
+  // running for the tab that was left (its answer would open on the wrong tab).
+  const switchTab = (v: Tab) => {
+    setTab(v);
+    reset();
+    setMessage(null);
+    setRead(null);
+    if (readTimer.current) clearTimeout(readTimer.current);
+    firstRead.current = null;
+    run.current++;
+    busy.current = false;
+    setLooking(null);
+  };
   // A sideways swipe goes to the other tab: left for Check, right for Items.
   const tabRef = useRef(tab);
   useEffect(() => { tabRef.current = tab; }, [tab]);
+  // The swipe handler is made once; it reaches the current switchTab through this ref.
+  const switchRef = useRef(switchTab);
+  useEffect(() => { switchRef.current = switchTab; });
   // eslint-disable-next-line react-hooks/refs -- the handler reads the ref only during a gesture, never while rendering
   const [swipe] = useState(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_e, g) => isSideways(g.dx, g.dy, 24),
     onPanResponderRelease: (_e, g) => {
       const next = tabAfterSwipe(tabs, tabRef.current, g.dx);
-      if (next !== tabRef.current) { setTab(next); setFound(null); lastCode.current = null; setMessage(null); }
+      if (next !== tabRef.current) switchRef.current(next);
     },
   }));
   const camera = !web && permission?.granted;
@@ -193,10 +231,11 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
         // above and below it (the read note, the hint, Type code on Items only) gets equal halves around it.
         <View style={{ flex: 1, alignItems: 'center', paddingHorizontal: 30 }}>
           <View style={{ flex: 1, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 18 }}>
-            {camera && (
+            {(camera || !!looking) && (
               <View style={{ minHeight: 30, paddingHorizontal: 12, paddingVertical: 5, borderRadius: radii.chip, justifyContent: 'center',
-                backgroundColor: read ? 'rgba(21,22,19,0.85)' : 'transparent' }} accessibilityLiveRegion="polite">
-                {read && <Text style={{ color: read.ok ? accents.mint : accents.rose, fontWeight: '700', fontSize: 13, textAlign: 'center' }}>{read.text}</Text>}
+                backgroundColor: read || looking ? 'rgba(21,22,19,0.85)' : 'transparent' }} accessibilityLiveRegion="polite">
+                {looking ? <Text style={{ color: dark.text, fontWeight: '700', fontSize: 13, textAlign: 'center' }}>{t('scan.lookingUp', { code: looking })}</Text>
+                  : read && <Text style={{ color: read.ok ? accents.mint : accents.rose, fontWeight: '700', fontSize: 13, textAlign: 'center' }}>{read.text}</Text>}
               </View>
             )}
           </View>
@@ -224,6 +263,7 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
       {tab === 'check' && !found && !manual && (!!search.trim() || !!message) && (
         // A pull down from the top of the results ends the search and brings the viewfinder back.
         <Sheet onPullClose={() => { setSearch(''); Keyboard.dismiss(); }}>
+          {looking && !!search.trim() && <Note tone="butter">{t('scan.lookingUp', { code: looking })}</Note>}
           {message && <Note tone={message.tone}>{message.text}</Note>}
           {/* Picking a result ends the search: put the keyboard away, Android leaves it open over the panel. */}
           <CheckResults q={search.trim()} onPick={(productId, entry) => { Keyboard.dismiss(); setFound({ kind: 'check', productId, entry }); }}
@@ -236,6 +276,7 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
           <Text style={s.h2}>{t('scan.typeCode')}</Text>
           <Field value={code} onChange={setCode} placeholder="7610000000000" keyboard="numeric" autoFocus
             onSubmit={() => code.trim() && lookup(code.trim())} />
+          {looking && <Note tone="butter">{t('scan.lookingUp', { code: looking })}</Note>}
           {message && <Note tone={message.tone}>{message.text}</Note>}
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Button kind="quiet" label={t('scan.useCamera')} style={{ flex: 1 }} onPress={() => { setManual(false); setMessage(null); }} />
