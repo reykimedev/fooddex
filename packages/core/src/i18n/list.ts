@@ -19,6 +19,7 @@ export const en = {
   'list.removeItem': 'Remove {{name}} without buying it',
   'list.editItem': 'Edit {{name}}: amount, note, store',
   'list.removed': '{{name}} removed from the list',
+  'list.added': '{{name}} added',
   'list.undo': 'Undo',
   'list.pickStore': 'Where are you shopping?',
   'list.onlyAtLabel': 'Only at',
@@ -136,7 +137,6 @@ export const en = {
   'list.group.category': 'Category',
   'list.noTag': 'No tag',
   'list.sortOffline': 'Could not save the order: changing it needs a connection to the server.',
-  'list.onTheList': 'On the list · {{count}}',
 };
 
 export const de: Record<keyof typeof en, string> = {
@@ -159,6 +159,7 @@ export const de: Record<keyof typeof en, string> = {
   'list.removeItem': '{{name}} entfernen, ohne es zu kaufen',
   'list.editItem': '{{name}} bearbeiten: Menge, Notiz, Laden',
   'list.removed': '{{name}} von der Liste entfernt',
+  'list.added': '{{name}} hinzugefügt',
   'list.undo': 'Rückgängig',
   'list.pickStore': 'Wo kaufst du ein?',
   'list.onlyAtLabel': 'Nur bei',
@@ -276,5 +277,4 @@ export const de: Record<keyof typeof en, string> = {
   'list.group.category': 'Kategorie',
   'list.noTag': 'Ohne Tag',
   'list.sortOffline': 'Reihenfolge nicht gespeichert: dafür braucht es eine Verbindung zum Server.',
-  'list.onTheList': 'Auf der Liste · {{count}}',
 };
