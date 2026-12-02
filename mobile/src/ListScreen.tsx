@@ -435,8 +435,8 @@ function TileView({ tile, done, dashed, plus, onList, fresh, onPress, onLongPres
           )}
         </View>
       )}
-      <Icon name={tile.icon} size={30} color={done ? dark.faint : tile.colour} />
-      <Text numberOfLines={wrap ? undefined : 2} style={{ color: fg, fontWeight: '600', fontSize: 13, lineHeight: 16, textAlign: 'center', textDecorationLine: done ? 'line-through' : 'none' }}>{tile.name}</Text>
+      <Icon name={tile.icon} size={32} color={done ? dark.faint : tile.colour} />
+      <Text numberOfLines={wrap ? undefined : 2} style={{ color: fg, fontWeight: '600', fontSize: 12, lineHeight: 15, textAlign: 'center', textDecorationLine: done ? 'line-through' : 'none' }}>{tile.name}</Text>
       {!!tile.sub && !done && !cornerSub && <Text numberOfLines={1} style={{ color: dark.muted, fontSize: 11, textAlign: 'center' }}>{tile.sub}</Text>}
       {!done && !dashed && <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 3, backgroundColor: tile.colour }} />}
     </Pressable>
