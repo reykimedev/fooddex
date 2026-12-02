@@ -27,7 +27,8 @@ const tabs: Tab[] = ['items', 'check'];
 type Action = 'add' | 'use';
 type Found =
   | { kind: 'product'; product: Product; source: 'local' | 'open_food_facts'; code: string }
-  | { kind: 'unknown'; code: string }
+  // `offline`: the server is not reachable, so Open Food Facts was not asked (#237).
+  | { kind: 'unknown'; code: string; offline?: boolean }
   | { kind: 'check'; productId: number; entry?: HistoryEntry }
   | { kind: 'checkUnknown'; code: string }
 type Message = { tone: 'mint' | 'butter' | 'rose'; text: string };
@@ -109,7 +110,11 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
       run.current++;
       busy.current = false;
       setLooking(null);
-      setMessage({ tone: 'rose', text: t('scan.noAnswer') });
+      // Items: what is on the phone was found at once, so this code is new; it can still be added by hand.
+      if (tab === 'items' && productCodeOk(barcode)) {
+        history.record({ code: gtin13(barcode) });
+        setFound({ kind: 'unknown', code: gtin13(barcode), offline: true });
+      } else setMessage({ tone: 'rose', text: t('scan.noAnswer') });
     }, LOOKUP_PATIENCE_MS);
     try {
       // Not a product code: one of our labels opens its place or box; anything else is not ours.
@@ -163,9 +168,11 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
       }
     } catch (e) {
       if (!wanted()) return;
-      if (e instanceof ApiError && e.status === 404) {
+      const offline = e instanceof ApiError && e.code === 'offline';
+      if (offline && tab === 'check') setMessage({ tone: 'butter', text: t('scan.offlineCheck', { code: gtin13(barcode) }) });
+      else if (offline || (e instanceof ApiError && e.status === 404)) {
         history.record({ code: gtin13(barcode) });
-        setFound({ kind: 'unknown', code: gtin13(barcode) });
+        setFound({ kind: 'unknown', code: gtin13(barcode), offline });
       } else setMessage({ tone: 'rose', text: e instanceof ApiError ? e.message : t('common.error') });
     } finally {
       clearTimeout(giveUp);
@@ -332,7 +339,7 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
           onDone={(text) => done({ tone: 'mint', text })} onCancel={reset} />
       )}
       {found?.kind === 'unknown' && (
-        <UnknownPanel barcode={found.code} onCancel={reset} onRescan={() => { reset(); setManual(false); }}
+        <UnknownPanel barcode={found.code} offline={found.offline} onCancel={reset} onRescan={() => { reset(); setManual(false); }}
           onCreated={(p) => { history.record({ code: found.code, name: p.name }); setFound({ kind: 'product', product: p, source: 'local', code: found.code }); }} />
       )}
       {found?.kind === 'check' && (
@@ -550,8 +557,8 @@ function CheckUnknownPanel({ code, onAdded, onClose }: { code: string; onAdded: 
   );
 }
 
-function UnknownPanel({ barcode, onCreated, onRescan, onCancel }: {
-  barcode: string; onCreated: (p: Product) => void; onRescan: () => void; onCancel: () => void;
+function UnknownPanel({ barcode, offline, onCreated, onRescan, onCancel }: {
+  barcode: string; offline?: boolean; onCreated: (p: Product) => void; onRescan: () => void; onCancel: () => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -559,7 +566,7 @@ function UnknownPanel({ barcode, onCreated, onRescan, onCancel }: {
       <View style={[s.row, { justifyContent: 'space-between' }]}>
         <View style={{ flex: 1 }}>
           <Text style={s.h2}>{t('scan.unknownTitle')}</Text>
-          <Text style={s.muted}>{t('scan.unknownHint', { code: barcode })}</Text>
+          <Text style={s.muted}>{offline ? t('scan.offlineHint') : t('scan.unknownHint', { code: barcode })}</Text>
         </View>
         <IconButton glyph="close" label={t('common.close')} onPress={onCancel} size={36} />
       </View>

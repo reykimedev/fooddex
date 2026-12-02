@@ -19,6 +19,8 @@ export type ProductRating = z.infer<typeof ProductRating>;
 export const HistoryEntry = z.object({
   product: Product,
   in_history: z.boolean(),
+  /** Read from the phone's copy while the server is not reachable: no ratings, never buy or dates yet (#237). */
+  offline: z.boolean().optional(),
   first_seen_at: z.string().nullable(),
   last_added_at: z.string().nullable(),
   last_bought_at: z.string().nullable(),

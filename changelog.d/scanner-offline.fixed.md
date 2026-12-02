@@ -1,0 +1,1 @@
+The scanner finds products the household already has on the phone at once, on both tabs, also when the server is not reachable. A new code with the server down opens New product straight away, and the product is sent when the server is back.
