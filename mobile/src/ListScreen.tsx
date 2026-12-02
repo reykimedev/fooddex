@@ -9,6 +9,7 @@ import { createContext, useContext, useDeferredValue, useEffect, useMemo, useRef
 import { useTranslation } from 'react-i18next';
 import { Animated, Keyboard, Platform, Pressable, RefreshControl, ScrollView, Share, TextInput, View } from 'react-native';
 import { api } from './api';
+import { storage } from './storage';
 import { useManualRefresh } from './refresh';
 import { CardShortcut } from './CardsScreen';
 import { usePullSlide, usePullToClose, usePushToOpen, useSwipe } from './PullToClose';
@@ -188,13 +189,14 @@ export function ListScreen() {
   const catalog = useQuery({ queryKey: ['products', ''], queryFn: () => api.products('') });
   const allTypes = useQuery({ queryKey: ['types', ''], queryFn: () => api.types('') });
   const categories = useQuery({ queryKey: ['categoryRows'], queryFn: () => api.categoryRows() });
-  const { open, done, aisleOf } = useMemo(() => split(l, categories.data ?? []), [l, categories.data]);
+  const { open, away, done, aisleOf } = useMemo(() => split(l, categories.data ?? []), [l, categories.data]);
   const amountLabel = useAmountLabel();
   const brandOf = (e: ListEntry) => catalog.data?.find((p) => p.id === e.product_id)?.brand ?? undefined;
   const look = (e: ListEntry) => entryLook(e, { products: catalog.data, types: allTypes.data, categories: categories.data });
 
   const subtitle = l
     ? [l.open_count ? t('list.toBuy', { count: l.open_count }) : t('list.toBuyEmpty'),
+      ...(away.length ? [t('list.here', { count: open.length })] : []),
       l.store ? `${l.store.label}, ${t('list.sortedByAisle')}` : t('list.sortedByCategory')].join(' · ')
     : '';
 
@@ -220,6 +222,19 @@ export function ListScreen() {
           </View>
         ))}
     </View>
+  );
+  // Not here (#251): one section under the list, folded to a line with Hide; remembered per list on this device.
+  const awayText = (a: Away) => (a.why === 'elsewhere' ? a.where : t(`list.away.${a.why}`));
+  const notHere = l && away.length > 0 && (
+    <NotHere listId={l.id} count={away.length} names={away.map((a) => a.entry.name).join(', ')}>
+      <Grid>
+        {away.map(({ entry: e, away: a }) => (
+          <EntryTile key={e.id} entry={e} icon={look(e).icon} colour={dark.muted} dim
+            corner={awayText(a)} sub={[amountLabel(e.amount, e.unit), e.note || brandOf(e)].filter(Boolean).join(' · ') || undefined}
+            hint={t('list.longPress')} onPress={() => toggle.mutate(e)} onLongPress={() => setEditing(e)} onRemove={() => remove.mutate(e)} />
+        ))}
+      </Grid>
+    </NotHere>
   );
   const groupChoice = (
     <Choice label={t('list.groupBy')} value={grouping} onChange={setGrouping}
@@ -259,11 +274,12 @@ export function ListScreen() {
           {l && open.length > 0 && grouping === 'sections' && (
             <Text style={s.muted}>{l.store ? t('list.aisleOrder', { store: l.store.label }) : t('list.categoryOrder')}</Text>
           )}
+          {notHere}
           {l && open.length > 1 && groupChoice}
           {l && open.length > 0 && <ListTotalLine listId={l.id} storeId={l.store?.id} />}
           {l && open.length > 0 && <ShareList list={l} line={(e) => [e.name, amountLabel(e.amount, e.unit), e.note].filter(Boolean).join(', ')} />}
           {l?.store && <StoreMatches list={l} store={l.store} categories={categories.data ?? []} />}
-          {l && open.length === 0 && <Empty>{t('list.empty')}</Empty>}
+          {l && open.length === 0 && away.length === 0 && <Empty>{t('list.empty')}</Empty>}
           <FavouriteTiles list={l} />
 
           {done.length > 0 && (
@@ -319,21 +335,75 @@ export function ListScreen() {
 
 const label = { color: dark.muted, fontSize: 12, fontWeight: '700' as const, letterSpacing: 1 };
 
-/** Open entries in walking order (no aisle headers) with their aisle colour; bought ones apart, latest first. */
+/** Why an entry is in the Not here section: the other places that sell it, never at this branch, or out today. */
+type Away = { why: 'elsewhere'; where: string } | { why: 'never_here' | 'out_today' };
+
+/**
+ * Open entries in walking order (no aisle headers) with their aisle colour; bought ones apart, latest first.
+ * Those the store doesn't sell go to `away`, for the Not here section under the list (#251).
+ */
 function split(l: ListDetail | undefined, categories: readonly CategoryLook[]) {
   const open: { entry: ListEntry; colour: string; onlyAt: string | null }[] = [];
+  const away: { entry: ListEntry; away: Away }[] = [];
   const done: ListEntry[] = [];
   const aisleOf = new Map<number, string>();
   for (const g of l?.groups ?? []) {
     const colour = g.only_at ? dark.muted : accents[categoryLook(categories, g.entries[0]?.category ?? g.title)];
+    const why: Away | null = g.away === 'elsewhere' || (!g.away && g.only_at)
+      ? { why: 'elsewhere', where: g.where.length ? g.where.join(', ') : g.only_at ?? g.title }
+      : g.away ? { why: g.away } : null;
     for (const e of g.entries) {
       if (g.aisle_id != null) aisleOf.set(e.id, g.title);
       if (e.done) done.push(e);
+      else if (why) away.push({ entry: e, away: why });
       else open.push({ entry: e, colour, onlyAt: g.only_at });
     }
   }
   done.sort((a, b) => b.id - a.id);
-  return { open, done, aisleOf };
+  return { open, away, done, aisleOf };
+}
+
+/** Folded Not here sections, by list id, remembered on this device. */
+const FOLDED_KEY = 'fooddex.list.notHereFolded';
+
+/** The Not here section (#251): a header with Hide, or one line with the names that opens it again. */
+function NotHere({ listId, count, names, children }: { listId: number; count: number; names: string; children: ReactNode }) {
+  const { t } = useTranslation();
+  const [folded, setFolded] = useState<number[]>([]);
+  useEffect(() => {
+    storage.get(FOLDED_KEY).then((v) => { if (v?.startsWith('[')) setFolded(JSON.parse(v) as number[]); }).catch(() => {});
+  }, []);
+  const isFolded = folded.includes(listId);
+  const fold = () => {
+    const n = isFolded ? folded.filter((id) => id !== listId) : [...folded, listId];
+    setFolded(n);
+    storage.set(FOLDED_KEY, JSON.stringify(n)).catch(() => {});
+  };
+  if (isFolded) {
+    return (
+      <Pressable onPress={fold} accessibilityRole="button" accessibilityLabel={`${t('list.notHere')}, ${count}`} accessibilityHint={t('list.notHereShow')}
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 12, borderRadius: radii.card,
+          backgroundColor: dark.surface, opacity: pressed ? 0.7 : 1 })}>
+        <Glyph name="store" size={16} color={dark.muted} />
+        <Text style={{ fontWeight: '600' }}>{t('list.notHere')}</Text>
+        <Text style={[s.muted, { flex: 1 }]} numberOfLines={1}>{names}</Text>
+        <Text style={s.muted}>{count}</Text>
+        <Glyph name="down" size={16} color={dark.muted} />
+      </Pressable>
+    );
+  }
+  return (
+    <View style={{ gap: 8 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <Glyph name="store" size={14} color={dark.muted} />
+        <Text style={[label, { flex: 1 }]} accessibilityRole="header">{`${t('list.notHere')} · ${count}`.toUpperCase()}</Text>
+        <Pressable onPress={fold} hitSlop={10} accessibilityRole="button" accessibilityHint={t('list.notHereHideHint')}>
+          <Text style={s.link}>{t('list.notHereHide')}</Text>
+        </Pressable>
+      </View>
+      {children}
+    </View>
+  );
 }
 
 function HeaderButton({ glyph, label: name, onPress }: { glyph: Glyph; label: string; onPress: () => void }) {
@@ -365,19 +435,21 @@ function Grid({ children }: { children: ReactNode }) {
   );
 }
 
-function EntryTile({ entry: e, icon, colour, sub, corner, badge, hint, fresh, onPress, onLongPress, onRemove }: {
-  entry: ListEntry; icon: string; colour: string; sub?: string; corner?: string; badge?: string; hint?: string; fresh?: boolean; onPress: () => void; onLongPress: () => void; onRemove?: () => void;
+function EntryTile({ entry: e, icon, colour, sub, corner, badge, hint, fresh, dim, onPress, onLongPress, onRemove }: {
+  entry: ListEntry; icon: string; colour: string; sub?: string; corner?: string; badge?: string; hint?: string; fresh?: boolean;
+  /** Not sold at this store: greyed, in the Not here section. */
+  dim?: boolean; onPress: () => void; onLongPress: () => void; onRemove?: () => void;
 }) {
   const { t } = useTranslation();
   return (
-    <TileView tile={{ key: String(e.id), name: e.name, icon, colour, sub, corner, badge }} done={e.done} fresh={fresh}
+    <TileView tile={{ key: String(e.id), name: e.name, icon, colour, sub, corner, badge }} done={e.done} fresh={fresh} dim={dim}
       onPress={onPress} onLongPress={onLongPress} onRemove={onRemove} removeLabel={t('list.removeItem', { name: e.name })} editLabel={t('list.editItem', { name: e.name })}
       role="checkbox" checked={e.done} hint={hint} wrap />
   );
 }
 
-function TileView({ tile, done, dashed, plus, onList, fresh, onPress, onLongPress, onRemove, removeLabel, editLabel, role = 'button', checked, hint, wrap }: {
-  tile: Tile; done?: boolean; dashed?: boolean; plus?: boolean; onList?: boolean; fresh?: boolean; onPress: () => void; onLongPress?: () => void;
+function TileView({ tile, done, dashed, plus, onList, fresh, dim, onPress, onLongPress, onRemove, removeLabel, editLabel, role = 'button', checked, hint, wrap }: {
+  tile: Tile; done?: boolean; dashed?: boolean; plus?: boolean; onList?: boolean; fresh?: boolean; dim?: boolean; onPress: () => void; onLongPress?: () => void;
   onRemove?: () => void; removeLabel?: string; editLabel?: string; role?: 'button' | 'checkbox'; checked?: boolean; hint?: string;
   /** A tile on the list: the whole name on as many lines as it needs. */
   wrap?: boolean;
@@ -404,7 +476,7 @@ function TileView({ tile, done, dashed, plus, onList, fresh, onPress, onLongPres
         backgroundColor: done || dashed ? 'transparent' : dark.surface,
         borderWidth: fresh ? 1.5 : done || dashed ? 1 : 0, borderStyle: done || dashed ? 'dashed' : 'solid',
         borderColor: fresh ? accents.mint : dark.lineStrong,
-        opacity: pressed ? 0.7 : onList ? 0.5 : 1,
+        opacity: pressed ? 0.7 : onList ? 0.5 : dim ? 0.6 : 1,
       })}>
       {(plus || onList) && (
         <View style={{ position: 'absolute', top: 5, left: 5, width: 18, height: 18, borderRadius: radii.badge, alignItems: 'center', justifyContent: 'center',

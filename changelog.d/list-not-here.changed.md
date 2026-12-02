@@ -1,0 +1,1 @@
+Shopping at a store, list items it doesn't sell (only at other chains, never at this branch, out today) move into one "Not here" section under the list, with the reason on each tile; Hide folds it to one line (#251).
