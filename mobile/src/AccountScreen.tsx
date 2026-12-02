@@ -114,12 +114,12 @@ export function AccountScreen({ onSignedOut }: { onSignedOut: () => void }) {
         <SectionTitle>{t('settings.server')}</SectionTitle>
         <Card>
           <View style={s.row}>
-            <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: onWeb || sync.online !== false ? accents.mint : accents.butter }} />
+            <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: onWeb || sync.online === true ? accents.mint : sync.online === false ? accents.butter : dark.muted }} />
             <View style={{ flex: 1 }}>
               <Text style={s.text} numberOfLines={1}>{host}</Text>
               <Text style={s.muted}>
                 {onWeb ? t('settings.serverWeb')
-                  : `${sync.online === false ? t('settings.offline') : t('settings.online')} · ${sync.lastSync ? t('settings.lastSync', { when: when(sync.lastSync) }) : t('settings.never')}`}
+                  : `${sync.online === true ? t('settings.online') : sync.online === false ? t('settings.offline') : t('settings.checking')} · ${sync.lastSync ? t('settings.lastSync', { when: when(sync.lastSync) }) : t('settings.never')}`}
               </Text>
             </View>
           </View>

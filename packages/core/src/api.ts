@@ -87,6 +87,8 @@ export interface ClientOptions {
   fetch?: Fetch;
   /** The Android app signs in with a bearer token; the web app uses the session cookie. */
   token?: () => string | null;
+  /** Give up on a request after this long (it then fails like a lost connection). None by default. */
+  timeoutMs?: number;
 }
 
 /** One typed client for the web and the Android app. `baseUrl` is '' on the web, the server address on Android. */
@@ -100,20 +102,28 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     if (body !== undefined && !form) headers['Content-Type'] = 'application/json';
     const token = options.token?.();
     if (token) headers.Authorization = `Bearer ${token}`;
-    const res = await fetchImpl(`${baseUrl}/api${path}`, {
-      method,
-      headers,
-      body: body === undefined ? undefined : form ? (body as FormData) : JSON.stringify(body),
-      credentials: 'include',
-    });
-    if (res.status === 204) return undefined as T;
-    const json = await res.json().catch(() => null);
-    if (!res.ok) {
-      const err = ApiErrorBody.safeParse(json);
-      if (err.success) throw new ApiError(res.status, err.data.error.code, err.data.error.message, err.data.error.details);
-      throw new ApiError(res.status, 'error', res.statusText);
+    // Android's fetch has no timeout of its own: a server cut off from the phone's network can keep it open for minutes.
+    const abort = options.timeoutMs && typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = abort ? setTimeout(() => abort.abort(), options.timeoutMs) : undefined;
+    try {
+      const res = await fetchImpl(`${baseUrl}/api${path}`, {
+        method,
+        headers,
+        body: body === undefined ? undefined : form ? (body as FormData) : JSON.stringify(body),
+        credentials: 'include',
+        signal: abort?.signal,
+      });
+      if (res.status === 204) return undefined as T;
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        const err = ApiErrorBody.safeParse(json);
+        if (err.success) throw new ApiError(res.status, err.data.error.code, err.data.error.message, err.data.error.details);
+        throw new ApiError(res.status, 'error', res.statusText);
+      }
+      return schema.parse(json);
+    } finally {
+      clearTimeout(timer);
     }
-    return schema.parse(json);
   }
   const none = z.undefined();
 
