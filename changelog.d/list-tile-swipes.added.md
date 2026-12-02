@@ -1,0 +1,1 @@
+Shopping list: swipe a tile left for its details, or right to take it off the list, with Undo. Ticking an item off now shows a toast with Undo too, and toasts show the time left and can be swiped away.

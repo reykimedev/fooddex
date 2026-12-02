@@ -7,11 +7,13 @@ import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'ex
 import * as Location from 'expo-location';
 import { createContext, useContext, useDeferredValue, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Animated, Keyboard, Platform, Pressable, RefreshControl, ScrollView, Share, TextInput, View } from 'react-native';
+import { Animated, Easing, Keyboard, PanResponder, Platform, Pressable, RefreshControl, ScrollView, Share, TextInput, View } from 'react-native';
 import { api } from './api';
 import { useManualRefresh } from './refresh';
 import { CardShortcut } from './CardsScreen';
 import { usePullSlide, usePullToClose, usePushToOpen, useSwipe } from './PullToClose';
+import { SwipeRow, swipeColours } from './SwipeRow';
+import { isSideways } from './swipeRules';
 import { packSize } from './StockSheet';
 import { useNav } from './nav';
 import { Button, Choice, Empty, Field, Glyph, Header, Icon, s, Segmented, Sheet, SheetScroll, Stepper, Text } from './ui';
@@ -42,7 +44,10 @@ const NONE: never[] = [];
 const Corners = createContext<{ first: boolean; last: boolean }>({ first: true, last: true });
 
 /** The toast after a tile left or joined the list, which Undo reverses. */
-interface Toast { entry: ListEntry; did: 'removed' | 'added' | 'reopened' }
+interface Toast { entry: ListEntry; did: 'removed' | 'added' | 'reopened' | 'ticked' }
+
+/** How long a toast stays (G3); its bar shows the time left, and a swipe sideways clears it sooner. */
+const TOAST_MS = 4000;
 
 /** What tapping a match or suggestion adds. */
 interface Pick { name: string; category?: string; product_id?: number; type_id?: number; amount?: number; unit?: string }
@@ -157,7 +162,11 @@ export function ListScreen() {
   const pull = useManualRefresh();
   // A push up past the end of the list opens the search; pull to refresh at the top stays.
   const push = usePushToOpen(() => setAdding(true));
-  const toggle = useMutation({ mutationFn: (e: ListEntry) => api.updateEntry(e.id, { done: !e.done }), onSuccess: refresh });
+  // Ticking one off says so, with Undo (G3); putting one back is its own undo.
+  const toggle = useMutation({
+    mutationFn: (e: ListEntry) => api.updateEntry(e.id, { done: !e.done }),
+    onSuccess: (e) => { if (e.done) setToast({ entry: e, did: 'ticked' }); refresh(); },
+  });
   const clear = useMutation({ mutationFn: () => api.clearDone(listId!), onSuccess: refresh });
   // X on a tile: off the list without buying it, so it doesn't count as bought. Added from the search:
   // on the list at once (#243). Either way the toast can undo it.
@@ -172,17 +181,18 @@ export function ListScreen() {
         name: e.name, note: e.note, category: e.category, product_id: e.product_id ?? undefined, type_id: e.type_id ?? undefined,
         chain_id: e.chain_id, amount: e.amount, unit: e.unit, form: e.form, labels: e.labels,
       })
-      : did === 'reopened' ? api.updateEntry(e.id, { done: true }) : api.deleteEntry(e.id),
+      : did === 'reopened' ? api.updateEntry(e.id, { done: true })
+        : did === 'ticked' ? api.updateEntry(e.id, { done: false }) : api.deleteEntry(e.id),
     onSuccess: () => { setToast(null); refresh(); },
   });
   const added = (entry: ListEntry, did: 'added' | 'reopened') => setToast({ entry, did });
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 4000);
+    const timer = setTimeout(() => setToast(null), TOAST_MS);
     return () => clearTimeout(timer);
   }, [toast]);
   // Just added: outlined on the list for a moment, so you see where it went.
-  const freshId = toast && toast.did !== 'removed' ? toast.entry.id : null;
+  const freshId = toast && (toast.did === 'added' || toast.did === 'reopened') ? toast.entry.id : null;
   const l = list.data;
   // Products (for brands), items and categories: without a store each tile shows its own item's colour.
   const catalog = useQuery({ queryKey: ['products', ''], queryFn: () => api.products('') });
@@ -201,10 +211,12 @@ export function ListScreen() {
   const tiles = (items: typeof open) => (
     <Grid>
       {items.map(({ entry: e, colour, onlyAt }) => (
-        <EntryTile key={e.id} entry={e} icon={look(e).icon} colour={l?.store || onlyAt ? colour : accents[look(e).colour]} corner={[amountLabel(e.amount, e.unit), packSize(e)].filter(Boolean).join(' · ') || undefined}
-          sub={e.note || brandOf(e) || (onlyAt ? t('list.onlyAtShort', { chain: onlyAt }) : '') || undefined}
-          badge={e.reason === 'used_up' ? '0' : e.reason === 'restock' ? 'min' : undefined}
-          hint={t('list.longPress')} fresh={e.id === freshId} onPress={() => toggle.mutate(e)} onLongPress={() => setEditing(e)} onRemove={() => remove.mutate(e)} />
+        <TileSwipe key={e.id} onDetails={() => setEditing(e)} onRemove={() => remove.mutate(e)}>
+          <EntryTile entry={e} icon={look(e).icon} colour={l?.store || onlyAt ? colour : accents[look(e).colour]} corner={[amountLabel(e.amount, e.unit), packSize(e)].filter(Boolean).join(' · ') || undefined}
+            sub={e.note || brandOf(e) || (onlyAt ? t('list.onlyAtShort', { chain: onlyAt }) : '') || undefined}
+            badge={e.reason === 'used_up' ? '0' : e.reason === 'restock' ? 'min' : undefined}
+            hint={t('list.longPress')} fresh={e.id === freshId} onPress={() => toggle.mutate(e)} onLongPress={() => setEditing(e)} onRemove={() => remove.mutate(e)} />
+        </TileSwipe>
       ))}
     </Grid>
   );
@@ -288,18 +300,7 @@ export function ListScreen() {
         <AddBar text={text} setText={setText} adding={adding} setAdding={setAdding} list={l} listId={listId} onAdded={added} onScan={() => setChecking(true)} onStore={() => setPickingStore(true)} />
       )}
 
-      {toast && (
-        <View accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 16, right: 16, bottom: 96, flexDirection: 'row', alignItems: 'center', gap: 10,
-          paddingVertical: 10, paddingHorizontal: 14, borderRadius: radii.card, backgroundColor: dark.text }}>
-          <Glyph name={toast.did === 'removed' ? 'trash' : 'check'} size={18} color={dark.ink} />
-          <Text style={{ flex: 1, color: dark.ink, fontWeight: '600' }} numberOfLines={1}>
-            {t(toast.did === 'removed' ? 'list.removed' : 'list.added', { name: toast.entry.name })}
-          </Text>
-          <Pressable onPress={() => undo.mutate(toast)} disabled={undo.isPending} hitSlop={8} accessibilityRole="button">
-            <Text style={{ color: brand.green, fontWeight: '700' }}>{t('list.undo')}</Text>
-          </Pressable>
-        </View>
-      )}
+      {toast && <ToastBar toast={toast} busy={undo.isPending} onUndo={() => undo.mutate(toast)} onClose={() => setToast(null)} />}
 
       <DetailsSheet key={editing?.id ?? 0} entry={editing} aisle={editing ? aisleOf.get(editing.id) ?? null : null} store={l?.store ?? null}
         onToggle={(e) => toggle.mutate(e)} onClose={() => setEditing(null)} onMove={(e) => { setEditing(null); setMoving(e); }} />
@@ -314,6 +315,52 @@ export function ListScreen() {
       {l && l.store && <MoveSheet key={moving?.id ?? 0} entry={moving} current={moving ? aisleOf.get(moving.id) ?? null : null} store={l.store} onClose={() => setMoving(null)} />}
       {l && l.store && <AisleSheet key={aisleEdit === 'new' ? 'new' : aisleEdit?.id ?? 0} aisle={aisleEdit} store={l.store} onClose={() => setAisleEdit(null)} />}
     </View>
+  );
+}
+
+/**
+ * The toast after a tile left or joined the list, or was ticked off (G3). It sits above the add bar, hides
+ * after TOAST_MS with a bar showing the time left, and a swipe sideways clears it at once.
+ */
+function ToastBar({ toast, busy, onUndo, onClose }: { toast: Toast; busy: boolean; onUndo: () => void; onClose: () => void }) {
+  const { t } = useTranslation();
+  const [x] = useState(() => new Animated.Value(0));
+  const [left] = useState(() => new Animated.Value(1));
+  const native = Platform.OS !== 'web';
+  // A new toast starts its time again.
+  useEffect(() => {
+    x.setValue(0);
+    left.setValue(1);
+    const run = Animated.timing(left, { toValue: 0, duration: TOAST_MS, easing: Easing.linear, useNativeDriver: false });
+    run.start();
+    return () => run.stop();
+  }, [toast, x, left]);
+  const closeRef = useRef(onClose);
+  useEffect(() => { closeRef.current = onClose; });
+  // eslint-disable-next-line react-hooks/refs -- the handlers read the ref only during a gesture, never while rendering
+  const [pan] = useState(() => PanResponder.create({
+    onMoveShouldSetPanResponder: (_e, g) => isSideways(g.dx, g.dy, 8),
+    onPanResponderMove: (_e, g) => x.setValue(g.dx),
+    onPanResponderRelease: (_e, g) => {
+      if (Math.abs(g.dx) > 60) Animated.timing(x, { toValue: Math.sign(g.dx) * 600, duration: 140, useNativeDriver: native }).start(() => closeRef.current());
+      else Animated.spring(x, { toValue: 0, useNativeDriver: native, bounciness: 4 }).start();
+    },
+    onPanResponderTerminate: () => Animated.spring(x, { toValue: 0, useNativeDriver: native }).start(),
+  }));
+  const text = { removed: 'list.removed', added: 'list.added', reopened: 'list.added', ticked: 'list.tickedOff' }[toast.did];
+  return (
+    <Animated.View {...pan.panHandlers} accessibilityLiveRegion="polite"
+      style={{ position: 'absolute', left: 16, right: 16, bottom: 96, flexDirection: 'row', alignItems: 'center', gap: 10, overflow: 'hidden',
+        paddingVertical: 10, paddingHorizontal: 14, borderRadius: radii.card, backgroundColor: dark.text,
+        opacity: x.interpolate({ inputRange: [-240, 0, 240], outputRange: [0.3, 1, 0.3], extrapolate: 'clamp' }), transform: [{ translateX: x }] }}>
+      <Glyph name={toast.did === 'removed' ? 'trash' : 'check'} size={18} color={dark.ink} />
+      <Text style={{ flex: 1, color: dark.ink, fontWeight: '600' }} numberOfLines={1}>{t(text, { name: toast.entry.name })}</Text>
+      <Pressable onPress={onUndo} disabled={busy} hitSlop={8} accessibilityRole="button">
+        <Text style={{ color: brand.green, fontWeight: '700' }}>{t('list.undo')}</Text>
+      </Pressable>
+      <Animated.View style={{ position: 'absolute', left: 0, bottom: 0, height: 3, backgroundColor: brand.green,
+        width: left.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }} />
+    </Animated.View>
   );
 }
 
@@ -362,6 +409,24 @@ function Grid({ children }: { children: ReactNode }) {
         </View>
       ))}
     </View>
+  );
+}
+
+/**
+ * A tile on the list that swipes (G1, G2): left opens its details, right takes it off the list (with
+ * Undo). Narrow tiles act after a short swipe, inside their own slot. Phone only; the browser has the
+ * edit and remove buttons on the tile.
+ */
+function TileSwipe({ onDetails, onRemove, children }: { onDetails: () => void; onRemove: () => void; children: ReactNode }) {
+  const { t } = useTranslation();
+  const { first, last } = useContext(Corners);
+  const r = radii.card;
+  return (
+    <SwipeRow arm={44} style={{ flexGrow: 1, borderTopLeftRadius: first ? r : 0, borderBottomLeftRadius: first ? r : 0, borderTopRightRadius: last ? r : 0, borderBottomRightRadius: last ? r : 0 }}
+      left={{ label: t('list.swipeDetails'), glyph: 'list', colour: accents.sky, run: onDetails }}
+      right={{ label: t('list.swipeRemove'), glyph: 'close', colour: swipeColours.remove, run: onRemove }}>
+      {children}
+    </SwipeRow>
   );
 }
 
