@@ -5,24 +5,23 @@ import {
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import * as Location from 'expo-location';
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { createContext, useContext, useDeferredValue, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Platform, Pressable, RefreshControl, ScrollView, Share, TextInput, View } from 'react-native';
+import { Animated, Keyboard, Platform, Pressable, RefreshControl, ScrollView, Share, TextInput, View } from 'react-native';
 import { api } from './api';
 import { useManualRefresh } from './refresh';
 import { CardShortcut } from './CardsScreen';
-import { usePullToClose, usePushToOpen, useSwipe } from './PullToClose';
+import { usePullSlide, usePullToClose, usePushToOpen, useSwipe } from './PullToClose';
 import { packSize } from './StockSheet';
 import { useNav } from './nav';
 import { Button, Choice, Empty, Field, Glyph, Header, Icon, s, Segmented, Sheet, SheetScroll, Stepper, Text } from './ui';
 import { ListTotalLine } from './ListTotalLine';
 import { favouriteColour, favouriteIcon, favouriteName } from './Favourites';
 
-/** Tiles are at least this wide; a phone gets 4 per row, wider windows more. */
-const TILE = 96;
-/** The list's own tiles are bigger, so whole names fit: 3 per row on a phone. */
+/** Tiles are at least this wide: 3 per row on a phone, more in a wide window. */
 const LIST_TILE = 128;
-const GAP = 8;
+/** Tiles in a row nearly touch, so a row reads as one band (as in Bring); only its ends are rounded. */
+const GAP = 3;
 
 /** One tile on the list, in matches or in suggestions. */
 interface Tile {
@@ -31,14 +30,19 @@ interface Tile {
   icon: string;
   colour: string;
   sub?: string;
+  /** On the list: the amount, in a badge in the top-right corner. */
+  corner?: string;
   badge?: string;
 }
 
 /** One empty array, so a panel waiting for data does not see a new one on every render. */
 const NONE: never[] = [];
 
-/** A colour with a little of it as a fill: list tiles are tinted so the list doesn't look bare. */
-const tinted = (colour: string) => `${colour}24`;
+/** Which corners of a tile are rounded: the ends of its row (set by Grid). */
+const Corners = createContext<{ first: boolean; last: boolean }>({ first: true, last: true });
+
+/** The toast after a tile left or joined the list, which Undo reverses. */
+interface Toast { entry: ListEntry; did: 'removed' | 'added' | 'reopened' }
 
 /** What tapping a match or suggestion adds. */
 interface Pick { name: string; category?: string; product_id?: number; type_id?: number; amount?: number; unit?: string }
@@ -155,24 +159,30 @@ export function ListScreen() {
   const push = usePushToOpen(() => setAdding(true));
   const toggle = useMutation({ mutationFn: (e: ListEntry) => api.updateEntry(e.id, { done: !e.done }), onSuccess: refresh });
   const clear = useMutation({ mutationFn: () => api.clearDone(listId!), onSuccess: refresh });
-  // X on a tile: off the list without buying it, so it doesn't count as bought. The toast can undo it.
-  const [removed, setRemoved] = useState<ListEntry | null>(null);
+  // X on a tile: off the list without buying it, so it doesn't count as bought. Added from the search:
+  // on the list at once (#243). Either way the toast can undo it.
+  const [toast, setToast] = useState<Toast | null>(null);
   const remove = useMutation({
     mutationFn: (e: ListEntry) => api.deleteEntry(e.id).then(() => e),
-    onSuccess: (e) => { setRemoved(e); refresh(); },
+    onSuccess: (e) => { setToast({ entry: e, did: 'removed' }); refresh(); },
   });
   const undo = useMutation({
-    mutationFn: (e: ListEntry) => api.addEntry(e.list_id, {
-      name: e.name, note: e.note, category: e.category, product_id: e.product_id ?? undefined, type_id: e.type_id ?? undefined,
-      chain_id: e.chain_id, amount: e.amount, unit: e.unit, form: e.form, labels: e.labels,
-    }),
-    onSuccess: () => { setRemoved(null); refresh(); },
+    mutationFn: ({ entry: e, did }: Toast) => did === 'removed'
+      ? api.addEntry(e.list_id, {
+        name: e.name, note: e.note, category: e.category, product_id: e.product_id ?? undefined, type_id: e.type_id ?? undefined,
+        chain_id: e.chain_id, amount: e.amount, unit: e.unit, form: e.form, labels: e.labels,
+      })
+      : did === 'reopened' ? api.updateEntry(e.id, { done: true }) : api.deleteEntry(e.id),
+    onSuccess: () => { setToast(null); refresh(); },
   });
+  const added = (entry: ListEntry, did: 'added' | 'reopened') => setToast({ entry, did });
   useEffect(() => {
-    if (!removed) return;
-    const timer = setTimeout(() => setRemoved(null), 4000);
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 4000);
     return () => clearTimeout(timer);
-  }, [removed]);
+  }, [toast]);
+  // Just added: outlined on the list for a moment, so you see where it went.
+  const freshId = toast && toast.did !== 'removed' ? toast.entry.id : null;
   const l = list.data;
   // Products (for brands), items and categories: without a store each tile shows its own item's colour.
   const catalog = useQuery({ queryKey: ['products', ''], queryFn: () => api.products('') });
@@ -189,11 +199,12 @@ export function ListScreen() {
     : '';
 
   const tiles = (items: typeof open) => (
-    <Grid big>
+    <Grid>
       {items.map(({ entry: e, colour, onlyAt }) => (
-        <EntryTile key={e.id} entry={e} icon={look(e).icon} colour={l?.store || onlyAt ? colour : accents[look(e).colour]} sub={[amountLabel(e.amount, e.unit), packSize(e), e.note || brandOf(e) || (onlyAt ? t('list.onlyAtShort', { chain: onlyAt }) : '')].filter(Boolean).join(' · ') || undefined}
+        <EntryTile key={e.id} entry={e} icon={look(e).icon} colour={l?.store || onlyAt ? colour : accents[look(e).colour]} corner={[amountLabel(e.amount, e.unit), packSize(e)].filter(Boolean).join(' · ') || undefined}
+          sub={e.note || brandOf(e) || (onlyAt ? t('list.onlyAtShort', { chain: onlyAt }) : '') || undefined}
           badge={e.reason === 'used_up' ? '0' : e.reason === 'restock' ? 'min' : undefined}
-          hint={t('list.longPress')} onPress={() => toggle.mutate(e)} onLongPress={() => setEditing(e)} onRemove={() => remove.mutate(e)} />
+          hint={t('list.longPress')} fresh={e.id === freshId} onPress={() => toggle.mutate(e)} onLongPress={() => setEditing(e)} onRemove={() => remove.mutate(e)} />
       ))}
     </Grid>
   );
@@ -233,11 +244,13 @@ export function ListScreen() {
       {sorting && l?.store ? (
         <SortPanel list={l} store={l.store} onMove={setMoving} onEditAisle={setAisleEdit} onDone={() => setSorting(false)} />
       ) : adding ? (
-        // Adding is its own panel, apart from the list: the list folds into one row at its end.
-        <AddPanel list={l} text={text} onAdded={() => setText('')} onClose={closeAdding} products={catalog.data ?? NONE} types={allTypes.data ?? NONE}
-          categories={categories.data ?? NONE} openNames={open.map((o) => o.entry.name)} onList={openGrid}>
-          <FavouriteTiles list={l} />
-        </AddPanel>
+        // Adding opens below the top of the list, so what is on it stays in sight (#243).
+        // The sheet hugs what it shows, up to two thirds; the list gets the rest of the space.
+        <View style={{ flex: 1, justifyContent: 'flex-end' }}>
+          {l && open.length > 0 && <ListPeek onClose={closeAdding}>{openGrid}</ListPeek>}
+          <AddPanel list={l} text={text} onAdded={added} onClearText={() => setText('')} onEdit={setEditing} onClose={closeAdding} products={catalog.data ?? NONE} types={allTypes.data ?? NONE}
+            categories={categories.data ?? NONE} />
+        </View>
       ) : (
         <ScrollView contentContainerStyle={[s.content, { paddingBottom: 24 }]} {...push}
           refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.refresh} tintColor={accents.mint} />}>
@@ -261,7 +274,7 @@ export function ListScreen() {
                   <Text style={s.link}>{t('list.clear')}</Text>
                 </Pressable>
               </View>
-              <Grid big>
+              <Grid>
                 {done.map((e) => (
                   <EntryTile key={e.id} entry={e} icon={look(e).icon} colour={dark.lineStrong} onPress={() => toggle.mutate(e)} onLongPress={() => setEditing(e)} />
                 ))}
@@ -272,15 +285,17 @@ export function ListScreen() {
       )}
 
       {listId && !sorting && (
-        <AddBar text={text} setText={setText} adding={adding} setAdding={setAdding} list={l} listId={listId} onScan={() => setChecking(true)} onStore={() => setPickingStore(true)} />
+        <AddBar text={text} setText={setText} adding={adding} setAdding={setAdding} list={l} listId={listId} onAdded={added} onScan={() => setChecking(true)} onStore={() => setPickingStore(true)} />
       )}
 
-      {removed && (
+      {toast && (
         <View accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 16, right: 16, bottom: 96, flexDirection: 'row', alignItems: 'center', gap: 10,
           paddingVertical: 10, paddingHorizontal: 14, borderRadius: radii.card, backgroundColor: dark.text }}>
-          <Glyph name="trash" size={18} color={dark.ink} />
-          <Text style={{ flex: 1, color: dark.ink, fontWeight: '600' }} numberOfLines={1}>{t('list.removed', { name: removed.name })}</Text>
-          <Pressable onPress={() => undo.mutate(removed)} disabled={undo.isPending} hitSlop={8} accessibilityRole="button">
+          <Glyph name={toast.did === 'removed' ? 'trash' : 'check'} size={18} color={dark.ink} />
+          <Text style={{ flex: 1, color: dark.ink, fontWeight: '600' }} numberOfLines={1}>
+            {t(toast.did === 'removed' ? 'list.removed' : 'list.added', { name: toast.entry.name })}
+          </Text>
+          <Pressable onPress={() => undo.mutate(toast)} disabled={undo.isPending} hitSlop={8} accessibilityRole="button">
             <Text style={{ color: brand.green, fontWeight: '700' }}>{t('list.undo')}</Text>
           </Pressable>
         </View>
@@ -331,79 +346,103 @@ function HeaderButton({ glyph, label: name, onPress }: { glyph: Glyph; label: st
 }
 
 /**
- * Tiles that wrap: 4 on a phone, more in a wide window, all the same width. `big` (the list's own
- * tiles): 3 on a phone, and a tile grows taller when its name needs more lines; a row keeps one height.
+ * Tiles that wrap: 3 on a phone, more in a wide window, all the same width and a little wider than tall.
+ * A tile grows taller when its name needs more lines, and its row keeps one height.
  */
-function Grid({ children, big }: { children: ReactNode; big?: boolean }) {
+function Grid({ children }: { children: ReactNode }) {
   const [width, setWidth] = useState(0);
-  const cols = Math.max(big ? 3 : 4, Math.floor((width + GAP) / ((big ? LIST_TILE : TILE) + GAP)));
+  const cols = Math.max(3, Math.floor((width + GAP) / (LIST_TILE + GAP)));
   const size = width ? (width - GAP * (cols - 1)) / cols : 0;
+  const items = (Array.isArray(children) ? children : [children]).flat();
   return (
     <View onLayout={(ev) => setWidth(ev.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: GAP }}>
-      {!!size && (Array.isArray(children) ? children : [children]).flat().map((c, i) => (
-        <View key={(c as { key?: string })?.key ?? i} style={big ? { width: size, minHeight: size } : { width: size, height: size }}>{c}</View>
+      {!!size && items.map((c, i) => (
+        <View key={(c as { key?: string })?.key ?? i} style={{ width: size, minHeight: Math.round(size * 0.85) }}>
+          <Corners.Provider value={{ first: i % cols === 0, last: i % cols === cols - 1 || i === items.length - 1 }}>{c}</Corners.Provider>
+        </View>
       ))}
     </View>
   );
 }
 
-function EntryTile({ entry: e, icon, colour, sub, badge, hint, onPress, onLongPress, onRemove }: {
-  entry: ListEntry; icon: string; colour: string; sub?: string; badge?: string; hint?: string; onPress: () => void; onLongPress: () => void; onRemove?: () => void;
+function EntryTile({ entry: e, icon, colour, sub, corner, badge, hint, fresh, onPress, onLongPress, onRemove }: {
+  entry: ListEntry; icon: string; colour: string; sub?: string; corner?: string; badge?: string; hint?: string; fresh?: boolean; onPress: () => void; onLongPress: () => void; onRemove?: () => void;
 }) {
   const { t } = useTranslation();
   return (
-    <TileView tile={{ key: String(e.id), name: e.name, icon, colour, sub, badge }} done={e.done} tint
+    <TileView tile={{ key: String(e.id), name: e.name, icon, colour, sub, corner, badge }} done={e.done} fresh={fresh}
       onPress={onPress} onLongPress={onLongPress} onRemove={onRemove} removeLabel={t('list.removeItem', { name: e.name })} editLabel={t('list.editItem', { name: e.name })}
       role="checkbox" checked={e.done} hint={hint} wrap />
   );
 }
 
-function TileView({ tile, done, dashed, plus, tint, onList, onPress, onLongPress, onRemove, removeLabel, editLabel, role = 'button', checked, hint, wrap }: {
-  tile: Tile; done?: boolean; dashed?: boolean; plus?: boolean; tint?: boolean; onList?: boolean; onPress: () => void; onLongPress?: () => void;
+function TileView({ tile, done, dashed, plus, onList, fresh, onPress, onLongPress, onRemove, removeLabel, editLabel, role = 'button', checked, hint, wrap }: {
+  tile: Tile; done?: boolean; dashed?: boolean; plus?: boolean; onList?: boolean; fresh?: boolean; onPress: () => void; onLongPress?: () => void;
   onRemove?: () => void; removeLabel?: string; editLabel?: string; role?: 'button' | 'checkbox'; checked?: boolean; hint?: string;
-  /** The whole name on as many lines as it needs (list tiles), instead of cut after two. */
+  /** A tile on the list: the whole name on as many lines as it needs. */
   wrap?: boolean;
 }) {
+  const { first, last } = useContext(Corners);
   const fg = done ? dark.faint : dark.text;
   // In a browser, holding is hard with a mouse and impossible with a keyboard (#105): a right-click
   // does the same, and a small edit button is there to click or tab to.
   const rightClick = onLongPress && Platform.OS === 'web'
     ? { onContextMenu: (ev: { preventDefault: () => void }) => { ev.preventDefault(); onLongPress(); } } : {};
+  const editButton = !!onLongPress && !!editLabel && !done && Platform.OS === 'web';
+  const r = radii.card;
+  // The amount ("2", "500 g") sits in a badge in the top-right corner; a note goes on a line under the name.
+  const corner = !done && tile.corner;
   return (
     <Pressable onPress={onPress} onLongPress={onLongPress} delayLongPress={350} accessibilityRole={role} accessibilityLabel={tile.name} {...rightClick}
       accessibilityState={role === 'checkbox' ? { checked } : undefined} accessibilityHint={hint}
       style={({ pressed }) => ({
-        ...(wrap ? { flexGrow: 1, paddingTop: 20, paddingBottom: 12, paddingHorizontal: 6 } : { flex: 1 }), borderRadius: radii.card, borderWidth: 1.5, borderStyle: done || dashed ? 'dashed' : 'solid',
-        // On the list: filled with a tint of its colour. Suggestions: an outline only, with a +.
-        borderColor: done ? dark.line : tile.colour, backgroundColor: done ? 'transparent' : tint || onList ? tinted(tile.colour) : plus ? 'transparent' : dark.surface,
-        alignItems: 'center', justifyContent: 'center', gap: 2, padding: 4, opacity: pressed ? 0.7 : 1,
+        flexGrow: 1, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', gap: 3,
+        // A strip at the top is kept free for the badges, so they never cover the icon.
+        paddingTop: 26, paddingBottom: 12, paddingHorizontal: 5,
+        borderTopLeftRadius: first ? r : 0, borderBottomLeftRadius: first ? r : 0, borderTopRightRadius: last ? r : 0, borderBottomRightRadius: last ? r : 0,
+        // Filled, with the section colour in the icon and a line along the bottom. Bought: an outline only.
+        backgroundColor: done || dashed ? 'transparent' : dark.surface,
+        borderWidth: fresh ? 1.5 : done || dashed ? 1 : 0, borderStyle: done || dashed ? 'dashed' : 'solid',
+        borderColor: fresh ? accents.mint : dark.lineStrong,
+        opacity: pressed ? 0.7 : onList ? 0.5 : 1,
       })}>
       {(plus || onList) && (
-        <View style={{ position: 'absolute', top: 5, left: 5, width: 18, height: 18, borderRadius: radii.badge, backgroundColor: tile.colour, alignItems: 'center', justifyContent: 'center' }}>
-          <Glyph name={onList ? 'check' : 'plus'} size={13} color={dark.ink} stroke={2.6} />
+        <View style={{ position: 'absolute', top: 5, left: 5, width: 18, height: 18, borderRadius: radii.badge, alignItems: 'center', justifyContent: 'center',
+          backgroundColor: onList ? 'transparent' : tile.colour, borderWidth: onList ? 1.5 : 0, borderColor: tile.colour }}>
+          <Glyph name={onList ? 'check' : 'plus'} size={13} color={onList ? tile.colour : dark.ink} stroke={2.6} />
         </View>
       )}
       {onRemove && !done && (
         <Pressable onPress={onRemove} hitSlop={8} accessibilityRole="button" accessibilityLabel={removeLabel}
-          style={{ position: 'absolute', top: 3, left: 3, width: 22, height: 22, borderRadius: radii.badge, alignItems: 'center', justifyContent: 'center' }}>
+          style={{ position: 'absolute', top: 2, left: 2, width: 22, height: 22, borderRadius: radii.badge, alignItems: 'center', justifyContent: 'center' }}>
           <Glyph name="close" size={14} color={dark.muted} />
         </Pressable>
       )}
-      {onLongPress && editLabel && !done && Platform.OS === 'web' && (
+      {editButton && (
         <Pressable onPress={onLongPress} hitSlop={6} accessibilityRole="button" accessibilityLabel={editLabel}
-          style={({ pressed }) => ({ position: 'absolute', top: 3, right: 3, width: 22, height: 22, borderRadius: radii.badge,
+          style={({ pressed }) => ({ position: 'absolute', top: 2, right: 2, width: 22, height: 22, borderRadius: radii.badge,
             alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? dark.line : 'transparent' })}>
           <Glyph name="edit" size={13} color={dark.muted} />
         </Pressable>
       )}
-      {!!tile.badge && !done && (
-        <View style={{ position: 'absolute', top: 5, right: editLabel && onLongPress && Platform.OS === 'web' ? 28 : 5, backgroundColor: accents.butter, borderRadius: radii.badge, paddingHorizontal: 4 }}>
-          <Text style={{ color: dark.ink, fontSize: 10, fontWeight: '700' }}>{tile.badge}</Text>
+      {(!!tile.badge || !!corner) && !done && (
+        <View style={{ position: 'absolute', top: 4, right: editButton ? 26 : 4, left: onRemove || plus || onList ? 26 : 4, flexDirection: 'row', justifyContent: 'flex-end', gap: 3 }}>
+          {!!tile.badge && (
+            <View style={{ backgroundColor: accents.butter, borderRadius: radii.badge, paddingHorizontal: 4, justifyContent: 'center' }}>
+              <Text style={{ color: dark.ink, fontSize: 10, fontWeight: '700' }}>{tile.badge}</Text>
+            </View>
+          )}
+          {!!corner && (
+            <View style={{ flexShrink: 1, backgroundColor: dark.ground, borderRadius: radii.badge, paddingHorizontal: 5, paddingVertical: 1 }}>
+              <Text numberOfLines={1} style={{ color: dark.text, fontSize: 10, fontWeight: '600' }}>{corner}</Text>
+            </View>
+          )}
         </View>
       )}
-      <Icon name={tile.icon} size={24} color={done ? dark.faint : tile.colour} />
-      <Text numberOfLines={wrap ? undefined : 2} style={{ color: fg, fontWeight: '600', fontSize: 13, lineHeight: 16, textAlign: 'center', textDecorationLine: done ? 'line-through' : 'none' }}>{tile.name}</Text>
-      {!!tile.sub && !done && <Text numberOfLines={wrap ? 2 : 1} style={{ color: dark.muted, fontSize: 11, textAlign: 'center' }}>{tile.sub}</Text>}
+      <Icon name={tile.icon} size={36} color={done ? dark.faint : tile.colour} />
+      <Text numberOfLines={wrap ? undefined : 2} style={{ color: fg, fontWeight: '600', fontSize: 12, lineHeight: 15, textAlign: 'center', textDecorationLine: done ? 'line-through' : 'none' }}>{tile.name}</Text>
+      {!!tile.sub && !done && <Text numberOfLines={1} style={{ color: dark.muted, fontSize: 11, textAlign: 'center' }}>{tile.sub}</Text>}
+      {!done && !dashed && <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 4, backgroundColor: tile.colour }} />}
     </Pressable>
   );
 }
@@ -427,13 +466,12 @@ function useAdd(list: ListDetail | undefined, listId: number) {
 }
 
 /**
- * Adding, as its own panel apart from the list: catalog matches and things bought before, what you
- * might need, then the catalog by category in collapsed rows (as in Bring). With a query the rows hold
- * only what matches. The list itself folds into one row at the end, which opens to show it.
+ * Adding, as a sheet over the lower part of the screen (#243), with the top of the list in sight above it
+ * (ListPeek). An empty field shows only what you might need; typing shows catalog matches and things
+ * bought before, then the matching catalog by category in collapsed rows (as in Bring).
  */
-function AddPanel({ list, text, onAdded, onClose, products: catalog, types, categories, openNames, onList, children }: {
-  list: ListDetail | undefined; text: string; onAdded: () => void; onClose: () => void; products: Product[]; types: ItemType[]; categories: CategoryLook[];
-  openNames: string[]; onList: ReactNode; children?: ReactNode;
+function AddPanel({ list, text, onAdded, onClearText, onEdit, onClose, products: catalog, types, categories }: {
+  list: ListDetail | undefined; text: string; onAdded: (e: ListEntry, did: 'added' | 'reopened') => void; onClearText: () => void; onEdit: (e: ListEntry) => void; onClose: () => void; products: Product[]; types: ItemType[]; categories: CategoryLook[];
 }) {
   const { t, i18n } = useTranslation();
   // Opening draws an empty panel first and fills it right after, so the keyboard comes up at once
@@ -444,8 +482,8 @@ function AddPanel({ list, text, onAdded, onClose, products: catalog, types, cate
   const listId = list?.id ?? 0;
   const add = useAdd(list, listId);
   const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
-  const [listShown, setListShown] = useState(false);
-  const pull = usePullToClose(onClose);
+  // A pull down from the top slides the panel away and closes adding; further down it scrolls as usual.
+  const pull = usePullSlide(onClose);
   // The household's products are loaded already: matched here, they show at once. Only a catalog cut off
   // at its 1000 asks the server for each search, and keeps the last answer on screen while it does.
   const capped = catalog.length >= 1000;
@@ -462,15 +500,17 @@ function AddPanel({ list, text, onAdded, onClose, products: catalog, types, cate
   const de = i18n.language.startsWith('de');
   const nameOf = (ty: ItemType) => (de ? ty.name_de : ty.name_en) || ty.name_de;
 
-  const matches: (Tile & Pick)[] = [];
+  // Matches already on the list stay, with a tick: what you just added doesn't vanish from under your finger.
+  const matches: (Tile & Pick & { have?: boolean })[] = [];
   if (q) {
     const seen = new Set<string>();
     const lower = q.toLowerCase();
     // Every scanned product is its own tile: two mustards of different brands both show.
     for (const p of found) {
-      if (openProducts.has(p.id)) continue;
+      const have = openProducts.has(p.id);
       seen.add(p.name.toLowerCase());
-      matches.push({ key: `p${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: accents[p.colour ?? categoryLook(categories, p.category)], sub: p.brand || t('list.inCatalog'), category: p.category, product_id: p.id });
+      matches.push({ key: `p${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: accents[p.colour ?? categoryLook(categories, p.category)],
+        sub: have ? t('list.onListShort') : p.brand || t('list.inCatalog'), category: p.category, product_id: p.id, have });
     }
     // "beans" puts Beans first, then names that start with it, then the rest.
     const rank = (n: string) => (n.toLowerCase() === lower ? 0 : n.toLowerCase().startsWith(lower) ? 1 : 2);
@@ -478,9 +518,11 @@ function AddPanel({ list, text, onAdded, onClose, products: catalog, types, cate
       .map((ty) => ({ ty, name: nameOf(ty) })).sort((x, y) => rank(x.name) - rank(y.name));
     for (const { ty, name } of typed) {
       const k = name.toLowerCase();
-      if (openTypes.has(ty.id) || openLower.has(k) || seen.has(k)) continue;
+      if (seen.has(k)) continue;
+      const have = openTypes.has(ty.id) || openLower.has(k);
       seen.add(k);
-      matches.push({ key: `t${ty.id}`, name, icon: itemIcon(ty.icon, name, ty.category), colour: accents[ty.colour ?? categoryLook(categories, ty.category)], sub: ty.in_stock ? t('list.leftAtHome', { count: ty.in_stock }) : t('list.inCatalog'), category: ty.category, type_id: ty.id });
+      matches.push({ key: `t${ty.id}`, name, icon: itemIcon(ty.icon, name, ty.category), colour: accents[ty.colour ?? categoryLook(categories, ty.category)],
+        sub: have ? t('list.onListShort') : ty.in_stock ? t('list.leftAtHome', { count: ty.in_stock }) : t('list.inCatalog'), category: ty.category, type_id: ty.id, have });
     }
     for (const e of entries) {
       const k = e.name.toLowerCase();
@@ -521,19 +563,33 @@ function AddPanel({ list, text, onAdded, onClose, products: catalog, types, cate
     return next;
   });
 
-  const pick = (p: Pick) => add.mutate(p, { onSuccess: onAdded });
-  if (!ready) return <View style={{ flex: 1, backgroundColor: dark.bar }} />;
+  // A tap adds it right away and the toast can undo it (#243). The field empties for the next item,
+  // and the sheet stays open until it is swiped down.
+  // A long-press adds it too and opens its details, to say what exactly or how many in one go.
+  const pick = (p: Pick, edit = false) => add.mutate(p, {
+    onSuccess: (e) => {
+      const before = entries.find((x) => x.id === e.id);
+      if (!before || before.done) onAdded(e, before ? 'reopened' : 'added');
+      onClearText();
+      if (edit) onEdit(e);
+    },
+  });
+  if (!ready) return null;
   return (
-    // A pull down from the top closes adding; further down it scrolls as usual.
-    <ScrollView style={{ backgroundColor: dark.bar }} contentContainerStyle={[s.content, { paddingBottom: 24 }]} keyboardShouldPersistTaps="handled" {...pull}>
+    <Animated.ScrollView style={[{ flexGrow: 0, flexShrink: 1, maxHeight: '67%', backgroundColor: dark.bar, borderTopLeftRadius: radii.bar, borderTopRightRadius: radii.bar, borderTopWidth: 1, borderColor: dark.line }, pull.style]}
+      contentContainerStyle={[s.content, { paddingTop: 10, paddingBottom: 24 }]} keyboardShouldPersistTaps="handled" {...pull.props}>
+      {/* The grip says it can be pulled down to close, as on a sheet. */}
+      <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: dark.lineStrong }} />
       {!!q && (
         <>
           <Text style={label}>{t('list.matches').toUpperCase()}</Text>
           <Grid>
             {[
-              ...matches.map((m) => <TileView key={m.key} tile={m} plus onPress={() => pick(m)} />),
+              ...matches.map((m) => (m.have
+                ? <TileView key={m.key} tile={m} onList onPress={() => undefined} />
+                : <TileView key={m.key} tile={m} plus onPress={() => pick(m)} onLongPress={() => pick(m, true)} />)),
               <TileView key="new" tile={{ key: 'new', name: `“${q}”`, icon: suggestIcon(q), colour: dark.muted, sub: t('list.newItem') }} dashed plus
-                onPress={() => pick({ name: q })} />,
+                onPress={() => pick({ name: q })} onLongPress={() => pick({ name: q }, true)} />,
             ]}
           </Grid>
         </>
@@ -541,11 +597,10 @@ function AddPanel({ list, text, onAdded, onClose, products: catalog, types, cate
       {shown.length > 0 && (
         <>
           <Text style={[label, { marginTop: q ? 6 : 0 }]}>{t('list.mightNeed').toUpperCase()}</Text>
-          <Grid>{shown.map((m) => <TileView key={m.key} tile={m} dashed plus onPress={() => pick(m)} />)}</Grid>
+          <Grid>{shown.map((m) => <TileView key={m.key} tile={m} plus onPress={() => pick(m)} onLongPress={() => pick(m, true)} />)}</Grid>
         </>
       )}
-      {children}
-      {groups.length > 0 && (
+      {groups.length > 0 && (!!q || shown.length === 0) && (
         <View style={{ gap: 6, marginTop: 6 }}>
           <Text style={label}>{(q ? t('list.inCategories') : t('list.allCategories')).toUpperCase()}</Text>
           {groups.map((g) => {
@@ -570,7 +625,8 @@ function AddPanel({ list, text, onAdded, onClose, products: catalog, types, cate
                         sub: here ? t('list.onListShort') : ty.in_stock ? t('list.leftAtHome', { count: ty.in_stock }) : undefined };
                       return here
                         ? <TileView key={tile.key} tile={tile} onList onPress={() => undefined} />
-                        : <TileView key={tile.key} tile={tile} dashed plus onPress={() => pick({ name, category: ty.category, type_id: ty.id })} />;
+                        : <TileView key={tile.key} tile={tile} plus onPress={() => pick({ name, category: ty.category, type_id: ty.id })}
+                            onLongPress={() => pick({ name, category: ty.category, type_id: ty.id }, true)} />;
                     })}
                   </Grid>
                 )}
@@ -579,21 +635,21 @@ function AddPanel({ list, text, onAdded, onClose, products: catalog, types, cate
           })}
         </View>
       )}
-      {openNames.length > 0 && (
-        <View style={{ gap: 8, marginTop: 10 }}>
-          <Pressable onPress={() => setListShown(!listShown)} accessibilityRole="button" accessibilityState={{ expanded: listShown }}
-            style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 12, borderRadius: radii.card,
-              borderWidth: 1, borderColor: dark.lineStrong, opacity: pressed ? 0.7 : 1 })}>
-            <Glyph name="list" size={20} color={accents.mint} />
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontWeight: '600', fontSize: 15 }}>{t('list.onTheList', { count: openNames.length })}</Text>
-              {!listShown && <Text style={s.muted} numberOfLines={1}>{openNames.join(', ')}</Text>}
-            </View>
-            <Glyph name={listShown ? 'down' : 'next'} size={18} color={dark.muted} />
-          </Pressable>
-          {listShown && onList}
-        </View>
-      )}
+    </Animated.ScrollView>
+  );
+}
+
+/**
+ * The list while adding (#243): what is already on it stays in sight above the search, in at least a third
+ * of the screen and more when the search shows little.
+ * It scrolls to show the rest, and a pull down from its top closes adding, like the panel below.
+ */
+function ListPeek({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  const pull = usePullToClose(onClose);
+  return (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 10 }}
+      keyboardShouldPersistTaps="handled" {...pull}>
+      {children}
     </ScrollView>
   );
 }
@@ -616,7 +672,7 @@ function StoreMatches({ list, store, categories }: { list: ListDetail; store: St
           // On sale: the % badge says so, the line under the name gives the price.
           const sub = sale ? (amount_cents != null ? formatPrice(amount_cents, 'CHF', i18n.language) : t('list.onSale')) : aisle ?? undefined;
           const tile = { key: `m${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: accents[p.colour ?? categoryLook(categories, p.category)], sub, badge: sale ? '%' : undefined };
-          return <TileView key={tile.key} tile={tile} dashed plus onPress={() => add.mutate({ name: p.name, category: p.category, product_id: p.id })} />;
+          return <TileView key={tile.key} tile={tile} plus onPress={() => add.mutate({ name: p.name, category: p.category, product_id: p.id })} />;
         })}
       </Grid>
     </View>
@@ -654,7 +710,7 @@ function ShareList({ list, line }: { list: ListDetail; line: (e: ListEntry) => s
   );
 }
 
-/** Starred items and products not on this list yet: one tap adds them. Shown on the list and while adding. */
+/** Starred items and products not on this list yet: one tap adds them. Shown on the list. */
 function FavouriteTiles({ list }: { list: ListDetail | undefined }) {
   const { t, i18n } = useTranslation();
   const overview = useQuery({ queryKey: ['overview'], queryFn: api.overview });
@@ -671,7 +727,7 @@ function FavouriteTiles({ list }: { list: ListDetail | undefined }) {
         {favs.map((f) => {
           const name = favouriteName(f, i18n.language);
           return (
-            <TileView key={`${f.kind}${f.id}`} dashed plus
+            <TileView key={`${f.kind}${f.id}`} plus
               tile={{ key: `${f.kind}${f.id}`, name, icon: favouriteIcon(f), colour: favouriteColour(f), sub: f.in_stock ? t('fav.atHome', { count: f.in_stock }) : f.brand ?? t('fav.noneAtHome') }}
               onPress={() => add.mutate({ name, category: f.category, ...(f.kind === 'product' ? { product_id: f.id } : { type_id: f.id }) })} />
           );
@@ -681,16 +737,15 @@ function FavouriteTiles({ list }: { list: ListDetail | undefined }) {
   );
 }
 
-/** The add bar at the bottom. Category chips above it decide where a new item is sorted. */
-function AddBar({ text, setText, adding, setAdding, list, listId, onScan, onStore }: {
-  text: string; setText: (v: string) => void; adding: boolean; setAdding: (v: boolean) => void; list: ListDetail | undefined; listId: number; onScan: () => void; onStore: () => void;
+/** The add bar at the bottom: one field, no chips above it while typing (#243). */
+function AddBar({ text, setText, adding, setAdding, list, listId, onAdded, onScan, onStore }: {
+  text: string; setText: (v: string) => void; adding: boolean; setAdding: (v: boolean) => void; list: ListDetail | undefined; listId: number;
+  onAdded: (e: ListEntry, did: 'added' | 'reopened') => void; onScan: () => void; onStore: () => void;
 }) {
   const { t } = useTranslation();
   const input = useRef<ComponentRef<typeof TextInput>>(null);
-  const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories, enabled: adding });
-  const [category, setCategory] = useState<string | undefined>();
   const add = useAdd(list, listId);
-  const close = () => { setText(''); setCategory(undefined); setAdding(false); input.current?.blur(); };
+  const close = () => { setText(''); setAdding(false); input.current?.blur(); };
   // Opened from elsewhere (a push up on the list): bring up the keyboard too.
   useEffect(() => { if (adding && !input.current?.isFocused()) input.current?.focus(); }, [adding]);
   // A swipe up on the bar opens the search, a swipe down closes it.
@@ -698,27 +753,22 @@ function AddBar({ text, setText, adding, setAdding, list, listId, onScan, onStor
   const submit = () => {
     const name = text.trim();
     if (!name) return close();
-    add.mutate({ ...parseAmount(name), category }, { onSuccess: () => { setText(''); setCategory(undefined); input.current?.focus(); } });
+    const entries = list?.groups.flatMap((g) => g.entries) ?? [];
+    add.mutate(parseAmount(name), {
+      onSuccess: (e) => {
+        const before = entries.find((x) => x.id === e.id);
+        if (!before || before.done) onAdded(e, before ? 'reopened' : 'added');
+        setText('');
+        input.current?.focus();
+      },
+    });
   };
   return (
-    <View {...swipe} style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10, gap: 10, borderTopWidth: adding ? 1 : 0, borderColor: dark.line, backgroundColor: adding ? dark.bar : undefined }}>
-      {adding && !!text.trim() && !!cats.data?.length && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>
-          {cats.data.map((c) => {
-            const on = c === category;
-            return (
-              <Pressable key={c} onPress={() => setCategory(on ? undefined : c)} accessibilityRole="radio" accessibilityState={{ selected: on }}
-                style={{ height: 36, paddingHorizontal: 14, borderRadius: radii.chip, justifyContent: 'center', backgroundColor: on ? dark.text : dark.surface }}>
-                <Text style={{ color: on ? dark.ink : dark.text, fontWeight: '600', fontSize: 14 }}>{c}</Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      )}
+    <View {...swipe} style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10, gap: 10, backgroundColor: adding ? dark.bar : undefined }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 52, paddingHorizontal: 14, borderRadius: radii.card,
         backgroundColor: dark.surface, borderWidth: 1.5, borderColor: adding ? accents.mint : dark.line }}>
         <Glyph name="plus" size={20} color={accents.mint} />
-        <TextInput ref={input} value={text} onChangeText={setText} onFocus={() => { if (!adding) setCategory(undefined); setAdding(true); }} onSubmitEditing={submit} submitBehavior="submit"
+        <TextInput ref={input} value={text} onChangeText={setText} onFocus={() => setAdding(true)} onSubmitEditing={submit} submitBehavior="submit"
           placeholder={t('list.addPlaceholder')} placeholderTextColor={dark.faint} returnKeyType="done" accessibilityLabel={t('list.addPlaceholder')}
           style={{ flex: 1, color: dark.text, fontSize: 17, fontFamily: 'SpaceGrotesk_500Medium', height: '100%', outlineStyle: 'none' } as object} />
         {adding ? (
