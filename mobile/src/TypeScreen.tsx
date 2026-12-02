@@ -18,7 +18,7 @@ import { SoldAt } from './SoldAt';
 import { storage } from './storage';
 import { useTabSwipe } from './tabSwipe';
 import {
-  BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, Pill, s, SectionTitle, Segmented, Sheet, Stepper, Text, useWide,
+  BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, Pill, s, SectionTitle, Segmented, Sheet, SheetScroll, Stepper, Text, useWide,
 } from './ui';
 import { ShareOff } from './ShareOff';
 import { TypePriceRange } from './TypePriceRange';
@@ -98,7 +98,7 @@ export function CategorySelect({ label, value, onChange }: { label: string; valu
       {open && (
         <View style={{ borderRadius: radii.button, borderWidth: 1, borderColor: dark.lineStrong, backgroundColor: dark.surface, overflow: 'hidden' }}>
           {all.length > 8 && <View style={{ padding: 8 }}><Field value={q} onChange={setQ} placeholder={t('item.searchCategory')} /></View>}
-          <ScrollView style={{ maxHeight: 264 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+          <SheetScroll style={{ maxHeight: 264 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">
             {shown.map((c) => (
               <Pressable key={c} onPress={() => pick(c)} accessibilityRole="radio" accessibilityState={{ selected: c === value }}
                 style={({ pressed }) => [s.row, { minHeight: 44, paddingHorizontal: 14, gap: 10, backgroundColor: c === value || pressed ? dark.ground : 'transparent' }]}>
@@ -107,7 +107,7 @@ export function CategorySelect({ label, value, onChange }: { label: string; valu
                 {c === value && <Glyph name="check" size={16} color={accents.mint} />}
               </Pressable>
             ))}
-          </ScrollView>
+          </SheetScroll>
         </View>
       )}
     </View>
@@ -392,7 +392,7 @@ function TypeForm({ type, initialName, onDone }: { type: ItemType | null; initia
   });
   const ok = !!(nameDe.trim() || nameEn.trim()) && !save.isPending;
   return (
-    <ScrollView style={{ maxHeight: 600 }} contentContainerStyle={{ gap: 14 }} keyboardShouldPersistTaps="handled">
+    <SheetScroll style={{ maxHeight: 600 }} contentContainerStyle={{ gap: 14 }} keyboardShouldPersistTaps="handled">
       <View style={[s.row, { gap: 12 }]}>
         <LookTile icon={icon} colour={accents[colour ?? categoryColour(category)]} size={52} />
         <View style={{ flex: 1 }}>
@@ -407,7 +407,7 @@ function TypeForm({ type, initialName, onDone }: { type: ItemType | null; initia
       <Choice label={t('type.form')} value={form} onChange={setForm} options={[[null, t('form.none')], ...formNames.map((f) => [f, t(`form.${f}`)] as [string, string])]} />
       <TagEditor value={tags} onChange={setTags} known={known} />
       <Button label={type ? t('common.save') : t('type.new')} disabled={!ok} onPress={() => save.mutate()} />
-    </ScrollView>
+    </SheetScroll>
   );
 }
 
@@ -523,7 +523,7 @@ function TypePickerBody({ initial, onPick }: { initial: string; onPick: (t: Item
     <>
       <Text style={s.h2}>{t('type.pick')}</Text>
       <Field value={q} onChange={setQ} placeholder={t('type.search')} autoFocus />
-      <ScrollView style={{ maxHeight: 380 }} keyboardShouldPersistTaps="handled">
+      <SheetScroll style={{ maxHeight: 380 }} keyboardShouldPersistTaps="handled">
         {(types.data ?? []).slice(0, 30).map((x) => (
           <Pressable key={x.id} onPress={() => onPick(x)} accessibilityRole="button" style={[s.row, { paddingVertical: 8, gap: 12 }]}>
             <LookTile icon={typeIcon(x)} colour={accents[typeColour(x)]} size={36} />
@@ -541,7 +541,7 @@ function TypePickerBody({ initial, onPick }: { initial: string; onPick: (t: Item
             <Text style={s.text}>{t('type.newNamed', { name: q.trim() })}</Text>
           </Pressable>
         )}
-      </ScrollView>
+      </SheetScroll>
     </>
   );
 }

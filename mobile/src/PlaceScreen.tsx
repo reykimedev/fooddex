@@ -11,12 +11,13 @@ import { checkDue } from './HomeScreen';
 import { itemColour, ItemSheetById } from './ItemScreen';
 import { LooseForm } from './LooseForm';
 import { useNav } from './nav';
+import { usePushToOpen } from './PullToClose';
 import { batchSize, FillBehind } from './StockSheet';
 import { storage } from './storage';
 import { commitRemoval, RemoveForm, type Removal, UNDO_MS } from './RemoveForm';
 import { putOnList } from './toList';
 import {
-  BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Sheet, Stepper, Text,
+  BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Sheet, SheetScroll, Stepper, Text,
 } from './ui';
 
 const placeIcons = ['milk', 'snow', 'jar', 'wine', 'leaf', 'bottle', 'box', 'shelf', 'can', 'bread', 'pill', 'spray'];
@@ -99,6 +100,10 @@ export function PlaceScreen({ id }: { id: number }) {
   const [editing, setEditing] = useState(false);
   const [look, setLook] = useState<number | null>(null);
   const [q, setQ] = useState('');
+  // A push up past the end of the page opens "Search in here" at the top, with the keyboard up.
+  const [searching, setSearching] = useState(false);
+  const push = usePushToOpen(() => setSearching(true));
+  const endSearch = () => { setSearching(false); setQ(''); };
   const [picked, setPicked] = useState<Set<number> | null>(null); // stock rows chosen to move; null = not choosing
   const [moving, setMoving] = useState(false);
   const togglePick = (sid: number) => setPicked((o) => { const n = new Set(o ?? []); if (n.has(sid)) n.delete(sid); else n.add(sid); return n; });
@@ -190,14 +195,21 @@ export function PlaceScreen({ id }: { id: number }) {
           {checkDue(p) && <Chip tone="butter">{t('home.checkDue')}</Chip>}
         </View>
       </BackHeader>
-      <ScrollView contentContainerStyle={[s.content, { paddingBottom: 96 }]} refreshControl={<RefreshControl refreshing={pulling} onRefresh={pull} tintColor={accents.mint} />}>
+      {searching && stock.length > 0 && (
+        <View style={[s.row, { gap: 8, paddingHorizontal: 18, paddingTop: 10 }]}>
+          <Field value={q} onChange={setQ} placeholder={t('place.search', { count: stock.length })} autoFocus />
+          <IconButton glyph="close" label={t('common.close')} onPress={endSearch} />
+        </View>
+      )}
+      <ScrollView contentContainerStyle={[s.content, { paddingBottom: 96 }]} {...(stock.length > 0 ? push : {})}
+        refreshControl={<RefreshControl refreshing={pulling} onRefresh={pull} tintColor={accents.mint} />}>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <Button kind="quiet" icon="plus" label={t('place.addLoose')} style={{ flex: 1 }} onPress={() => setLoose(true)} />
           {p.kind === 'place' && <Button kind="quiet" icon="plus" label={t('place.addBox')} style={{ flex: 1 }} onPress={() => setNewBox(true)} />}
         </View>
 
         <SectionTitle action={t('catalog.title')} onAction={() => nav.go({ name: 'catalog' })}>{t('place.inHere')}</SectionTitle>
-        {stock.length > 8 && <Field value={q} onChange={setQ} placeholder={t('place.search', { count: stock.length })} />}
+        {stock.length > 8 && !searching && <Field value={q} onChange={setQ} placeholder={t('place.search', { count: stock.length })} />}
         {stock.length > 0 && (picked ? (
           <View style={{ gap: 8 }}>
             <View style={[s.row, { gap: 8 }]}>
@@ -347,7 +359,7 @@ export function MoveForm({ from, stockIds, onDone }: { from: { id: number; name:
   const all = places.data ?? [];
   const busy = move.isPending || newBox.isPending;
   return (
-    <ScrollView style={{ maxHeight: 560 }} contentContainerStyle={{ gap: 10 }} keyboardShouldPersistTaps="handled">
+    <SheetScroll style={{ maxHeight: 560 }} contentContainerStyle={{ gap: 10 }} keyboardShouldPersistTaps="handled">
       <Text style={s.h2}>{t('place.moveTo', { count: stockIds.length })}</Text>
       <Card style={{ paddingVertical: 4, gap: 0 }}>
         {all.filter((x) => x.parent_id === null).flatMap((x) => [x, ...all.filter((b) => b.parent_id === x.id)]).map((x, n) => {
@@ -369,7 +381,7 @@ export function MoveForm({ from, stockIds, onDone }: { from: { id: number; name:
       </View>
       <Check label={t('place.moveOpen')} value={open} onChange={setOpen} />
       {(move.isError || newBox.isError) && <Text style={{ color: accents.rose }}>{t('common.error')}</Text>}
-    </ScrollView>
+    </SheetScroll>
   );
 }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { rowTakes, tabAfterSwipe } from './swipeRules.ts';
+import { rowTakes, tabAfterSwipe, upOrDown } from './swipeRules.ts';
 
 test('a swipe goes to the next tab to the left and back a tab to the right', () => {
   const tabs = ['items', 'check'] as const;
@@ -8,6 +8,13 @@ test('a swipe goes to the next tab to the left and back a tab to the right', () 
   assert.equal(tabAfterSwipe(tabs, 'check', 80), 'items');
   assert.equal(tabAfterSwipe(tabs, 'items', 80), 'items'); // already first
   assert.equal(tabAfterSwipe(tabs, 'check', 30), 'check'); // too short
+});
+
+test('a swipe up or down counts only when it goes mostly up or down and far enough', () => {
+  assert.equal(upOrDown(10, 90, 80), 'down');
+  assert.equal(upOrDown(-10, -90, 80), 'up');
+  assert.equal(upOrDown(0, 60, 80), null); // too short
+  assert.equal(upOrDown(60, 90, 80), null); // as much sideways: a tab swipe
 });
 
 test('a row lets a swipe through when it has no action that way', () => {
