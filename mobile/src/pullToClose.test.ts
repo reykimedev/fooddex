@@ -1,12 +1,18 @@
 /// <reference types="node" />
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pulledToClose, pushedToOpen, swipeDirection } from './pullToClose.ts';
+import { pullFollow, pulledToClose, pushedToOpen, swipeDirection } from './pullToClose.ts';
 
 test('a long pull down at the top closes', () => {
   assert.equal(pulledToClose({ startOffset: 0, endOffset: 0, startY: 200, endY: 300 }), true);
   // iOS lets the list bounce past its top.
   assert.equal(pulledToClose({ startOffset: 0, endOffset: -40, startY: 200, endY: 300 }), true);
+});
+
+test('the panel follows a pull down only while its list is at the top', () => {
+  assert.equal(pullFollow({ startOffset: 0, endOffset: 0, startY: 100, endY: 160 }), 60);
+  assert.equal(pullFollow({ startOffset: 0, endOffset: 0, startY: 100, endY: 60 }), 0); // up: stays put
+  assert.equal(pullFollow({ startOffset: 40, endOffset: 0, startY: 100, endY: 200 }), 0); // scrolled back up first
 });
 
 test('a short pull, or one that started scrolled down, does not', () => {

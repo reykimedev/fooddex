@@ -4,7 +4,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Image, Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { Animated, Image, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { api } from './api';
 import { useManualRefresh } from './refresh';
 import { FavouriteStar } from './Favourites';
@@ -133,7 +133,7 @@ export function ItemScreen({ id }: { id: number }) {
         <Segmented value={tab} onChange={setTab} style={{ marginTop: 12 }}
           options={[['stock', t('item.tabStock'), total], ['details', t('item.tabDetails')], ['prices', t('item.tabPrices')]]} />
       </BackHeader>
-      <View {...swipeTabs} style={{ flex: 1 }}>
+      <Animated.View {...swipeTabs.handlers} style={[{ flex: 1 }, swipeTabs.style]}>
       <ScrollView contentContainerStyle={[s.content, tab === 'stock' && { paddingBottom: 110 }]} refreshControl={<RefreshControl refreshing={pulling} onRefresh={pull} tintColor={accents.mint} />}>
         {tab === 'stock' && <>
 
@@ -215,7 +215,7 @@ export function ItemScreen({ id }: { id: number }) {
         </>}
         {tab === 'prices' && <PriceCard productId={id} />}
       </ScrollView>
-      </View>
+      </Animated.View>
       {/* How many at home, with minus and plus pinned at the bottom in thumb reach (#185). */}
       {tab === 'stock' && (
         <Card style={[s.row, { position: 'absolute', left: 16, right: 16, bottom: 12, justifyContent: 'space-between', borderWidth: 1, borderColor: dark.lineStrong, elevation: 4 }]}>

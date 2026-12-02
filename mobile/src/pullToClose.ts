@@ -10,6 +10,15 @@ export function pulledToClose(gesture: { startOffset: number; endOffset: number;
 }
 
 /**
+ * How far a panel follows the finger during a pull down: the pull itself while the list is at the top,
+ * and nothing once the list has scrolled (then the pull just scrolls it back up).
+ */
+export function pullFollow(gesture: { startOffset: number; endOffset: number; startY: number; endY: number }): number {
+  if (gesture.startOffset > 1 || gesture.endOffset > 1) return 0;
+  return Math.max(0, gesture.endY - gesture.startY);
+}
+
+/**
  * The mirror image: a list opens its search on a push up only when it was already at its end when
  * the finger went down and still is. A push up anywhere else just scrolls the list on.
  * `endOfList` is the offset at the end (content height minus the visible height, 0 or less when it all fits).

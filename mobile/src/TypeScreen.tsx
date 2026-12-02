@@ -5,7 +5,7 @@ import {
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, FlatList, Image, Pressable, ScrollView, Share, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Animated, FlatList, Image, Pressable, ScrollView, Share, useWindowDimensions, View } from 'react-native';
 import { api, onWeb } from './api';
 import { FavouriteStar } from './Favourites';
 import { Ingredients } from './Ingredients';
@@ -291,7 +291,7 @@ export function CatalogScreen() {
         <Segmented value={tab} onChange={setTab} style={{ marginTop: 10 }}
           options={[['items', t('catalog.tabItems'), shown.length], ['products', t('catalog.tabProducts'), allProducts.data ? products.length : undefined]]} />
       </BackHeader>
-      <View {...swipeTabs} style={{ flex: 1 }}>
+      <Animated.View {...swipeTabs.handlers} style={[{ flex: 1 }, swipeTabs.style]}>
       {paneTab !== tab ? loading : onItems ? (
       <FlatList data={itemRows} renderItem={renderRow} keyExtractor={(r) => r.key} {...listProps}
         ListHeaderComponent={(
@@ -320,7 +320,7 @@ export function CatalogScreen() {
           </View>
         )} />
       )}
-      </View>
+      </Animated.View>
       <TypeSheet type={editing} open={!!editing} onClose={() => setEditing(null)} />
       <TypeSheet open={creating} onClose={() => setCreating(false)} initialName={q} onCreated={(id) => nav.go({ name: 'type', id })} />
     </View>
@@ -446,7 +446,7 @@ export function TypeScreen({ id }: { id: number }) {
         <Segmented value={tab} onChange={setTab} style={{ marginTop: 12 }}
           options={[['overview', t('type.tabOverview')], ['products', t('type.tabProducts'), x.products.length]]} />
       </BackHeader>
-      <View {...swipeTabs} style={{ flex: 1 }}>
+      <Animated.View {...swipeTabs.handlers} style={[{ flex: 1 }, swipeTabs.style]}>
       <ScrollView contentContainerStyle={s.content}>
         {tab === 'overview' && <>
         <TypePriceRange typeId={x.id} />
@@ -496,7 +496,7 @@ export function TypeScreen({ id }: { id: number }) {
           </Card>
         ))}
       </ScrollView>
-      </View>
+      </Animated.View>
       <TypeSheet type={x} open={editing} onClose={() => setEditing(false)} />
     </View>
   );
