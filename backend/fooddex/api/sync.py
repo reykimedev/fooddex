@@ -1,7 +1,8 @@
 """Sync endpoints for the offline apps. The rules live next to each action below; see fooddex.sync for the counter.
 
 Each action ends as one of:
-- applied: done as asked (also when it was already done, such as deleting a deleted entry)
+- applied: done as asked (also when it was already done, such as deleting a deleted entry). An update leaves
+  a field alone that was changed after the action was made (see fooddex.sync); `kept` names those fields.
 - merged: folded into an existing row (`into` names that row): two people added "Milk", or a batch was topped up
 - skipped: the row it changes was deleted on the server; the delete wins
 - rejected: not possible (`code` says why): invalid data, or the list it adds to is gone
@@ -73,7 +74,7 @@ def sync_push():
     with db().session() as s:
         sync.purge(s)
         rev, _ = sync.cursor(s)
-    return jsonify({"results": results, "cursor": rev})
+    return jsonify({"results": results, "cursor": rev, "clock": sync.clock()})
 
 
 # Store rules ("not here", taken on the phone in the shop)
@@ -114,8 +115,10 @@ def _apply(a: sc.SyncActionIn) -> Result:
     with db().session() as s:
         if (before := sync.done_before(s, a.id)) is not None:
             return before
+    at = sync.stamp_ms(a.at) if a.at else None
     try:
         with db().session() as s:
+            sync.acting_at(s, at)
             result = {"id": a.id, "uid": a.uid} | HANDLERS[a.type](s, a.uid, a.data)
             s.add(SyncAction(id=a.id, user_id=g.user["id"], type=a.type, result=result))
             return result
@@ -151,6 +154,13 @@ def _exists(s: Session, model: type[Synced], uid: str) -> Synced | None:
 APPLIED = {"status": "applied"}
 
 
+def _fresh(s: Session, obj: Synced, fields: dict) -> tuple[dict, Result]:
+    """The fields the action may still write, and its result naming the ones a newer change keeps."""
+    keep = sync.fresh(s, obj, fields)
+    kept = sorted(set(fields) - set(keep))
+    return keep, APPLIED | {"kept": kept} if kept else APPLIED
+
+
 # Lists
 
 
@@ -166,9 +176,10 @@ def list_create(s: Session, uid: str, data: dict) -> Result:
 def list_update(s: Session, uid: str, data: dict) -> Result:
     d = sc.ListPatch.model_validate(data)
     sl = _need(s, ShoppingList, uid)
-    for k, v in d.model_dump(exclude_unset=True, exclude_none=True).items():
+    fields, result = _fresh(s, sl, d.model_dump(exclude_unset=True, exclude_none=True))
+    for k, v in fields.items():
         setattr(sl, k, v)
-    return APPLIED
+    return result
 
 
 def list_delete(s: Session, uid: str, data: dict) -> Result:
@@ -252,7 +263,7 @@ def entry_update(s: Session, uid: str, data: dict) -> Result:
     """Only the fields sent are written, so one person's tick and another's note both stay."""
     d = sc.SyncEntryUpdate.model_validate(data)
     e = _need(s, ListEntry, uid)
-    fields = d.model_dump(exclude_unset=True)
+    fields, result = _fresh(s, e, d.model_dump(exclude_unset=True))
     if "chain_uid" in fields:
         e.chain_id = _opt_id(s, StoreChain, fields.pop("chain_uid"))
     if "product_uid" in fields:
@@ -269,7 +280,7 @@ def entry_update(s: Session, uid: str, data: dict) -> Result:
             setattr(e, k, v)
     if ticked:
         history.bought(s, e)
-    return APPLIED
+    return result
 
 
 def entry_delete(s: Session, uid: str, data: dict) -> Result:
@@ -304,7 +315,7 @@ def product_create(s: Session, uid: str, data: dict) -> Result:
 def product_update(s: Session, uid: str, data: dict) -> Result:
     d = sc.SyncProductUpdate.model_validate(data)
     p = _need(s, Product, uid)
-    fields = sc.without_unset_details(d.model_dump(exclude_unset=True))
+    fields, result = _fresh(s, p, sc.without_unset_details(d.model_dump(exclude_unset=True)))
     if "list_uid" in fields:
         p.list_id = _opt_id(s, ShoppingList, fields.pop("list_uid"))
     if "type_uid" in fields:
@@ -313,7 +324,7 @@ def product_update(s: Session, uid: str, data: dict) -> Result:
         if v is not None:
             setattr(p, k, v)
     services.follow_type_category(s, p, fields.get("category") is not None)
-    return APPLIED
+    return result
 
 
 # Item types
@@ -336,7 +347,7 @@ def type_create(s: Session, uid: str, data: dict) -> Result:
 def type_update(s: Session, uid: str, data: dict) -> Result:
     d = sc.SyncTypeUpdate.model_validate(data)
     t = _need(s, ItemType, uid)
-    fields = d.model_dump(exclude_unset=True)
+    fields, result = _fresh(s, t, d.model_dump(exclude_unset=True))
     if "list_uid" in fields:
         t.list_id = _opt_id(s, ShoppingList, fields.pop("list_uid"))
     if "preferred_product_uid" in fields:
@@ -345,7 +356,7 @@ def type_update(s: Session, uid: str, data: dict) -> Result:
             raise ApiError(422, "invalid", "The usual product must belong to this item")
         t.preferred_product_id = pid
     services.edit_type(t, fields)
-    return APPLIED
+    return result
 
 
 def type_delete(s: Session, uid: str, data: dict) -> Result:
@@ -381,12 +392,12 @@ def place_create(s: Session, uid: str, data: dict) -> Result:
 def place_update(s: Session, uid: str, data: dict) -> Result:
     d = sc.PlacePatch.model_validate(data)
     p = _need(s, Place, uid)
-    fields = d.model_dump(exclude_unset=True)
+    fields, result = _fresh(s, p, d.model_dump(exclude_unset=True))
     if "label_code" in fields:
         _label_free(s, fields["label_code"], uid)
     for k, v in fields.items():
         setattr(p, k, v)
-    return APPLIED
+    return result
 
 
 def place_checked(s: Session, uid: str, data: dict) -> Result:
@@ -443,8 +454,11 @@ def stock_use(s: Session, uid: str, data: dict) -> Result:
 def stock_move(s: Session, uid: str, data: dict) -> Result:
     d = sc.SyncStockMove.model_validate(data)
     item = _need(s, StockItem, uid)
-    item.place_id = _need(s, Place, d.place_uid).id
-    return APPLIED
+    place = _need(s, Place, d.place_uid)
+    fields, result = _fresh(s, item, {"place_uid": place.id})
+    if fields:
+        item.place_id = place.id
+    return result
 
 
 def stock_delete(s: Session, uid: str, data: dict) -> Result:
@@ -476,12 +490,12 @@ def category_create(s: Session, uid: str, data: dict) -> Result:
 def category_update(s: Session, uid: str, data: dict) -> Result:
     d = sc.SyncCategoryUpdate.model_validate(data)
     c = _need(s, Category, uid)
-    fields = d.model_dump(exclude_unset=True)
+    fields, result = _fresh(s, c, d.model_dump(exclude_unset=True))
     for n in (fields.get("name_de"), fields.get("name_en")):
         if n and categories.find(s, n, exclude=c.id) is not None:
             raise ApiError(409, "exists", "A category with this name already exists")
     categories.edit(c, fields)
-    return APPLIED
+    return result
 
 
 def category_delete(s: Session, uid: str, data: dict) -> Result:
@@ -497,15 +511,15 @@ def category_delete(s: Session, uid: str, data: dict) -> Result:
 
 
 def stock_update(s: Session, uid: str, data: dict) -> Result:
-    """Package size and fill level: last write wins, like the other updates."""
+    """Package size and fill level: the newest change wins, like the other updates."""
     d = sc.StockPatch.model_validate(data)
     item = _need(s, StockItem, uid)
-    fields = d.model_dump(exclude_unset=True)
+    fields, result = _fresh(s, item, d.model_dump(exclude_unset=True))
     services.update_stock(item, fields)
     if "fill_percent" in fields:
         s.flush()
         services.restock(s, item.product)  # "below 20 %" puts it on the list (#92)
-    return APPLIED
+    return result
 
 
 def stock_merge(s: Session, uid: str, data: dict) -> Result:

@@ -1,3 +1,4 @@
+import { nextStamp, seen } from './clock.ts';
 import { applyLocal, type Action, type ActionData, type ActionResult, type ActionType } from './actions.ts';
 import { within } from '../refresh.ts';
 import { cloneTables, emptyTables, removeRow, tableNames, type TableName, type Tables } from './rows.ts';
@@ -14,8 +15,10 @@ export type PullResponse = {
   reset: boolean;
   changes: Partial<Record<TableName, Record<string, unknown>[]>>;
   deleted: { table: string; uid: string }[];
+  /** Server time (ISO); older servers leave it out. */
+  clock?: string;
 };
-export type PushResponse = { results: ActionResult[]; cursor: number };
+export type PushResponse = { results: ActionResult[]; cursor: number; clock?: string };
 
 /** The two sync calls; createClient(...).syncPull / syncPush fit. */
 export interface SyncTransport {
@@ -47,6 +50,8 @@ type Saved = {
   aliases: Record<string, string>;
   problems: Problem[];
   lastSync: string | null;
+  /** The hybrid clock: the last stamp given out or the newest server time seen, in ms. Missing in older copies. */
+  clock?: number;
 };
 
 const KEY = 'fooddex.sync.v1';
@@ -170,7 +175,9 @@ export class SyncEngine {
 
   /** Queue a change, show it at once, and try to send it. Returns the row's uid. */
   async apply<T extends ActionType>(type: T, data: ActionData[T], uid: string = this.newUid()): Promise<string> {
-    const action: Action = { id: this.newUid(), type, uid: this.resolve(uid), data, at: this.now().toISOString() };
+    const at = nextStamp(this.state.clock ?? 0, this.now().getTime());
+    this.state.clock = at;
+    const action: Action = { id: this.newUid(), type, uid: this.resolve(uid), data, at: new Date(at).toISOString() };
     this.state.queue.push(action);
     await this.save();
     this.changed();
@@ -248,6 +255,7 @@ export class SyncEngine {
     while (this.state.queue.length) {
       const batch = this.state.queue.slice(0, BATCH);
       const res = await this.opts.transport.push(batch);
+      this.state.clock = seen(this.state.clock ?? 0, res.clock);
       const byId = new Map(res.results.map((r) => [r.id, r]));
       for (const action of batch) {
         const r = byId.get(action.id);
@@ -265,6 +273,7 @@ export class SyncEngine {
 
   private async pull(): Promise<void> {
     const res = await this.opts.transport.pull(this.state.cursor);
+    this.state.clock = seen(this.state.clock ?? 0, res.clock);
     const t = res.reset ? emptyTables() : this.state.tables;
     for (const name of tableNames) {
       const rows = (res.changes[name] ?? []) as { uid: string }[];

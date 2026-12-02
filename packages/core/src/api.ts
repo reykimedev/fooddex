@@ -53,15 +53,20 @@ const SyncPull = z.object({
   reset: z.boolean(),
   changes: z.record(z.string(), z.array(z.looseObject({ uid: z.string() }))),
   deleted: z.array(z.object({ table: z.string(), uid: z.string() })),
+  /** Server time; the phone's clock never stamps behind it (sync/clock.ts). */
+  clock: z.string().optional(),
 });
 const SyncPush = z.object({
   cursor: z.number(),
+  clock: z.string().optional(),
   results: z.array(
     z.object({
       id: z.string(),
       uid: z.string(),
       status: z.enum(['applied', 'merged', 'skipped', 'rejected']),
       into: z.string().optional(),
+      /** Fields a newer change on the server kept. */
+      kept: z.array(z.string()).optional(),
       code: z.string().optional(),
       message: z.string().optional(),
     }).loose(),
@@ -147,7 +152,7 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     // Offline sync (packages/core/src/sync): what changed since a rev, and the queued changes.
     syncPull: (since: number) => call(SyncPull, 'GET', `/sync/pull?since=${since}`) as Promise<PullResponse>,
     syncPush: (actions: Action[]) =>
-      call(SyncPush, 'POST', '/sync/push', { actions: actions.map(({ id, type, uid, data }) => ({ id, type, uid, data })) }),
+      call(SyncPush, 'POST', '/sync/push', { actions: actions.map(({ id, type, uid, data, at }) => ({ id, type, uid, data, at })) }),
     /** Live updates: answers once the household changed after `since`, or after about 25 seconds. */
     syncWait: (since: number) => call(z.object({ cursor: z.number(), changed: z.boolean() }), 'GET', `/sync/wait?since=${since}`),
 

@@ -53,10 +53,13 @@ class Synced(Owned):
 
     `uid` names the row everywhere, also before the server has seen it (the phone makes it when offline).
     `rev` is the household change counter at the row's last write.
+    `stamps` holds, per column, when its value was last changed (ms since 1970, on the phone's clock for a
+    change made there); "*" is when the row was made. A change older than a column's stamp leaves it alone.
     """
 
     uid: Mapped[str] = mapped_column(String(36), unique=True, default=new_uid)
     rev: Mapped[int] = mapped_column(Integer, default=0, server_default="0", index=True)
+    stamps: Mapped[dict[str, int]] = mapped_column(JSON, default=dict, server_default="{}")
 
 
 class Place(Synced, Base):

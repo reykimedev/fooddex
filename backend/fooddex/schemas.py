@@ -1,6 +1,6 @@
 """Request bodies, checked with Pydantic. Responses are built in fooddex.serialize."""
 
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
@@ -336,6 +336,8 @@ class SyncActionIn(In):
     type: Literal[ACTION_TYPES]  # type: ignore[valid-type]
     uid: Uid
     data: dict = Field(default_factory=dict)
+    # When the change was made, on the phone's hybrid clock; the newest change to a field wins (fooddex.sync).
+    at: datetime | None = None
 
 
 class SyncPush(In):

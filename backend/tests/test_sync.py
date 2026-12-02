@@ -1,5 +1,6 @@
 """Offline sync: pull what changed, push queued actions, and the merge rule for each conflict."""
 
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -23,6 +24,15 @@ def push(client, *actions):
 
 def act(type_, row_uid, **data):
     return {"id": uid(), "type": type_, "uid": row_uid, "data": data}
+
+
+def at(**ago):
+    """A phone stamp: now minus `ago` (negative for the future)."""
+    return (datetime.now(UTC) - timedelta(**ago)).isoformat()
+
+
+def stamped(when, type_, row_uid, **data):
+    return act(type_, row_uid, **data) | {"at": when}
 
 
 @pytest.fixture()
@@ -119,6 +129,72 @@ def test_same_field_later_wins(client, groceries):
     push(client, act("entry.create", e, list_uid=groceries, name="Apples"))
     push(client, act("entry.update", e, note="green"), act("entry.update", e, note="red"))
     assert entry(client, e)["note"] == "red"
+
+
+def test_newer_change_wins_even_when_it_arrives_first(client, groceries):
+    e = uid()
+    push(client, stamped(at(days=3), "entry.create", e, list_uid=groceries, name="Apples"))
+    push(client, stamped(at(days=1), "entry.update", e, note="Tuesday"))
+    # Made offline on Monday, synced after Tuesday's edit: its note loses, its tick still counts.
+    [r] = push(client, stamped(at(days=2), "entry.update", e, note="Monday", done=True))
+    assert r["status"] == "applied" and r["kept"] == ["note"]
+    row = entry(client, e)
+    assert row["note"] == "Tuesday" and row["done"] is True
+
+
+def test_offline_change_older_than_a_web_edit_loses(client, groceries):
+    e = uid()
+    push(client, stamped(at(days=2), "entry.create", e, list_uid=groceries, name="Pears"))
+    eid = entry(client, e)["id"]
+    assert client.patch(f"/api/entries/{eid}", json={"note": "from the web"}).status_code == 200
+    [r] = push(client, stamped(at(hours=1), "entry.update", e, note="from the phone"))
+    assert r["kept"] == ["note"]
+    assert entry(client, e)["note"] == "from the web"
+    push(client, stamped(at(seconds=-1), "entry.update", e, note="later on the phone"))
+    assert entry(client, e)["note"] == "later on the phone"
+
+
+def test_change_made_after_the_row_beats_nothing_older(client, fridge):
+    # A place renamed offline: the rename is newer than the place, so it wins.
+    place = pull(client)["changes"]["places"][0]["uid"]
+    [r] = push(client, stamped(at(seconds=-1), "place.update", place, name="Big fridge"))
+    assert "kept" not in r
+    [r] = push(client, stamped(at(days=1), "place.update", place, name="Old name"))
+    assert r["kept"] == ["name"]
+    assert pull(client)["changes"]["places"][0]["name"] == "Big fridge"
+
+
+def test_a_clock_far_ahead_is_cut_back(client, groceries):
+    e = uid()
+    push(client, act("entry.create", e, list_uid=groceries, name="Plums"))
+    push(client, stamped("2100-01-01T00:00:00Z", "entry.update", e, note="from a phone set to 2100"))
+    # Cut back to a minute ahead of the server, so a change a little over a minute from now still wins.
+    push(client, stamped(at(seconds=-65), "entry.update", e, note="right"))
+    assert entry(client, e)["note"] == "right"
+
+
+def test_unstamped_changes_keep_arrival_order(client, groceries):
+    # An app from before stamps: the last to arrive wins, as before.
+    e = uid()
+    push(client, stamped(at(days=1), "entry.create", e, list_uid=groceries, name="Figs"))
+    push(client, stamped(at(seconds=-1), "entry.update", e, note="new"))
+    push(client, act("entry.update", e, note="old app"))
+    assert entry(client, e)["note"] == "old app"
+
+
+def test_sync_answers_carry_the_server_clock(client, groceries):
+    before = datetime.now(UTC)
+    clock = datetime.fromisoformat(pull(client)["clock"])
+    assert clock >= before - timedelta(seconds=1)
+    res = client.post("/api/sync/push", json={"actions": []}).get_json()
+    assert datetime.fromisoformat(res["clock"]) >= clock
+    assert "stamps" not in pull(client)["changes"]["lists"][0]
+
+
+def test_stock_used_offline_still_adds_up(client, stocked):
+    push(client, stamped(at(seconds=-1), "stock.use", stocked["stock"], amount=1))
+    push(client, stamped(at(days=1), "stock.use", stocked["stock"], amount=1))  # older, synced later: still counts
+    assert pull(client)["changes"]["stock"][0]["quantity"] == 1
 
 
 def test_two_people_add_the_same_item(client, groceries):

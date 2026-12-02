@@ -9,12 +9,17 @@ The server stays the source of truth. Three parts:
 - Push: named actions a phone queued offline (`entry.create`, `stock.use`, ...), applied in order with
   merge rules per action (see `fooddex.api.sync`). Each action id is applied once.
 
-Phone clocks never decide anything: the order in which actions reach the server does.
+When two changes set the same field, the newer one wins, not the one that arrives last: each action carries
+`at`, when it was made, from a hybrid clock on the phone (device time, never behind the newest server time
+the phone has seen). Every write stamps the columns it changes (`Synced.stamps`), and an update leaves a
+column alone whose stamp is newer than the action (`fresh`). Writes through the normal endpoints are stamped
+with server time. A stamp more than SKEW_MS ahead of the server is cut back, so a phone whose clock runs
+fast can't win every clash.
 """
 
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import delete, event, func, insert, select, update
+from sqlalchemy import delete, event, func, insert, inspect, select, update
 from sqlalchemy.orm import Session
 
 from fooddex import categories, live
@@ -63,6 +68,79 @@ _BY_TABLE = {model.__tablename__: model for model in TABLES.values()}  # type: i
 KEEP_DAYS = 90
 
 _REV_KEY = "fooddex_sync_rev"
+_AT_KEY = "fooddex_sync_at"
+
+# How far ahead of the server a phone's stamp may be.
+SKEW_MS = 60_000
+# Columns that say nothing about the row's content.
+_UNSTAMPED = {"id", "uid", "rev", "stamps", "household_id"}
+
+
+# When a change was made
+
+
+def now_ms() -> int:
+    return int(datetime.now(UTC).timestamp() * 1000)
+
+
+def clock() -> str:
+    """Server time for the phones' clocks: they never stamp behind it."""
+    return datetime.now(UTC).isoformat(timespec="milliseconds")
+
+
+def stamp_ms(at: datetime) -> int:
+    """An action's `at` in ms, cut back when it is too far ahead of the server."""
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=UTC)
+    return min(int(at.timestamp() * 1000), now_ms() + SKEW_MS)
+
+
+def acting_at(session: Session, at: int | None) -> None:
+    """Writes in this session are a phone's change made at `at` (None: now, on the server)."""
+    if at is None:
+        session.info.pop(_AT_KEY, None)
+    else:
+        session.info[_AT_KEY] = at
+
+
+def _column(key: str) -> str:
+    return key.removesuffix("_uid") + "_id" if key.endswith("_uid") else key
+
+
+def stamp_of(obj: Synced, key: str) -> int | None:
+    stamps = obj.stamps or {}
+    return stamps.get(_column(key), stamps.get("*"))
+
+
+def fresh(session: Session, obj: Synced, fields: dict) -> dict:
+    """The fields an action may write: those not changed more recently than the action was made.
+
+    A field changed at the same moment goes to the later arrival, as does every field of an action without
+    a stamp (an app from before stamps).
+    """
+    at = session.info.get(_AT_KEY)
+    if at is None:
+        return fields
+    return {k: v for k, v in fields.items() if (st := stamp_of(obj, k)) is None or st <= at}
+
+
+def _stamp_columns(session: Session, o: Synced, new: bool) -> None:
+    at = session.info.get(_AT_KEY)
+    old = dict(o.stamps or {})
+    if new:
+        o.stamps = {**old, "*": at if at is not None else now_ms()}
+        return
+    state = inspect(o)
+    changed = [
+        a.key for a in state.mapper.column_attrs if a.key not in _UNSTAMPED and state.attrs[a.key].history.has_changes()
+    ]
+    if not changed:
+        return
+    for key in changed:
+        before = old.get(key, old.get("*", 0))
+        # A phone's change keeps its own time; one made on the server now is newer than anything stored.
+        old[key] = max(at, before) if at is not None else max(now_ms(), before + 1)
+    o.stamps = old
 
 
 # Counting changes
@@ -104,6 +182,7 @@ def _stamp(session: Session, _ctx, _instances) -> None:
         return
     rev = _next_rev(session)
     for o in written:
+        _stamp_columns(session, o, o in session.new)
         o.rev = rev
     for o in gone:
         session.add(SyncTombstone(uid=o.uid, kind=NAMES[type(o)], rev=rev, deleted_at=datetime.now(UTC)))
@@ -138,6 +217,8 @@ def dump(obj: Synced, uids: dict[str, dict[int, str]]) -> dict:
     """Every column as stored, plus `<name>_uid` beside each reference so the phone can link rows it made itself."""
     out: dict = {}
     for col in obj.__table__.columns:  # type: ignore[attr-defined]
+        if col.key == "stamps":
+            continue  # the server's business; the phones only need the values
         v = getattr(obj, col.key)
         out[col.key] = v.isoformat() if isinstance(v, date | datetime) else v
         for fk in col.foreign_keys:
@@ -164,7 +245,7 @@ def pull(s: Session, since: int) -> dict:
     if not reset:
         q = select(SyncTombstone).where(SyncTombstone.rev > since, SyncTombstone.rev <= rev)
         deleted = [{"table": t.kind, "uid": t.uid} for t in s.scalars(q.order_by(SyncTombstone.rev))]
-    return {"cursor": rev, "reset": reset, "changes": changes, "deleted": deleted}
+    return {"cursor": rev, "reset": reset, "changes": changes, "deleted": deleted, "clock": clock()}
 
 
 # Push helpers
