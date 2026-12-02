@@ -271,6 +271,38 @@ test('the offline client answers the screens from the copy and queues their chan
   assert.equal((await api.list(1)).groups.find((g) => g.title === 'Bakery')?.entries[0].done, true);
 });
 
+test('the scanner finds codes on the phone first and does not wait for a server known to be down (#237)', async () => {
+  const { createOfflineClient } = await import('./sync/local.ts');
+  const server = fakeServer((t) => {
+    t.places.p = { uid: 'p', id: 7, name: 'Fridge', kind: 'place', parent_uid: null, icon: 'milk', colour: 'sky', label_code: 'FDX-1', check_every_days: null, last_checked_at: null, position: 0 };
+    t.products.m = { uid: 'm', id: 3, name: 'Milk 1 l', barcode: '7610000000000', brand: null, category: 'Dairy', icon: null, colour: null, min_stock: 0, list_uid: null, source: 'manual' };
+    t.products.u = { uid: 'u', id: 4, name: 'Peanut butter', barcode: '036000291452', brand: null, category: 'Other', icon: null, colour: null, min_stock: 0, list_uid: null, source: 'manual' };
+    t.stock.s = { uid: 's', id: 9, product_uid: 'm', place_uid: 'p', quantity: 2, unit: 'pcs', expires_on: null, opened_on: null };
+  });
+  const engine = new SyncEngine({ storage: memoryStorage(), transport: server, newUid: uid });
+  const asked: string[] = [];
+  const unreachable = new Proxy({}, { get: (_t, key) => () => { asked.push(String(key)); return Promise.reject(new TypeError('Network request failed')); } });
+  const api = createOfflineClient(unreachable as never, engine);
+  await engine.sync();
+
+  // On the phone: answered without the server, also a UPC-A saved as read and scanned as EAN-13.
+  assert.equal((await api.byBarcode('0036000291452')).name, 'Peanut butter');
+  const check = await api.checkBarcode('7610000000000');
+  assert.equal(check.product.id, 3);
+  assert.equal(check.offline, true);
+  assert.equal(check.stock[0].quantity, 2);
+  assert.deepEqual(asked, []);
+
+  // The server is down: the Check view falls back to the copy, and a new code fails at once.
+  server.setOffline(true);
+  await engine.sync();
+  assert.equal(engine.status.online, false);
+  assert.equal((await api.checkProduct(3)).offline, true);
+  await assert.rejects(api.byBarcode('4000000000006'), (e: { code?: string }) => e.code === 'offline');
+  await assert.rejects(api.checkBarcode('4000000000006'), (e: { code?: string }) => e.code === 'offline');
+  assert.deepEqual(asked, []);
+});
+
 test('adding a second one of the same thing answers with the batch it joined', async () => {
   const { createOfflineClient } = await import('./sync/local.ts');
   const server = fakeServer((t) => {

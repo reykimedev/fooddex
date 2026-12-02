@@ -20,6 +20,7 @@ import type {
   StoreRule,
   UseResult,
 } from '../types.ts';
+import type { HistoryEntry } from '../history.ts';
 import { collator } from '../listLook.ts';
 import { openedUseBy, useBy } from '../opened.ts';
 import { offDetails } from '../types.ts';
@@ -53,6 +54,13 @@ function uidFor(t: Tables, table: TableName, id: number): string {
   if (!row) throw new ApiError(404, 'not_found', `${table} ${id} not found`);
   return row.uid;
 }
+
+/** The server is known to be down and only it can answer (a code nobody here has yet). */
+const offline = () => new ApiError(0, 'offline', 'Server not reachable');
+/** No answer at all, or a gateway saying the server behind it is down. */
+const unreachable = (e: unknown) => !(e instanceof ApiError) || e.status === 0 || [502, 503, 504].includes(e.status);
+/** A 13-digit code with a leading 0 is the 12-digit UPC-A. */
+const shortCode = (code: string) => (/^0\d{12}$/.test(code) ? code.slice(1) : code);
 
 const byPosition = <T extends { position: number; id?: number | null }>(a: T, b: T) =>
   a.position - b.position || (a.id ?? 1e12) - (b.id ?? 1e12);
@@ -365,6 +373,28 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     stock: Object.values(t.stock).filter((s) => s.place_uid === p.uid).sort(byExpiry).map((s) => stockOut(t, s)),
   });
   const after = async <T>(f: (t: Tables) => T): Promise<T> => f(engine.view);
+  /** A product of the household by its barcode; UPC-A and its EAN-13 form (a leading 0) are the same code. */
+  const byCode = (t: Tables, code: string) => {
+    const c = shortCode(code);
+    return Object.values(t.products).find((p) => p.barcode === code) ?? Object.values(t.products).find((p) => !!p.barcode && shortCode(p.barcode) === c);
+  };
+  /** The Check view from the copy: what is at home, without what only the server knows. */
+  const checkOut = (t: Tables, p: ProductRow): HistoryEntry => ({
+    product: productOut(t, p),
+    in_history: true,
+    offline: true,
+    first_seen_at: null,
+    last_added_at: null,
+    last_bought_at: null,
+    times_added: 0,
+    never_buy: false,
+    never_buy_by: null,
+    never_buy_at: null,
+    ratings: [],
+    my_rating: null,
+    average_stars: null,
+    stock: Object.values(t.stock).filter((s) => s.product_uid === p.uid && s.quantity > 0).map((s) => stockOut(t, s)),
+  });
 
   return {
     ...online,
@@ -467,12 +497,43 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     },
     byBarcode: async (code) => {
       const t = await view();
-      const known = t && Object.values(t.products).find((p) => p.barcode === code);
+      const known = t && byCode(t, code);
       if (t && known) return { ...productOut(t, known), found: 'local' as const };
-      // Unknown here: Open Food Facts is asked through the server, which needs the network.
-      const found = await online.byBarcode(code);
+      // Unknown here: Open Food Facts is asked through the server, which needs the network. A server
+      // already known to be down is not waited for (#237); a sync checks whether it is back.
       kick();
-      return found;
+      if (engine.status.online === false) throw offline();
+      return online.byBarcode(code);
+    },
+    // The Check tab: the phone's copy answers at once (#237); ratings, never buy and the history dates
+    // come from the server when it answers (CheckPanel asks again with checkProduct).
+    checkBarcode: async (code) => {
+      const t = await view();
+      const known = t && byCode(t, code);
+      if (t && known) return checkOut(t, known);
+      kick();
+      if (engine.status.online === false) throw offline();
+      return online.checkBarcode(code);
+    },
+    checkProduct: async (id) => {
+      const fromCopy = () => {
+        const t = engine.view;
+        const p = Object.values(t.products).find((x) => idOf(x) === id);
+        return p ? checkOut(t, p) : null;
+      };
+      // Made on this phone and not sent yet, or the server is known to be down: only the copy has it.
+      if (id < 0 || engine.status.online === false) {
+        const l = fromCopy();
+        if (l) return l;
+      }
+      try {
+        return await online.checkProduct(id);
+      } catch (e) {
+        if (!unreachable(e)) throw e;
+        const l = fromCopy();
+        if (l) return l;
+        throw e;
+      }
     },
 
     stock: (filter = {}) =>
