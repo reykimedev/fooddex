@@ -559,13 +559,13 @@ function AddPanel({ list, text, onAdded, onClearText, onClose, products: catalog
     return next;
   });
 
-  // A tap adds it right away and the toast can undo it (#243). The typed text stays, to add more;
-  // only the "new item" tile, like Enter, starts over.
-  const pick = (p: Pick, clear = false) => add.mutate(p, {
+  // A tap adds it right away and the toast can undo it (#243). The field empties for the next item,
+  // and the sheet stays open until it is swiped down.
+  const pick = (p: Pick) => add.mutate(p, {
     onSuccess: (e) => {
       const before = entries.find((x) => x.id === e.id);
       if (!before || before.done) onAdded(e, before ? 'reopened' : 'added');
-      if (clear) onClearText();
+      onClearText();
     },
   });
   if (!ready) return <View style={{ flex: 1, backgroundColor: dark.bar }} />;
@@ -583,7 +583,7 @@ function AddPanel({ list, text, onAdded, onClearText, onClose, products: catalog
                 ? <TileView key={m.key} tile={m} onList onPress={() => undefined} />
                 : <TileView key={m.key} tile={m} plus onPress={() => pick(m)} />)),
               <TileView key="new" tile={{ key: 'new', name: `“${q}”`, icon: suggestIcon(q), colour: dark.muted, sub: t('list.newItem') }} dashed plus
-                onPress={() => pick({ name: q }, true)} />,
+                onPress={() => pick({ name: q })} />,
             ]}
           </Grid>
         </>
