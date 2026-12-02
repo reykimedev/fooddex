@@ -242,7 +242,8 @@ export function ListScreen() {
         <SortPanel list={l} store={l.store} onMove={setMoving} onEditAisle={setAisleEdit} onDone={() => setSorting(false)} />
       ) : adding ? (
         // Adding opens below the top of the list, so what is on it stays in sight (#243).
-        <View style={{ flex: 1 }}>
+        // The sheet hugs what it shows, up to two thirds; the list gets the rest of the space.
+        <View style={{ flex: 1, justifyContent: 'flex-end' }}>
           {l && open.length > 0 && <ListPeek onClose={closeAdding}>{openGrid}</ListPeek>}
           <AddPanel list={l} text={text} onAdded={added} onClearText={() => setText('')} onClose={closeAdding} products={catalog.data ?? NONE} types={allTypes.data ?? NONE}
             categories={categories.data ?? NONE} />
@@ -568,9 +569,9 @@ function AddPanel({ list, text, onAdded, onClearText, onClose, products: catalog
       onClearText();
     },
   });
-  if (!ready) return <View style={{ flex: 1, backgroundColor: dark.bar }} />;
+  if (!ready) return null;
   return (
-    <Animated.ScrollView style={[{ flex: 1, backgroundColor: dark.bar, borderTopLeftRadius: radii.bar, borderTopRightRadius: radii.bar, borderTopWidth: 1, borderColor: dark.line }, pull.style]}
+    <Animated.ScrollView style={[{ flexGrow: 0, flexShrink: 1, maxHeight: '67%', backgroundColor: dark.bar, borderTopLeftRadius: radii.bar, borderTopRightRadius: radii.bar, borderTopWidth: 1, borderColor: dark.line }, pull.style]}
       contentContainerStyle={[s.content, { paddingTop: 10, paddingBottom: 24 }]} keyboardShouldPersistTaps="handled" {...pull.props}>
       {/* The grip says it can be pulled down to close, as on a sheet. */}
       <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: dark.lineStrong }} />
@@ -633,13 +634,14 @@ function AddPanel({ list, text, onAdded, onClearText, onClose, products: catalog
 }
 
 /**
- * The top of the list while adding (#243): what is already on it stays in sight above the search.
+ * The list while adding (#243): what is already on it stays in sight above the search, in at least a third
+ * of the screen and more when the search shows little.
  * It scrolls to show the rest, and a pull down from its top closes adding, like the panel below.
  */
 function ListPeek({ onClose, children }: { onClose: () => void; children: ReactNode }) {
   const pull = usePullToClose(onClose);
   return (
-    <ScrollView style={{ flexGrow: 0, maxHeight: '33%' }} contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 10 }}
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 10 }}
       keyboardShouldPersistTaps="handled" {...pull}>
       {children}
     </ScrollView>
