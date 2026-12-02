@@ -7,6 +7,7 @@ import { api } from './api';
 import { Star } from './CheckPanel';
 import { checkDue } from './HomeScreen';
 import { ItemLook } from './ItemLook';
+import { RecentSearches, useSearchHistory } from './SearchHistory';
 import { useNav } from './nav';
 import { SwipeRow, swipeColours } from './SwipeRow';
 import { putOnList } from './toList';
@@ -119,6 +120,7 @@ export function SearchScreen() {
   const { t } = useTranslation();
   const nav = useNav();
   const [q, setQ] = useState('');
+  const recent = useSearchHistory('search', q);
   const products = useQuery({ queryKey: ['products', q], queryFn: () => api.products(q) });
   // What the history says about each match: the household's average rating and never buy.
   const hist = useQuery({ queryKey: ['history', 'search', q], queryFn: () => api.history(q) });
@@ -139,10 +141,11 @@ export function SearchScreen() {
           <Pressable onPress={nav.back} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('common.back')} style={{ width: 32, height: 48, justifyContent: 'center' }}>
             <Glyph name="back" />
           </Pressable>
-          <Field value={q} onChange={setQ} placeholder={t('search.placeholder')} autoFocus />
+          <Field value={q} onChange={setQ} placeholder={t('search.placeholder')} autoFocus onSubmit={() => recent.record(q)} />
         </View>
       </Header>
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+        {!needle && <RecentSearches history={recent} onPick={setQ} />}
         {placeHits.map((x) => (
           <Pressable key={`pl${x.id}`} onPress={() => nav.go({ name: 'place', id: x.id })} style={({ pressed }) => [s.row, { minHeight: 60, borderBottomWidth: 1, borderColor: dark.line, opacity: pressed ? 0.7 : 1 }]}>
             <IconBox icon={x.icon} colour={accents[x.colour]} />
