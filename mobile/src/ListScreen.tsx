@@ -13,6 +13,7 @@ import { useManualRefresh } from './refresh';
 import { CardShortcut } from './CardsScreen';
 import { usePullSlide, usePullToClose, usePushToOpen, useSwipe } from './PullToClose';
 import { packSize } from './StockSheet';
+import { SwipeRow, swipeColours } from './SwipeRow';
 import { useNav } from './nav';
 import { Button, Choice, Empty, Field, Glyph, Header, Icon, s, Segmented, Sheet, SheetScroll, Stepper, Text } from './ui';
 import { ListTotalLine } from './ListTotalLine';
@@ -22,6 +23,8 @@ import { favouriteColour, favouriteIcon, favouriteName } from './Favourites';
 const LIST_TILE = 128;
 /** Tiles in a row nearly touch, so a row reads as one band (as in Bring); only its ends are rounded. */
 const GAP = 3;
+/** How long a toast stays before it hides by itself. */
+const TOAST_MS = 4000;
 
 /** One tile on the list, in matches or in suggestions. */
 interface Tile {
@@ -176,11 +179,16 @@ export function ListScreen() {
     onSuccess: () => { setToast(null); refresh(); },
   });
   const added = (entry: ListEntry, did: 'added' | 'reopened') => setToast({ entry, did });
+  // A toast hides after a few seconds; its bar shows the time left, and a swipe hides it at once (#247).
+  const [toastLeft] = useState(() => new Animated.Value(1));
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 4000);
-    return () => clearTimeout(timer);
-  }, [toast]);
+    toastLeft.setValue(1);
+    const run = Animated.timing(toastLeft, { toValue: 0, duration: TOAST_MS, useNativeDriver: false });
+    run.start();
+    const timer = setTimeout(() => setToast(null), TOAST_MS);
+    return () => { clearTimeout(timer); run.stop(); };
+  }, [toast, toastLeft]);
   // Just added: outlined on the list for a moment, so you see where it went.
   const freshId = toast && toast.did !== 'removed' ? toast.entry.id : null;
   const l = list.data;
@@ -289,15 +297,23 @@ export function ListScreen() {
       )}
 
       {toast && (
-        <View accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 16, right: 16, bottom: 96, flexDirection: 'row', alignItems: 'center', gap: 10,
-          paddingVertical: 10, paddingHorizontal: 14, borderRadius: radii.card, backgroundColor: dark.text }}>
-          <Glyph name={toast.did === 'removed' ? 'trash' : 'check'} size={18} color={dark.ink} />
-          <Text style={{ flex: 1, color: dark.ink, fontWeight: '600' }} numberOfLines={1}>
-            {t(toast.did === 'removed' ? 'list.removed' : 'list.added', { name: toast.entry.name })}
-          </Text>
-          <Pressable onPress={() => undo.mutate(toast)} disabled={undo.isPending} hitSlop={8} accessibilityRole="button">
-            <Text style={{ color: brand.green, fontWeight: '700' }}>{t('list.undo')}</Text>
-          </Pressable>
+        <View accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 16, right: 16, bottom: 96 }}>
+          <SwipeRow shape={{ borderRadius: radii.card }}
+            left={{ label: t('list.hideToast'), glyph: 'close', colour: dark.lineStrong, run: () => setToast(null) }}
+            right={{ label: t('list.hideToast'), glyph: 'close', colour: dark.lineStrong, run: () => setToast(null) }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, overflow: 'hidden',
+              paddingVertical: 10, paddingHorizontal: 14, borderRadius: radii.card, backgroundColor: dark.text }}>
+              <Glyph name={toast.did === 'removed' ? 'trash' : 'check'} size={18} color={dark.ink} />
+              <Text style={{ flex: 1, color: dark.ink, fontWeight: '600' }} numberOfLines={1}>
+                {t(toast.did === 'removed' ? 'list.removed' : 'list.added', { name: toast.entry.name })}
+              </Text>
+              <Pressable onPress={() => undo.mutate(toast)} disabled={undo.isPending} hitSlop={8} accessibilityRole="button">
+                <Text style={{ color: brand.green, fontWeight: '700' }}>{t('list.undo')}</Text>
+              </Pressable>
+              <Animated.View style={{ position: 'absolute', left: 0, bottom: 0, height: 3, backgroundColor: brand.green,
+                width: toastLeft.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }} />
+            </View>
+          </SwipeRow>
         </View>
       )}
 
@@ -369,10 +385,22 @@ function EntryTile({ entry: e, icon, colour, sub, corner, badge, hint, fresh, on
   entry: ListEntry; icon: string; colour: string; sub?: string; corner?: string; badge?: string; hint?: string; fresh?: boolean; onPress: () => void; onLongPress: () => void; onRemove?: () => void;
 }) {
   const { t } = useTranslation();
-  return (
+  const { first, last } = useContext(Corners);
+  const tile = (
     <TileView tile={{ key: String(e.id), name: e.name, icon, colour, sub, corner, badge }} done={e.done} fresh={fresh}
       onPress={onPress} onLongPress={onLongPress} onRemove={onRemove} removeLabel={t('list.removeItem', { name: e.name })} editLabel={t('list.editItem', { name: e.name })}
       role="checkbox" checked={e.done} hint={hint} wrap />
+  );
+  if (e.done || !onRemove) return tile;
+  // On the phone (#247): swipe left for the details, right to take it off the list (the toast can undo it).
+  // A tap still ticks it off. The swipe keeps the tile's corners, so a row still reads as one band.
+  const r = radii.card;
+  return (
+    <SwipeRow left={{ label: t('list.swipeDetails'), glyph: 'edit', colour: accents.sky, run: onLongPress }}
+      right={{ label: t('list.swipeRemove'), glyph: 'trash', colour: swipeColours.remove, run: onRemove }}
+      shape={{ flexGrow: 1, borderTopLeftRadius: first ? r : 0, borderBottomLeftRadius: first ? r : 0, borderTopRightRadius: last ? r : 0, borderBottomRightRadius: last ? r : 0 }}>
+      {tile}
+    </SwipeRow>
   );
 }
 

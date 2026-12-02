@@ -1,6 +1,6 @@
 import { accents, dark } from '@fooddex/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, PanResponder, Platform, View } from 'react-native';
+import { Animated, PanResponder, Platform, View, type ViewStyle } from 'react-native';
 import { rowTakes } from './swipeRules';
 import { Glyph, Text, type Glyph as G } from './ui';
 
@@ -14,9 +14,12 @@ const LONG = 170;
  * A row you can swipe on the phone (#151): right for `right`, left for `left`, and further left for
  * `longLeft`. The action shows behind the row as it moves. Only horizontal drags are taken, so the
  * list still scrolls. In the browser the row stays still: it has buttons and right-click there.
- * Each action is also an accessibility action, for TalkBack.
+ * Each action is also an accessibility action, for TalkBack. `shape` (corners, size) is for a child that
+ * draws its own background, like a list tile: the row then fills it and keeps its corners.
  */
-export function SwipeRow({ children, right, left, longLeft }: { children: ReactNode; right?: SwipeAction; left?: SwipeAction; longLeft?: SwipeAction }) {
+export function SwipeRow({ children, right, left, longLeft, shape }: {
+  children: ReactNode; right?: SwipeAction; left?: SwipeAction; longLeft?: SwipeAction; shape?: ViewStyle;
+}) {
   const [x] = useState(() => new Animated.Value(0));
   const [dx, setDx] = useState(0);
   // The handlers are made once; they read the latest actions from here.
@@ -48,7 +51,7 @@ export function SwipeRow({ children, right, left, longLeft }: { children: ReactN
   // TalkBack can't swipe a row: the same actions are offered as accessibility actions.
   const acts = [right, left, longLeft].filter((a): a is SwipeAction => !!a);
   return (
-    <View style={{ overflow: 'hidden' }}>
+    <View style={[{ overflow: 'hidden' }, shape]}>
       {shown && (
         <View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: dx > 0 ? 'flex-start' : 'flex-end',
           paddingHorizontal: 16, gap: 8, backgroundColor: armed ? shown.colour : dark.surface }}>
@@ -57,7 +60,8 @@ export function SwipeRow({ children, right, left, longLeft }: { children: ReactN
         </View>
       )}
       <Animated.View {...pan.panHandlers} accessibilityActions={acts.map((a, i) => ({ name: `swipe${i}`, label: a.label }))}
-        onAccessibilityAction={(e) => acts[Number(e.nativeEvent.actionName.slice(5))]?.run()} style={{ transform: [{ translateX: x }], backgroundColor: dark.surface }}>
+        onAccessibilityAction={(e) => acts[Number(e.nativeEvent.actionName.slice(5))]?.run()}
+        style={[{ transform: [{ translateX: x }], backgroundColor: shape ? 'transparent' : dark.surface }, shape && { flexGrow: 1 }]}>
         {children}
       </Animated.View>
     </View>
