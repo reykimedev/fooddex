@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyLocal, type Action, type ActionResult } from './sync/actions.ts';
+import { nextStamp, seen } from './sync/clock.ts';
 import { memoryStorage, SyncEngine, type PullResponse, type SyncTransport } from './sync/engine.ts';
 import { emptyTables, removeRow, tableNames, type EntryRow, type Tables } from './sync/rows.ts';
 import { sortEntries } from './sync/sorting.ts';
@@ -113,6 +114,46 @@ test('the queue survives a restart of the app', async () => {
   server.setOffline(false);
   await again.sync();
   assert.deepEqual(names(server.tables), ['Bread']);
+});
+
+test('the clock stamps after its last stamp and after the newest server time seen', () => {
+  assert.equal(nextStamp(0, 1000), 1000);
+  assert.equal(nextStamp(1000, 1000), 1001); // two changes in one ms keep their order
+  assert.equal(nextStamp(5000, 1000), 5001); // a clock set back still stamps after what it gave out
+  assert.equal(seen(1000, '2026-12-02T08:00:00.000Z'), Date.parse('2026-12-02T08:00:00.000Z'));
+  assert.equal(seen(Date.parse('2026-12-03T00:00:00Z'), '2026-12-02T08:00:00.000Z'), Date.parse('2026-12-03T00:00:00Z'));
+  assert.equal(seen(1000, undefined), 1000);
+  assert.equal(seen(1000, 'not a time'), 1000);
+});
+
+test('a phone whose clock is behind stamps after the server time it has seen', async () => {
+  const server = fakeServer(withList);
+  const serverTime = '2026-12-02T08:00:00.000Z';
+  const sent: Action[] = [];
+  const transport: SyncTransport = {
+    push: async (actions) => {
+      sent.push(...actions);
+      return { ...(await server.push(actions)), clock: serverTime };
+    },
+    pull: async (since) => ({ ...(await server.pull(since)), clock: serverTime }),
+  };
+  const storage = memoryStorage();
+  // The phone thinks it is 2020.
+  const phone = new SyncEngine({ storage, transport, newUid: uid, now: () => new Date('2020-01-01T00:00:00Z') });
+  await phone.sync();
+  const milk = await phone.apply('entry.create', { list_uid: GROCERIES, name: 'Milk' });
+  await phone.apply('entry.update', { done: true }, milk);
+  await phone.sync();
+  assert.deepEqual(
+    sent.map((a) => a.at),
+    ['2026-12-02T08:00:00.001Z', '2026-12-02T08:00:00.002Z'],
+  );
+  // The clock is saved with the copy, so a restart does not stamp behind it either.
+  const again = new SyncEngine({ storage, transport, newUid: uid, now: () => new Date('2020-01-01T00:00:00Z') });
+  await again.load();
+  await again.apply('entry.update', { note: 'lactose free' }, milk);
+  await again.sync();
+  assert.equal(sent.at(-1)?.at, '2026-12-02T08:00:00.003Z');
 });
 
 test("two phones: each sees the other's changes, and duplicates merge", async () => {

@@ -145,7 +145,10 @@ export type Action<T extends ActionType = ActionType> = {
   /** The row the action is about (for a create: the new row's uid). */
   uid: string;
   data: ActionData[T];
-  /** Phone time, for the "waiting" list only. Never used to settle a conflict. */
+  /**
+   * When the change was made, on the phone's hybrid clock (sync/clock.ts). When two changes set the same
+   * field, the server keeps the newer one, whichever arrives last.
+   */
   at: string;
 };
 
@@ -154,6 +157,8 @@ export type ActionResult = {
   uid: string;
   status: 'applied' | 'merged' | 'skipped' | 'rejected';
   into?: string;
+  /** Fields a newer change on the server kept: this action's value for them was dropped. */
+  kept?: string[];
   code?: string;
   message?: string;
 };
