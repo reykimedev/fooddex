@@ -3,9 +3,9 @@ import {
   type Colour, type ItemType, type Product, type ProductFilter,
 } from '@fooddex/core';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { memo, type ReactNode, startTransition, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, Animated, FlatList, Image, Pressable, ScrollView, Share, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Animated, FlatList, Image, Pressable, ScrollView, Share, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { api, onWeb } from './api';
 import { FavouriteStar } from './Favourites';
 import { Ingredients } from './Ingredients';
@@ -126,6 +126,20 @@ export function LookTile({ icon, colour, size = 40, onPress, label }: { icon: st
 
 const CLOSED_KEY = 'fooddex.catalogClosed';
 
+/**
+ * Its content is not redrawn while hidden, nor while `frozen` (the tab button has moved on, the list not
+ * yet), so lighting a tab button is quick and a switch draws only the list coming into view. A hidden
+ * list catches up when shown again.
+ */
+/**
+ * The two catalog lists lie on top of each other; the one not shown is see-through. Unlike taking it out of
+ * the layout, it keeps its size and its drawn rows, so showing it again needs no new layout pass.
+ */
+const paneStyle = (shown: boolean) => [StyleSheet.absoluteFill, { opacity: shown ? 1 : 0, zIndex: shown ? 1 : 0 }];
+
+const WhileShown = memo(({ children }: { shown: boolean; frozen?: boolean; children: ReactNode }) => <>{children}</>,
+  (_was, now) => !now.shown || !!now.frozen);
+
 /** One row of a catalog pane; `top` is the space above it. */
 type PaneRow =
   | { key: string; kind: 'heading'; title: string; colour: string; count: number; top: number }
@@ -143,11 +157,13 @@ export function CatalogScreen() {
   const wide = useWide();
   const [q, setQ] = useState('');
   const recent = useSearchHistory('catalog', q);
+  // `tab` lights the tab button; `pane` is the list shown under it. A tap lights the button at once and
+  // shows the new list once it is drawn, the old one staying until then. A swipe switches both together,
+  // while the content is slid out of sight.
   const [tab, setTab] = useState<'items' | 'products'>('items');
-  const swipeTabs = useTabSwipe(['items', 'products'] as const, tab, setTab);
-  // The tab button switches at once; the long list under it is drawn afterwards, in the background,
-  // with a spinner in between, so a tap never waits for hundreds of rows.
-  const paneTab = useDeferredValue(tab);
+  const [pane, setPane] = useState(tab);
+  const tapTab = (v: typeof tab) => { setTab(v); startTransition(() => setPane(v)); };
+  const swipeTabs = useTabSwipe(['items', 'products'] as const, tab, (v) => { setTab(v); setPane(v); });
   const [editing, setEditing] = useState<ItemType | null>(null);
   const [creating, setCreating] = useState(false);
   const [tag, setTag] = useState<string | null>(null);
@@ -286,13 +302,16 @@ export function CatalogScreen() {
     <View style={s.screen}>
       <BackHeader title={t('catalog.title')}
         kicker={onItems ? t('place.items', { count: shown.length }) : t('catalog.products', { count: products.length })}
-        right={onItems ? <IconButton glyph="plus" label={t('type.new')} onPress={() => setCreating(true)} /> : undefined}>
+        right={<IconButton glyph="plus" label={t('type.new')} onPress={() => setCreating(true)} />}>
         <Field value={q} onChange={setQ} placeholder={t(onItems ? 'catalog.search' : 'catalog.searchProducts')} onSubmit={() => recent.record(q)} />
-        <Segmented value={tab} onChange={setTab} style={{ marginTop: 10 }}
+        <Segmented value={tab} onChange={tapTab} style={{ marginTop: 10 }}
           options={[['items', t('catalog.tabItems'), shown.length], ['products', t('catalog.tabProducts'), allProducts.data ? products.length : undefined]]} />
       </BackHeader>
       <Animated.View {...swipeTabs.handlers} style={[{ flex: 1 }, swipeTabs.style]}>
-      {paneTab !== tab ? loading : onItems ? (
+      {/* Both lists stay drawn (each only its rows near the screen) and a switch only shows the other one,
+          so the new tab is there at once, slides in with its content and keeps where it was scrolled to. */}
+      <View style={paneStyle(pane === 'items')} pointerEvents={pane === 'items' ? 'auto' : 'none'} aria-hidden={pane !== 'items'}>
+      <WhileShown shown={pane === 'items'} frozen={pane !== tab}>
       <FlatList data={itemRows} renderItem={renderRow} keyExtractor={(r) => r.key} {...listProps}
         ListHeaderComponent={(
           <View style={{ gap: 14 }}>
@@ -305,7 +324,10 @@ export function CatalogScreen() {
             {chipRow([...groups.keys()])}
           </View>
         )} />
-      ) : (
+      </WhileShown>
+      </View>
+      <View style={paneStyle(pane === 'products')} pointerEvents={pane === 'products' ? 'auto' : 'none'} aria-hidden={pane !== 'products'}>
+      <WhileShown shown={pane === 'products'} frozen={pane !== tab}>
       <FlatList data={productRows} renderItem={renderRow} keyExtractor={(r) => r.key} {...listProps}
         ListHeaderComponent={(
           <View style={{ gap: 14 }}>
@@ -319,7 +341,8 @@ export function CatalogScreen() {
             {chipRow(pgroups.map((g) => g.category))}
           </View>
         )} />
-      )}
+      </WhileShown>
+      </View>
       </Animated.View>
       <TypeSheet type={editing} open={!!editing} onClose={() => setEditing(null)} />
       <TypeSheet open={creating} onClose={() => setCreating(false)} initialName={q} onCreated={(id) => nav.go({ name: 'type', id })} />
