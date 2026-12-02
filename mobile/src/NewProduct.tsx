@@ -1,6 +1,6 @@
 import {
   accents, ApiError, brand as brandColours, categoryColour, categoryIcon, dark, itemNameFromProduct, PACKAGE_UNITS, radii, sizeFromName, suggestIcon, typeInName, typeName, unitForItem,
-  type ItemType, type PackageUnit, type Product,
+  type ItemType, type OffDraft, type PackageUnit, type Product,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
@@ -52,6 +52,14 @@ export function AddPhoto({ product, onUploaded }: { product: Product; onUploaded
   );
 }
 
+/** What Open Food Facts said beyond the fields on the form: kept with the product, as a scan through the server keeps it. */
+function fromOff(d: OffDraft): Partial<Product> {
+  return {
+    pack_count: d.pack_count, labels: d.labels, allergens: d.allergens, traces: d.traces, nutrition: d.nutrition,
+    nutriscore: d.nutriscore, nova: d.nova, storage: d.storage, form: d.form,
+  };
+}
+
 /** The item a new product goes into: one from the catalog, a new one made on save, or none. */
 type ItemChoice = { kind: 'type'; type: ItemType } | { kind: 'new'; name: string } | { kind: 'none' };
 
@@ -61,21 +69,23 @@ type ItemChoice = { kind: 'type'; type: ItemType } | { kind: 'new'; name: string
  * name; it can be changed, left out, or made new. One category per item: a product in an item takes
  * the item's category, so the category is only picked for a product without one or for a new item.
  */
-export function NewProductForm({ barcode, submitLabel, onCreated }: {
+export function NewProductForm({ barcode, submitLabel, onCreated, draft }: {
   barcode: string; submitLabel: string; onCreated: (p: Product) => void | Promise<void>;
+  /** Filled in from Open Food Facts, asked by the phone while the server is down (#239). */
+  draft?: OffDraft | null;
 }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories });
   const types = useQuery({ queryKey: ['types', ''], queryFn: () => api.types('') });
-  const [name, setName] = useState('');
-  const [brandName, setBrand] = useState('');
-  const [category, setCategory] = useState('Other');
+  const [name, setName] = useState(draft?.name ?? '');
+  const [brandName, setBrand] = useState(draft?.brand ?? '');
+  const [category, setCategory] = useState(draft?.category ?? 'Other');
   // What the person chose; until then the item follows the name (null).
   const [chosen, setChosen] = useState<ItemChoice | null>(null);
   // The size follows the name ("6 x 1.5l") and the unit the item ("l" for milk) until set by hand.
-  const [ownAmount, setAmount] = useState<string | null>(null);
-  const [ownUnit, setUnit] = useState<PackageUnit | null>(null);
+  const [ownAmount, setAmount] = useState<string | null>(draft?.package_amount ? String(draft.package_amount) : null);
+  const [ownUnit, setUnit] = useState<PackageUnit | null>(draft?.package_amount ? draft.package_unit : null);
   const [photo, setPhoto] = useState<Photo | null>(null);
   const suggested = useMemo(() => (name.trim() ? typeInName(types.data ?? [], name) : null), [types.data, name]);
   const item: ItemChoice = chosen ?? (suggested ? { kind: 'type', type: suggested } : { kind: 'none' });
@@ -99,6 +109,7 @@ export function NewProductForm({ barcode, submitLabel, onCreated }: {
         ...(item.kind === 'type' ? {} : { category }),
         ...(brandName.trim() ? { brand: brandName.trim() } : {}),
         ...(amount.trim() ? { package_amount: size, package_unit: unit } : {}),
+        ...(draft ? fromOff(draft) : {}),
       });
       if (photo) p = await api.uploadPhoto(p.id, photo.form);
       qc.invalidateQueries();

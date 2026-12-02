@@ -6,6 +6,8 @@ for one household: web app plus Android app, self-hosted.
 - **Inventory:** places (fridge, freezer, pantry, cellar) and labelled boxes, quantities, optional best-before dates.
 - **Barcodes:** scan to add. The Swiss products of [Open Food Facts](https://world.openfoodfacts.org) (ODbL) are
   built into the server image, so most scans work without the network; others are looked up online.
+  When the server can't be reached, the Android app asks Open Food Facts itself for a new code
+  (build with `EXPO_PUBLIC_FOODDEX_OFF=off` to switch that off).
 - **Prices:** a usual price per store from your own prices, always an estimate.
   Where you have none, prices from
   [Open Prices](https://prices.openfoodfacts.org) (Open Food Facts, ODbL) fill in.

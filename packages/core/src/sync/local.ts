@@ -492,6 +492,13 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
         package_amount: p.package_amount,
         package_unit: p.package_unit,
         pack_count: p.pack_count,
+        // Filled from Open Food Facts asked by the phone while the server was down (#239).
+        allergens: p.allergens,
+        traces: p.traces,
+        nutrition: p.nutrition,
+        nutriscore: p.nutriscore,
+        nova: p.nova,
+        storage: p.storage,
       });
       return after((v) => productOut(v, v.products[uid]));
     },

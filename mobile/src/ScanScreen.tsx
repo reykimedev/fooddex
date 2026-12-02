@@ -1,4 +1,4 @@
-import { accents, ApiError, brand, dark, radii, type HistoryEntry, type Place, type Product } from '@fooddex/core';
+import { accents, ApiError, brand, dark, lookupOff, radii, type HistoryEntry, type Place, type Product } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
@@ -43,6 +43,9 @@ const LAST_PLACE_KEY = 'scan.lastPlace';
 // A lookup that has had no answer after this long gives up and says so, instead of leaving the scanner
 // silent: a server that is off can keep a request open for minutes, and until then every scan was ignored.
 const LOOKUP_PATIENCE_MS = 10_000;
+// With the server down, the phone asks Open Food Facts itself for a new code (#239). A build can switch it
+// off (EXPO_PUBLIC_FOODDEX_OFF=off), like the server's FOODDEX_OFF_ENABLED.
+const OFF_FROM_PHONE = process.env.EXPO_PUBLIC_FOODDEX_OFF !== 'off';
 
 /**
  * Camera scanner (mockup "Scan"). "Items" scans products and then asks what to do: add or use up.
@@ -579,18 +582,25 @@ function UnknownPanel({ barcode, offline, onCreated, onRescan, onCancel }: {
   barcode: string; offline?: boolean; onCreated: (p: Product) => void; onRescan: () => void; onCancel: () => void;
 }) {
   const { t } = useTranslation();
+  const ask = !!offline && OFF_FROM_PHONE && !web;
+  const off = useQuery({ queryKey: ['offFromPhone', barcode], queryFn: () => lookupOff(barcode), enabled: ask, staleTime: Infinity, retry: false });
+  const asking = ask && off.isPending;
+  const hint = !offline ? t('scan.unknownHint', { code: barcode })
+    : asking ? t('scan.offAsking') : off.data ? t('scan.offFilled') : t('scan.offlineHint');
   return (
     <Sheet>
       <View style={[s.row, { justifyContent: 'space-between' }]}>
         <View style={{ flex: 1 }}>
           <Text style={s.h2}>{t('scan.unknownTitle')}</Text>
-          <Text style={s.muted}>{offline ? t('scan.offlineHint') : t('scan.unknownHint', { code: barcode })}</Text>
+          <Text style={s.muted}>{hint}</Text>
         </View>
         <IconButton glyph="close" label={t('common.close')} onPress={onCancel} size={36} />
       </View>
       <Text style={{ fontSize: 22, fontWeight: '700', letterSpacing: 2, textAlign: 'center' }}>{barcode}</Text>
       <Button kind="outline" icon="scan" label={t('scan.scanAgain')} onPress={onRescan} />
-      <NewProductForm barcode={barcode} submitLabel={t('scan.createProduct')} onCreated={onCreated} />
+      {!asking && (
+        <NewProductForm key={off.data ? 'off' : 'blank'} barcode={barcode} draft={off.data} submitLabel={t('scan.createProduct')} onCreated={onCreated} />
+      )}
     </Sheet>
   );
 }
