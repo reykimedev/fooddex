@@ -1,0 +1,1 @@
+Scanner: a scan now says "Looking up …" while the server answers, and after 10 seconds without an answer says so instead of ignoring every later scan. Switching between Items and Check clears the code read on the other tab.
