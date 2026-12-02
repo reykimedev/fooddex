@@ -394,7 +394,7 @@ function TileView({ tile, done, dashed, plus, onList, fresh, onPress, onLongPres
       style={({ pressed }) => ({
         flexGrow: 1, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', gap: 3,
         // A strip at the top is kept free for the badges, so they never cover the icon.
-        paddingTop: 26, paddingBottom: 11, paddingHorizontal: 5,
+        paddingTop: 26, paddingBottom: 12, paddingHorizontal: 5,
         borderTopLeftRadius: first ? r : 0, borderBottomLeftRadius: first ? r : 0, borderTopRightRadius: last ? r : 0, borderBottomRightRadius: last ? r : 0,
         // Filled, with the section colour in the icon and a line along the bottom. Bought: an outline only.
         backgroundColor: done || dashed ? 'transparent' : dark.surface,
@@ -435,10 +435,10 @@ function TileView({ tile, done, dashed, plus, onList, fresh, onPress, onLongPres
           )}
         </View>
       )}
-      <Icon name={tile.icon} size={32} color={done ? dark.faint : tile.colour} />
+      <Icon name={tile.icon} size={36} color={done ? dark.faint : tile.colour} />
       <Text numberOfLines={wrap ? undefined : 2} style={{ color: fg, fontWeight: '600', fontSize: 12, lineHeight: 15, textAlign: 'center', textDecorationLine: done ? 'line-through' : 'none' }}>{tile.name}</Text>
       {!!tile.sub && !done && !cornerSub && <Text numberOfLines={1} style={{ color: dark.muted, fontSize: 11, textAlign: 'center' }}>{tile.sub}</Text>}
-      {!done && !dashed && <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 3, backgroundColor: tile.colour }} />}
+      {!done && !dashed && <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 4, backgroundColor: tile.colour }} />}
     </Pressable>
   );
 }
