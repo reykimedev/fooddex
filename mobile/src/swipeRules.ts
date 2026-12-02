@@ -16,6 +16,16 @@ export function tabAfterSwipe<T>(tabs: readonly T[], now: T, dx: number): T {
 }
 
 /**
+ * How far the tab content moves under a sideways drag of `dx`: it follows the finger once the swipe is
+ * taken (past `min`, so it doesn't jump), and only a third as far towards a side with no tab left.
+ */
+export function tabFollow(dx: number, min: number, canPrev: boolean, canNext: boolean): number {
+  const past = Math.sign(dx) * Math.max(0, Math.abs(dx) - min);
+  const open = dx < 0 ? canNext : canPrev;
+  return open ? past : past / 3;
+}
+
+/**
  * A row takes a sideways drag only when it has an action that way. A row with only a left action lets a
  * right swipe through, so the tab swipe around it still goes back a tab.
  */

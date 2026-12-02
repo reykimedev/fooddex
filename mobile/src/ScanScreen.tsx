@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Image, Keyboard, PanResponder, Platform, Pressable, ScrollView, View } from 'react-native';
+import { Animated, Dimensions, Image, Keyboard, PanResponder, Platform, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DatePicker } from './DatePicker';
 import { api } from './api';
@@ -12,11 +12,12 @@ import { AddPhoto, NewProductForm } from './NewProduct';
 import { useNav } from './nav';
 import { ShareOff } from './ShareOff';
 import { showViewfinder } from './scanLayout';
-import { usePullToClose } from './PullToClose';
+import { usePullSlide } from './PullToClose';
 import { PULL_TO_CLOSE } from './pullToClose';
 import { ScanHistoryList, useScanHistory } from './ScanHistory';
 import { storage } from './storage';
-import { isSideways, tabAfterSwipe, upOrDown } from './swipeRules';
+import { isSideways, tabAfterSwipe, tabFollow, upOrDown } from './swipeRules';
+import { slideTabs, springBack } from './tabSwipe';
 import { FillPicker } from './StockSheet';
 import { Button, Choice, Field, Glyph, Icon, IconButton, Note, s, Stepper, Text, useKeyboardHeight } from './ui';
 
@@ -217,13 +218,22 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
   // The swipe handler is made once; it reaches the current switchTab through this ref.
   const switchRef = useRef(switchTab);
   useEffect(() => { switchRef.current = switchTab; });
+  // The viewfinder follows the finger: sideways for the tabs, down for closing (and a little up for the history).
+  const [slideX] = useState(() => new Animated.Value(0));
+  const [slideY] = useState(() => new Animated.Value(0));
   // eslint-disable-next-line react-hooks/refs -- the handler reads the ref only during a gesture, never while rendering
   const [swipe] = useState(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_e, g) => isSideways(g.dx, g.dy, 24),
+    onPanResponderMove: (_e, g) => {
+      const i = tabs.indexOf(tabRef.current);
+      slideX.setValue(tabFollow(g.dx, 24, i > 0, i < tabs.length - 1));
+    },
     onPanResponderRelease: (_e, g) => {
       const next = tabAfterSwipe(tabs, tabRef.current, g.dx);
-      if (next !== tabRef.current) switchRef.current(next);
+      if (next !== tabRef.current) slideTabs(slideX, g.dx, () => switchRef.current(next));
+      else springBack(slideX);
     },
+    onPanResponderTerminate: () => springBack(slideX),
   }));
   // Over the camera, a swipe down closes the scanner, as the X does (the X is out of thumb reach), and a
   // swipe up opens the scan history. Sideways swipes pass through to the tab swipe around it.
@@ -232,10 +242,17 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
   // eslint-disable-next-line react-hooks/refs -- the handler reads the ref only during a gesture, never while rendering
   const [upDown] = useState(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_e, g) => upOrDown(g.dx, g.dy, 24) !== null,
+    onPanResponderMove: (_e, g) => slideY.setValue(g.dy > 0 ? g.dy : g.dy / 3),
     onPanResponderRelease: (_e, g) => {
       const way = upOrDown(g.dx, g.dy, PULL_TO_CLOSE);
+      if (way === 'down') {
+        Animated.timing(slideY, { toValue: Dimensions.get('window').height, duration: 180, useNativeDriver: !web }).start(() => upDownRef.current.down());
+        return;
+      }
+      springBack(slideY);
       if (way) upDownRef.current[way]();
     },
+    onPanResponderTerminate: () => springBack(slideY),
   }));
   const camera = !web && permission?.granted;
   return (
@@ -264,7 +281,8 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
       {showViewfinder({ tab, found: !!found, manual: manual || showHistory, search, typing }) && (
         // The frame sits in the middle of the free space, in the same place on Items and Check: what is
         // above and below it (the read note, the hint, Type code on Items only) gets equal halves around it.
-        <View {...upDown.panHandlers} style={{ flex: 1, alignItems: 'center', paddingHorizontal: 30 }}>
+        <Animated.View {...upDown.panHandlers} style={{ flex: 1, alignItems: 'center', paddingHorizontal: 30,
+          transform: [{ translateX: slideX }, { translateY: slideY }] }}>
           <View style={{ flex: 1, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 18 }}>
             {(camera || !!looking) && (
               <View style={{ minHeight: 30, paddingHorizontal: 12, paddingVertical: 5, borderRadius: radii.chip, justifyContent: 'center',
@@ -291,7 +309,7 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
             {message && tab !== 'check' && <View style={{ alignSelf: 'stretch' }}><Note tone={message.tone}>{message.text}</Note></View>}
             {tab !== 'check' && <Button small kind="quiet" icon="edit" label={t('scan.typeCode')} onPress={() => setManual(true)} />}
           </View>
-        </View>
+        </Animated.View>
       )}
 
       {/* Check: the matches of the top bar search, items first, then products. */}
@@ -365,15 +383,15 @@ export function ScanScreen({ mode: initial = 'add', placeId }: { mode?: Mode; pl
 function Sheet({ children, onPullClose }: { children: React.ReactNode; onPullClose?: () => void }) {
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardHeight();
-  const pull = usePullToClose(() => onPullClose?.());
+  const pull = usePullSlide(() => onPullClose?.());
   return (
     <View style={{ flex: 1, justifyContent: 'flex-end', paddingTop: 12, paddingBottom: keyboard }}>
-      <ScrollView style={{ flexGrow: 0, backgroundColor: dark.surface, borderTopLeftRadius: radii.bar, borderTopRightRadius: radii.bar }}
+      <Animated.ScrollView style={[{ flexGrow: 0, backgroundColor: dark.surface, borderTopLeftRadius: radii.bar, borderTopRightRadius: radii.bar }, onPullClose ? pull.style : null]}
         contentContainerStyle={{ padding: 18, paddingBottom: 18 + (keyboard ? 0 : insets.bottom), gap: 14 }}
-        keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} {...(onPullClose ? pull : {})}>
+        keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} {...(onPullClose ? pull.props : {})}>
         <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: dark.lineStrong }} />
         {children}
-      </ScrollView>
+      </Animated.ScrollView>
     </View>
   );
 }

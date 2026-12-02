@@ -1,6 +1,6 @@
-import { useRef } from 'react';
-import type { GestureResponderEvent, LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
-import { pulledToClose, pushedToOpen, swipeDirection } from './pullToClose';
+import { useRef, useState } from 'react';
+import { Animated, Dimensions, Platform, type GestureResponderEvent, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { pullFollow, pulledToClose, pushedToOpen, swipeDirection } from './pullToClose';
 
 /** Where the finger is: a browser only puts it on the touch itself, not on the event. */
 const yOf = (e: GestureResponderEvent) => e.nativeEvent.touches?.[0]?.pageY ?? e.nativeEvent.pageY;
@@ -11,13 +11,14 @@ const xOf = (e: GestureResponderEvent) => e.nativeEvent.touches?.[0]?.pageX ?? e
  * Touch only: a mouse in a browser keeps the close button. `skip` is asked when a finger goes down:
  * true leaves that gesture alone (a bottom sheet skips one that starts in a list of its own scrolled down).
  */
-export function usePullToClose(onClose: () => void, skip?: () => boolean) {
+export function usePullToClose(onClose: () => void, skip?: () => boolean, follow?: { move: (dy: number) => void; back: () => void }) {
   const offset = useRef(0);
   const gesture = useRef<{ startOffset: number; startY: number; endY: number } | null>(null);
   const end = () => {
     const g = gesture.current;
     gesture.current = null;
     if (g && pulledToClose({ ...g, endOffset: offset.current })) onClose();
+    else if (g) follow?.back();
   };
   return {
     scrollEventThrottle: 32,
@@ -26,10 +27,34 @@ export function usePullToClose(onClose: () => void, skip?: () => boolean) {
       const y = yOf(e);
       gesture.current = skip?.() ? null : { startOffset: offset.current, startY: y, endY: y };
     },
-    onTouchMove: (e: GestureResponderEvent) => { if (gesture.current) gesture.current.endY = yOf(e); },
+    onTouchMove: (e: GestureResponderEvent) => {
+      const g = gesture.current;
+      if (!g) return;
+      g.endY = yOf(e);
+      follow?.move(pullFollow({ ...g, endOffset: offset.current }));
+    },
     onTouchEnd: end,
     onTouchCancel: end,
   };
+}
+
+/**
+ * usePullToClose for a panel that follows the finger down as it is pulled: let go far enough and it
+ * slides off the bottom and closes, otherwise it springs back. Give the ScrollView (an Animated.ScrollView)
+ * the returned `props` and `style`.
+ */
+export function usePullSlide(onClose: () => void, skip?: () => boolean) {
+  const [y] = useState(() => new Animated.Value(0));
+  const native = Platform.OS !== 'web';
+  const props = usePullToClose(
+    () => Animated.timing(y, { toValue: Dimensions.get('window').height, duration: 180, useNativeDriver: native }).start(() => { onClose(); y.setValue(0); }),
+    skip,
+    {
+      move: (dy) => y.setValue(dy),
+      back: () => Animated.spring(y, { toValue: 0, useNativeDriver: native, bounciness: 4 }).start(),
+    },
+  );
+  return { props, style: { transform: [{ translateY: y }] } };
 }
 
 /**
