@@ -6,6 +6,7 @@ import * as Notifications from 'expo-notifications';
 import i18n from 'i18next';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { AppState, Platform } from 'react-native';
+import { startBackgroundCheck } from './notify';
 import { storage } from './storage';
 
 /**
@@ -224,24 +225,14 @@ const notice = {
   clear: async () => { try { await Notifications.dismissNotificationAsync(ids.progress); } catch { /* none showing */ } },
 };
 
-if (canUpdate) {
-  // While the app is open the card shows the same, so no banner, just the entry in the shade.
-  // At load time: a failure must not stop the app from starting.
-  try {
-    Notifications.setNotificationHandler({
-      handleNotification: async () => ({ shouldShowBanner: false, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
-    });
-  } catch (e) {
-    console.warn('[updates] notifications unavailable', e);
-  }
-}
-
 /**
- * On opening the app and coming back to it: look for a new build (at most every 6 hours) and tell
- * the user once per build. Returns the newest build found, or null.
+ * On opening the app, coming back to it and in the background check (`background.ts`): look for a new
+ * build (at most every 6 hours) and tell the user once per build. Returns the newest build found, or null.
+ * In the background it never asks for permission (there is no screen to ask on).
  */
-export async function lookAndTell(): Promise<Build | null> {
+export async function lookAndTell({ inBackground = false } = {}): Promise<Build | null> {
   if (!canUpdate || !(await prefs.notify())) return null;
+  if (inBackground && !(await Notifications.getPermissionsAsync().catch(() => null))?.granted) return null;
   const last = Number(await storage.get('updates.lastCheck').catch(() => null)) || null;
   if (!checkDue(last, Date.now())) return null;
   const b = await newestBuild(await prefs.previews());
@@ -273,7 +264,9 @@ export async function onTapped(action: NoticeAction): Promise<void> {
 /** Ask for notification permission now (when the user turns update notifications on). */
 export async function askToNotify(): Promise<boolean> {
   setUp = null;
-  return allowed();
+  const ok = await allowed();
+  if (ok) await startBackgroundCheck(); // so new builds are told about with the app closed too
+  return ok;
 }
 
 /**
