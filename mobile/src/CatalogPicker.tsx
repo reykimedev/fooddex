@@ -28,9 +28,10 @@ function Body({ title, multiple, allowText, onPick }: { title?: string; multiple
   const { t, i18n } = useTranslation();
   const [q, setQ] = useState('');
   const [chosen, setChosen] = useState<Map<string, Picked>>(new Map());
-  const types = useQuery({ queryKey: ['types', q], queryFn: () => api.types(q) });
-  const products = useQuery({ queryKey: ['products', q], queryFn: () => api.products(q), enabled: !!q.trim() });
-  const rows = pickerRows(types.data ?? [], products.data ?? [], q, i18n.language);
+  // Everything loaded once and searched here, on the device (#254); products only once something is typed.
+  const types = useQuery({ queryKey: ['types', ''], queryFn: () => api.types('') });
+  const products = useQuery({ queryKey: ['products', ''], queryFn: () => api.products('') });
+  const rows = pickerRows(types.data ?? [], q.trim() ? products.data ?? [] : [], q, i18n.language);
   const text = q.trim();
   const exact = rows.some((r) => r.name.toLowerCase() === text.toLowerCase());
   const asPicked = (r: PickerRow): Picked => ({ kind: r.kind, id: r.id, name: r.name });

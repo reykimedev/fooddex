@@ -1,6 +1,6 @@
-import { accents, dark, expiryColour, expiryKey, radii, starsLabel, type HistoryEntry } from '@fooddex/core';
+import { accents, dark, expiryColour, expiryKey, productLook, radii, rankSearch, starsLabel, type HistoryEntry } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, View } from 'react-native';
 import { api } from './api';
@@ -121,7 +121,9 @@ export function SearchScreen() {
   const nav = useNav();
   const [q, setQ] = useState('');
   const recent = useSearchHistory('search', q);
-  const products = useQuery({ queryKey: ['products', q], queryFn: () => api.products(q) });
+  // Every product, searched here on the device: best match first, a name in either language counting (#254).
+  const all = useQuery({ queryKey: ['products', ''], queryFn: () => api.products('') });
+  const products = { data: useMemo(() => all.data && rankSearch(all.data, q, productLook), [all.data, q]) };
   // What the history says about each match: the household's average rating and never buy.
   const hist = useQuery({ queryKey: ['history', 'search', q], queryFn: () => api.history(q) });
   const histOf = new Map((hist.data ?? []).map((h) => [h.product.id, h]));
@@ -133,7 +135,7 @@ export function SearchScreen() {
   const where = new Map<number, string[]>();
   for (const b of stock.data ?? []) where.set(b.product_id, [...new Set([...(where.get(b.product_id) ?? []), pathOf(b.place_id)])]);
   const needle = q.trim().toLowerCase();
-  const placeHits = needle ? (places.data ?? []).filter((x) => x.name.toLowerCase().includes(needle)) : [];
+  const placeHits = needle ? rankSearch(places.data ?? [], q, (x) => ({ names: [x.name], name: x.name })) : [];
   return (
     <View style={s.screen}>
       <Header>

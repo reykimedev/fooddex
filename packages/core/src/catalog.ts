@@ -8,11 +8,13 @@ export interface ProductGroup {
 
 /**
  * The catalog's Products tab: every exact product grouped by category, in the household's category
- * order (`order`, from /categories). Categories missing from it come after, by name.
+ * order (`order`, from /categories). Categories missing from it come after, by name. `ranked` keeps
+ * the order products come in (a search's best match first, #254): the category of the best match leads.
  */
-export function productGroups(products: Product[], order: string[] = []): ProductGroup[] {
+export function productGroups(products: Product[], order: string[] = [], ranked = false): ProductGroup[] {
   const byCategory = new Map<string, Product[]>();
   for (const p of products) byCategory.set(p.category, [...(byCategory.get(p.category) ?? []), p]);
+  if (ranked) return [...byCategory].map(([category, list]) => ({ category, products: list }));
   const rank = (c: string) => {
     const i = order.indexOf(c);
     return i < 0 ? order.length : i;

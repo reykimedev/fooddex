@@ -1,5 +1,5 @@
 import {
-  accents, ApiError, brand, browseByCategory, type Aisle, categoryColour, categoryLook, type CategoryLook, dark, entryLook, formatPrice, itemIcon, listText, nearbyStores, radii, searchProducts, suggestIcon, type Colour, type ItemType, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
+  accents, ApiError, brand, browseByCategory, type Aisle, categoryColour, categoryLook, type CategoryLook, dark, entryLook, formatPrice, itemIcon, listText, matchLevel, nearbyStores, productLook, radii, rankWithLevel, searchProducts, typeLook, suggestIcon, type Colour, type ItemType, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
   groupItems, groupTag, groupTagNames, LIST_GROUPINGS, type ListGrouping, type Placement, suggestSection,
 } from '@fooddex/core';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -570,18 +570,27 @@ function AddPanel({ list, text, onAdded, onClearText, onEdit, onClose, products:
   if (q) {
     const seen = new Set<string>();
     const lower = q.toLowerCase();
+    // Items and products in one order, best match first (a name in either language counting, #254):
+    // "beans" puts Beans, then its products, then names that start with it. Items lead at the same level.
     // Every scanned product is its own tile: two mustards of different brands both show.
-    for (const p of found) {
-      const have = openProducts.has(p.id);
-      seen.add(p.name.toLowerCase());
-      matches.push({ key: `p${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: accents[p.colour ?? categoryLook(categories, p.category)],
-        sub: have ? t('list.onListShort') : p.brand || t('list.inCatalog'), category: p.category, product_id: p.id, have });
-    }
-    // "beans" puts Beans first, then names that start with it, then the rest.
-    const rank = (n: string) => (n.toLowerCase() === lower ? 0 : n.toLowerCase().startsWith(lower) ? 1 : 2);
-    const typed = types.filter((ty) => ty.name_de.toLowerCase().includes(lower) || ty.name_en.toLowerCase().includes(lower))
-      .map((ty) => ({ ty, name: nameOf(ty) })).sort((x, y) => rank(x.name) - rank(y.name));
-    for (const { ty, name } of typed) {
+    // Doubled so an item comes before a product at the same level; a server answer it can't place goes last.
+    const productLevel = (p: Product) => matchLevel(productLook({ name: p.name, brand: p.brand, type_name_de: p.type_name_de, type_name_en: p.type_name_en }), q) ?? 6;
+    const ranked: ({ level: number; p: Product } | { level: number; ty: ItemType })[] = [
+      ...found.map((p) => ({ p, level: productLevel(p) * 2 + 1 })),
+      ...rankWithLevel(types, q, (ty) => typeLook(ty, nameOf(ty))).map(({ row, level }) => ({ ty: row, level: level * 2 })),
+    ].sort((a, b) => a.level - b.level);
+    // A product named like an item stands for it ("Milk" the product, not Milk the item twice).
+    for (const p of found) seen.add(p.name.toLowerCase());
+    for (const r of ranked) {
+      if ('p' in r) {
+        const p = r.p;
+        const have = openProducts.has(p.id);
+        matches.push({ key: `p${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: accents[p.colour ?? categoryLook(categories, p.category)],
+          sub: have ? t('list.onListShort') : p.brand || t('list.inCatalog'), category: p.category, product_id: p.id, have });
+        continue;
+      }
+      const ty = r.ty;
+      const name = nameOf(ty);
       const k = name.toLowerCase();
       if (seen.has(k)) continue;
       const have = openTypes.has(ty.id) || openLower.has(k);

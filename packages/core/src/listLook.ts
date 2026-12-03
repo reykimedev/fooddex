@@ -3,6 +3,7 @@
  * colour, and the catalog browsed by category while adding (collapsed rows, as in Bring).
  */
 import { itemIcon } from './icons.ts';
+import { productLook, rankSearch } from './search.ts';
 import { categoryColour } from './tokens.ts';
 import type { Colour } from './types.ts';
 
@@ -48,24 +49,21 @@ export function collator(locale?: string): (a: string, b: string) => number {
 }
 
 /** A product as the add bar searches it: its name, brand and item name. */
-export interface ProductSearchable { id: number; name: string; brand: string | null; type_name_de: string | null; type_name_en: string | null }
+export interface ProductSearchable {
+  id: number; name: string; brand: string | null; type_name_de: string | null; type_name_en: string | null;
+  favourite?: boolean; in_stock?: number;
+}
 
 /**
  * The household's products that match what is typed, from the copy already loaded, so matches show
- * at once instead of after a server search per letter. As GET /products: the name, the brand, or the
- * name of its item ("milk" finds every product of the item Milk). Names that start with it come first.
+ * at once instead of after a server search per letter: the name, the name of its item in either
+ * language ("milk" finds every product of the item Milk), or the brand. Best match first (#254).
  */
 export function searchProducts<T extends ProductSearchable>(products: readonly T[], query: string, limit = 50): T[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return [];
-  const starts: T[] = [];
-  const rest: T[] = [];
-  for (const p of products) {
-    const name = p.name.toLowerCase();
-    if (name.startsWith(q)) starts.push(p);
-    else if (name.includes(q) || [p.brand, p.type_name_de, p.type_name_en].some((x) => x?.toLowerCase().includes(q))) rest.push(p);
-  }
-  return [...starts, ...rest].slice(0, limit);
+  if (!query.trim()) return [];
+  return rankSearch(products, query, (p) => productLook({
+    name: p.name, brand: p.brand, type_name_de: p.type_name_de, type_name_en: p.type_name_en, favourite: p.favourite, in_stock: p.in_stock,
+  }), limit);
 }
 
 /** One collapsed row while adding: a category and the catalog items in it. */

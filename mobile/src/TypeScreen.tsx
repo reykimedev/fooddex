@@ -1,8 +1,9 @@
 import {
-  accents, categoryColour, categoryIcon, colourNames, dark, filterProducts, filterTypesByTag, formNames, householdTags, icons, productGroups, productTypeName, radii, shownLabels, suggestIcon, typeName,
+  accents, categoryColour, categoryIcon, colourNames, dark, filterProducts, filterTypesByTag, formNames, householdTags, icons, parseQuery, productGroups, productLook, productTypeName, radii, rankSearch,
+  shownLabels, sortBySearch, suggestIcon, typeLook, typeName,
   type Colour, type ItemType, type Product, type ProductFilter,
 } from '@fooddex/core';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { memo, type ReactNode, startTransition, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Animated, FlatList, Image, Pressable, ScrollView, Share, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -168,7 +169,6 @@ export function CatalogScreen() {
   const [creating, setCreating] = useState(false);
   const [tag, setTag] = useState<string | null>(null);
   const [filter, setFilter] = useState<ProductFilter>({});
-  const types = useQuery({ queryKey: ['types', q], queryFn: () => api.types(q), placeholderData: keepPreviousData });
   // Every item, for the household's tags; every product, filtered here by what is in it (works offline too).
   const allTypes = useQuery({ queryKey: ['types', ''], queryFn: () => api.types('') });
   // Fetched right away, not on the first switch to Products, so that tab usually has its data ready.
@@ -177,16 +177,25 @@ export function CatalogScreen() {
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const share = useMutation({ mutationFn: () => api.exportCustomTypes().then(shareExport) });
   const tags = householdTags(allTypes.data ?? []);
+  // Searched here, on the device: best match first, a name in either language counting (#254).
+  const lang = i18n.language;
+  const searching = !!q.trim();
+  const types = { data: useMemo(() => allTypes.data && (searching ? rankSearch(allTypes.data, q, (x) => typeLook(x, typeName(x, lang) || x.name_de)) : allTypes.data),
+    [allTypes.data, q, searching, lang]), isPending: allTypes.isPending };
   const products = useMemo(() => {
     const tagsById = new Map((allTypes.data ?? []).map((x) => [x.id, x.tags]));
-    return filterProducts(allProducts.data ?? [], { ...filter, q }, (id) => tagsById.get(id) ?? []);
+    const found = filterProducts(allProducts.data ?? [], { ...filter, q }, (id) => tagsById.get(id) ?? []);
+    return sortBySearch(found, parseQuery(q).words.join(' '), (p) => ({ ...productLook(p), deep: [p.category, p.details.ingredients, ...(tagsById.get(p.type_id ?? -1) ?? [])] }));
   }, [allProducts.data, allTypes.data, filter, q]);
-  const pgroups = useMemo(() => productGroups(products, cats.data), [products, cats.data]);
+  const pgroups = useMemo(() => productGroups(products, cats.data, searching), [products, cats.data, searching]);
   const filtering = !!q.trim() || !!filter.labels?.length || !!filter.without?.length || !!filter.tag;
   const shown = filterTypesByTag(types.data ?? [], tag);
   const own = shown.filter((x) => x.key === null);
+  // In the order they come: by category without a search, the best match's category first with one.
   const groups = new Map<string, ItemType[]>();
   for (const x of shown) if (x.key !== null) groups.set(x.category, [...(groups.get(x.category) ?? []), x]);
+  // Your own items lead, unless a search matches a catalog item better.
+  const ownFirst = !searching || groups.size === 0 || shown.indexOf(own[0]) < shown.findIndex((x) => x.key !== null);
   // Collapsed categories, remembered on this device (#93); a search opens them all.
   const [closed, setClosed] = useState<Set<string>>(new Set());
   useEffect(() => {
@@ -257,11 +266,14 @@ export function CatalogScreen() {
   // Both panes are flat lists of rows (headings, rows of tiles, product rows) so only what is near the
   // screen gets drawn; the filters and chips on top stay drawn, being the list's header.
   const itemRows: PaneRow[] = [];
-  if (own.length > 0 && !only) {
+  const ownSection = () => {
+    if (own.length === 0 || only) return;
     tileSection(itemRows, t('catalog.own'), accents.mint, own);
     if (!q && isOpen(t('catalog.own')) && me.data?.user.role === 'owner') itemRows.push({ key: 'export', kind: 'export', top: 14 });
-  }
+  };
+  if (ownFirst) ownSection();
   for (const cat of shownCats([...groups.keys()])) tileSection(itemRows, cat, accents[categoryColour(cat)], groups.get(cat)!);
+  if (!ownFirst) ownSection();
   const productRows: PaneRow[] = [];
   for (const g of pgroups) {
     if (only && g.category !== only) continue;

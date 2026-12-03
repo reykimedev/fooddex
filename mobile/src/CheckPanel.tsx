@@ -1,6 +1,6 @@
-import { accents, ApiError, brand, dark, itemIcon, radii, starsLabel, typeName, type HistoryEntry, type ItemType, type Product } from '@fooddex/core';
+import { accents, ApiError, brand, dark, itemIcon, matchLevel, productLook, radii, rankSearch, starsLabel, typeLook, typeName, type HistoryEntry, type Product } from '@fooddex/core';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Image, Pressable, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
@@ -193,18 +193,23 @@ export function CheckResults({ q, onPick, onPickItem }: {
 }) {
   const { t, i18n } = useTranslation();
   // The last answer stays while the next letter is looked up, so the rows don't blink away on every key.
-  const products = useQuery({ queryKey: ['products', q], queryFn: () => api.products(q), enabled: !!q, placeholderData: keepPreviousData });
+  // Every product, searched here on the device (#254): best match first, a name in either language counting.
+  const all = useQuery({ queryKey: ['products', ''], queryFn: () => api.products(''), enabled: !!q });
+  const products = { data: useMemo(() => (q ? rankSearch(all.data ?? [], q, productLook, 50) : []), [all.data, q]), isLoading: all.isLoading };
   const hist = useQuery({ queryKey: ['history', 'search', q], queryFn: () => api.history(q), enabled: !!q, placeholderData: keepPreviousData });
   // Items (Milk, Mustard) too, when the caller can open one; a barcode only finds products.
   const wantItems = !!onPickItem && !/^\d{8,14}$/.test(q);
-  const types = useQuery({ queryKey: ['types', q], queryFn: () => api.types(q), enabled: !!q && wantItems, placeholderData: keepPreviousData });
-  // The closest names first: "milk" puts Milk before Milk rolls.
-  const lower = q.toLowerCase();
-  const rank = (ty: ItemType) => Math.min(...[ty.name_de, ty.name_en].map((n) => (n.toLowerCase() === lower ? 0 : n.toLowerCase().startsWith(lower) ? 1 : 2)));
-  const items = wantItems ? [...(types.data ?? [])].sort((a, b) => rank(a) - rank(b)).slice(0, 8) : [];
+  const types = useQuery({ queryKey: ['types', ''], queryFn: () => api.types(''), enabled: !!q && wantItems });
+  // The closest names first, in either language: "milk" puts Milk before Milk rolls.
+  const items = wantItems && q ? rankSearch(types.data ?? [], q, (ty) => typeLook(ty, typeName(ty, i18n.language)), 8) : [];
   const byId = new Map((hist.data ?? []).map((h) => [h.product.id, h]));
-  // History first (last bought first), then the other products that matched.
-  const rows = [...(hist.data ?? []).map((h) => h.product), ...(products.data ?? []).filter((p) => !byId.has(p.id))];
+  // Best match first; at the same match, what the household has had (last bought first) before the rest.
+  const had = new Map((hist.data ?? []).map((h, n) => [h.product.id, n]));
+  const level = (p: Product) => matchLevel(productLook(p), q) ?? 6;
+  const rows = [...(hist.data ?? []).map((h) => h.product), ...(products.data ?? []).filter((p) => !byId.has(p.id))]
+    .map((p, n) => ({ p, n, level: level(p) }))
+    .sort((a, b) => a.level - b.level || (had.has(a.p.id) ? 0 : 1) - (had.has(b.p.id) ? 0 : 1) || a.n - b.n)
+    .map((x) => x.p);
   if (!q) return null;
   if (!products.isLoading && !hist.isLoading && !(wantItems && types.isLoading) && rows.length + items.length === 0) {
     return <Text style={s.muted}>{t('history.searchNone', { q })}</Text>;

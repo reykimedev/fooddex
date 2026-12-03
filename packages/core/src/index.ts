@@ -11,6 +11,7 @@ export * from './opened.ts';
 export * from './due.ts';
 export * from './location.ts';
 export * from './picker.ts';
+export * from './search.ts';
 export * from './storeFilter.ts';
 export * from './sections.ts';
 export * from './places.ts';
