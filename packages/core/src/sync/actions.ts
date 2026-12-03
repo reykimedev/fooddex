@@ -1,4 +1,4 @@
-import { removeRow, type CategoryRow, type EntryRow, type ProductRow, type StockRow, type Tables, type TypeRow } from './rows.ts';
+import { removeRow, type CategoryRow, type EntryRow, type HistoryRow, type ProductRow, type StockRow, type Tables, type TypeRow } from './rows.ts';
 import { itemKey } from './sorting.ts';
 import { shownLabels } from '../types.ts';
 import { tidyTags } from '../filters.ts';
@@ -55,6 +55,11 @@ export type ActionData = {
     list_uid?: string | null;
     type_uid?: string | null;
   } & ProductDetails;
+  // The action's uid is the product's: each product has one history row (#256).
+  'history.add': Record<string, never>;
+  /** The member's own rating; both empty removes it. `user_id` is who this phone is signed in as (the server uses the session). */
+  'history.rate': { stars: number | null; note: string | null; user_id?: number | null };
+  'history.never_buy': { never_buy: boolean; user_id?: number | null; user_name?: string | null };
   'type.create': TypeFields & { name_de: string; list_uid?: string | null };
   'type.update': TypeFields & { list_uid?: string | null; preferred_product_uid?: string | null; hidden?: boolean; favourite?: boolean };
   'type.delete': Record<string, never>;
@@ -259,6 +264,18 @@ function putTypeOnList(t: Tables, type: TypeRow, reason: 'used_up' | 'restock', 
 }
 
 /** Bringing a product home ticks off its own open entries and its type's that don't ask for another product. */
+/** The product's history row, made on the phone when it has none yet (as fooddex.history.entry). */
+export function historyOf(t: Tables, productUid: string, at: string): HistoryRow {
+  const known = Object.values(t.history).find((h) => h.product_uid === productUid);
+  if (known) return known;
+  const uid = `${productUid}:history`;
+  t.history[uid] = {
+    uid, product_uid: productUid, first_seen_at: at, last_added_at: null, times_added: 0, last_bought_at: null,
+    never_buy: false, never_buy_by: null, never_buy_at: null,
+  };
+  return t.history[uid];
+}
+
 function tickBought(t: Tables, p: ProductRow): void {
   for (const e of Object.values(t.entries)) {
     if (e.done) continue;
@@ -401,6 +418,12 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
       if ('product_uid' in d) d.product_uid = ref(d.product_uid);
       delete d.store_uid;
       t.entries[uid] = setFields(e, d) as EntryRow;
+      // Ticked off: bought, as fooddex.history.bought (an entry for an exact product only).
+      const product = t.entries[uid].product_uid;
+      if (d.done === true && !e.done && product && t.products[product]) {
+        const h = historyOf(t, product, a.at);
+        t.history[h.uid] = { ...h, last_bought_at: a.at };
+      }
       return;
     }
     case 'entry.delete':
@@ -442,6 +465,36 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
       let next = setFields(p, d) as ProductRow;
       if (typeUid !== undefined) next = handToType(next, ref(typeUid) ?? null, d);
       t.products[uid] = next;
+      return;
+    }
+    case 'history.add':
+      if (t.products[uid]) historyOf(t, uid, a.at);
+      return;
+    case 'history.rate': {
+      const d = a.data as ActionData['history.rate'];
+      if (!t.products[uid] || d.user_id == null) return;
+      const h = historyOf(t, uid, a.at);
+      const mine = Object.values(t.ratings).find((r) => r.history_uid === h.uid && r.user_id === d.user_id);
+      const note = d.note?.trim() || null;
+      if (d.stars == null && !note) {
+        if (mine) removeRow(t, 'ratings', mine.uid);
+        return;
+      }
+      const rid = mine?.uid ?? `${h.uid}:${d.user_id}`;
+      t.ratings[rid] = { ...mine, uid: rid, history_uid: h.uid, user_id: d.user_id, stars: d.stars, note, updated_at: a.at };
+      return;
+    }
+    case 'history.never_buy': {
+      const d = a.data as ActionData['history.never_buy'];
+      if (!t.products[uid]) return;
+      const h = historyOf(t, uid, a.at);
+      t.history[h.uid] = {
+        ...h,
+        never_buy: d.never_buy,
+        never_buy_by: d.never_buy ? (d.user_id ?? null) : null,
+        never_buy_by_name: d.never_buy ? (d.user_name ?? null) : null,
+        never_buy_at: d.never_buy ? a.at : null,
+      };
       return;
     }
     case 'type.create': {
@@ -581,6 +634,9 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
           (s.package_unit ?? null) === sizeUnit,
       );
       tickBought(t, t.products[productUid]);
+      // Put in stock, as fooddex.history.added.
+      const h = historyOf(t, productUid, a.at);
+      t.history[h.uid] = { ...h, last_added_at: a.at, times_added: (h.times_added ?? 0) + 1 };
       // A used-up row of the same thing here (left at 0) is filled again, as services.add_stock does.
       const empty = batch ? undefined : Object.values(t.stock).find(
         (s) => s.product_uid === productUid && s.place_uid === placeUid && s.unit === unit && s.quantity <= 0,

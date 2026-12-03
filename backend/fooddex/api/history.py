@@ -4,7 +4,7 @@ The check view (scanner tab) answers three questions about one product at once: 
 what did we think of it, and is it on never-buy.
 """
 
-from datetime import UTC, datetime
+from datetime import datetime
 
 from flask import g, jsonify, request
 from pydantic import BaseModel, Field, field_validator
@@ -200,18 +200,7 @@ def rate_product(pid: int):
     me = g.user["id"]
     with db().session() as s:
         p = s.get(Product, pid) or _raise(not_found("Product"))
-        h = history.entry(s, p)
-        r = s.scalar(select(ProductRating).where(ProductRating.history_id == h.id, ProductRating.user_id == me))
-        if data.stars is None and data.note is None:
-            if r:
-                s.delete(r)
-        else:
-            if r is None:
-                r = ProductRating(history_id=h.id, user_id=me)
-                s.add(r)
-            r.stars, r.note, r.updated_at = data.stars, data.note, datetime.now(UTC)
-        s.flush()
-        s.expire(h)
+        history.rate(s, p, me, data.stars, data.note)
         return jsonify(_entry(s, p, _history(s, pid)))
 
 
@@ -225,9 +214,5 @@ def set_never_buy(pid: int):
     data = body(NeverBuyIn)
     with db().session() as s:
         p = s.get(Product, pid) or _raise(not_found("Product"))
-        h = history.entry(s, p)
-        h.never_buy = data.never_buy
-        h.never_buy_by = g.user["id"] if data.never_buy else None
-        h.never_buy_at = datetime.now(UTC) if data.never_buy else None
-        s.flush()
+        history.never_buy(s, p, g.user["id"], data.never_buy)
         return jsonify(_entry(s, p, _history(s, pid)))

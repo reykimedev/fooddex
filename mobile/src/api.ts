@@ -73,7 +73,9 @@ export const engine = new SyncEngine({
  * What the screens use. On the phone: answered from the copy, changes queued and sent when the server
  * is reachable. In a browser the web is online only, so it talks to the server directly.
  */
-const client: Client = onWeb ? online : createOfflineClient(online, engine);
+const client: Client = onWeb
+  ? online
+  : createOfflineClient(online, engine, { me: async () => (await api.me()).user }); // remembered, so it works offline
 
 /** A new name is kept at once too. */
 const keepsMe = <A extends unknown[], R extends Pick<SignedIn, 'user'>>(keep: typeof syncStorage, f: (...a: A) => Promise<R>) => async (...a: A) => {

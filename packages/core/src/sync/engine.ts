@@ -118,6 +118,8 @@ export class SyncEngine {
       const saved = JSON.parse(raw) as Saved;
       // A copy saved by an older app lacks newer tables (types): start those empty, the next pull fills them.
       this.state = { ...this.state, ...saved, tables: { ...emptyTables(), ...saved.tables } };
+      // Rows from before a table came to the phones (history, #256) never come in a pull "since": get everything once.
+      if (tableNames.some((name) => !(name in (saved.tables ?? {})))) this.state.cursor = 0;
     }
     this.changed();
   }

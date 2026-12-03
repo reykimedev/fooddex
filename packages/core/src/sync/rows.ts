@@ -66,6 +66,30 @@ export type ProductRow = Base & {
   favourite?: boolean;
   off_data?: Record<string, unknown> | null;
 };
+/**
+ * A product the household has had (fooddex.models.ProductHistory), one per product, apart from stock.
+ * `never_buy` is one flag for the household; `never_buy_by_name` comes along because members are not synced.
+ */
+export type HistoryRow = Base & {
+  product_uid: string;
+  first_seen_at: string | null;
+  last_added_at: string | null;
+  times_added: number;
+  last_bought_at: string | null;
+  never_buy: boolean;
+  never_buy_by: number | null;
+  never_buy_by_name?: string | null;
+  never_buy_at: string | null;
+};
+/** One member's own rating and taste note on a product (fooddex.models.ProductRating). */
+export type RatingRow = Base & {
+  history_uid: string;
+  user_id: number;
+  user_name?: string | null;
+  stars: number | null;
+  note: string | null;
+  updated_at: string | null;
+};
 /** A brand on the pack (fooddex.models.Brand). Where it is sold is in its rules. */
 export type BrandRow = Base & { name: string; off_tag: string | null; builtin_key: string | null };
 /**
@@ -151,6 +175,8 @@ export type Tables = {
   aisles: Record<string, AisleRow>;
   placements: Record<string, PlacementRow>;
   products: Record<string, ProductRow>;
+  history: Record<string, HistoryRow>;
+  ratings: Record<string, RatingRow>;
   places: Record<string, PlaceRow>;
   stock: Record<string, StockRow>;
   types: Record<string, TypeRow>;
@@ -159,10 +185,10 @@ export type Tables = {
   categories: Record<string, CategoryRow>;
 };
 export type TableName = keyof Tables;
-export const tableNames: TableName[] = ['lists', 'entries', 'chains', 'stores', 'aisles', 'placements', 'products', 'places', 'stock', 'types', 'brands', 'rules', 'categories'];
+export const tableNames: TableName[] = ['lists', 'entries', 'chains', 'stores', 'aisles', 'placements', 'products', 'history', 'ratings', 'places', 'stock', 'types', 'brands', 'rules', 'categories'];
 
 export function emptyTables(): Tables {
-  return { lists: {}, entries: {}, chains: {}, stores: {}, aisles: {}, placements: {}, products: {}, places: {}, stock: {}, types: {}, brands: {}, rules: {}, categories: {} };
+  return { lists: {}, entries: {}, chains: {}, stores: {}, aisles: {}, placements: {}, products: {}, history: {}, ratings: {}, places: {}, stock: {}, types: {}, brands: {}, rules: {}, categories: {} };
 }
 
 export function cloneTables(t: Tables): Tables {
@@ -187,6 +213,8 @@ const refs: { table: TableName; column: string; target: TableName; cascade: bool
   { table: 'placements', column: 'store_uid', target: 'stores', cascade: true },
   { table: 'places', column: 'parent_uid', target: 'places', cascade: true },
   { table: 'stock', column: 'product_uid', target: 'products', cascade: true },
+  { table: 'history', column: 'product_uid', target: 'products', cascade: true },
+  { table: 'ratings', column: 'history_uid', target: 'history', cascade: true },
   { table: 'stock', column: 'place_uid', target: 'places', cascade: true },
   { table: 'entries', column: 'type_uid', target: 'types', cascade: false },
   { table: 'products', column: 'type_uid', target: 'types', cascade: false },

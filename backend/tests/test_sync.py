@@ -379,6 +379,54 @@ def test_place_delete_and_auto_list(client):
 # Item types
 
 
+def _product_uid(client, pid):
+    return next(p["uid"] for p in pull(client)["changes"]["products"] if p["id"] == pid)
+
+
+def test_history_and_ratings_come_with_the_pull(client, milk):
+    client.put(f"/api/history/product/{milk['id']}/rating", json={"stars": 4, "note": "Creamy"})
+    client.put(f"/api/history/product/{milk['id']}/never-buy", json={"never_buy": True})
+    data = pull(client)["changes"]
+    h = next(h for h in data["history"] if h["product_id"] == milk["id"])
+    assert h["product_uid"] == _product_uid(client, milk["id"]) and h["never_buy"] is True
+    assert h["never_buy_by_name"]
+    r = next(r for r in data["ratings"] if r["history_uid"] == h["uid"])
+    assert (r["stars"], r["note"], r["user_name"]) == (4, "Creamy", h["never_buy_by_name"])
+
+
+def test_rating_and_never_buy_offline(client, milk):
+    p = _product_uid(client, milk["id"])
+    results = push(
+        client,
+        act("history.add", p),
+        act("history.rate", p, stars=2, note="  sour ", user_id=999),
+        act("history.never_buy", p, never_buy=True, user_id=999, user_name="Someone"),
+    )
+    assert [r["status"] for r in results] == ["applied"] * 3
+    check = client.get(f"/api/history/product/{milk['id']}").get_json()
+    # The server goes by who is signed in, not by what the phone says.
+    assert check["my_rating"]["stars"] == 2 and check["my_rating"]["note"] == "sour"
+    assert check["never_buy"] is True and check["never_buy_by"] != "Someone"
+    push(client, act("history.rate", p, stars=None, note=None))
+    assert client.get(f"/api/history/product/{milk['id']}").get_json()["my_rating"] is None
+    assert len(pull(client)["changes"]["history"]) == 1
+
+
+def test_older_never_buy_loses_to_a_newer_one(client, milk):
+    p = _product_uid(client, milk["id"])
+    push(client, stamped(at(minutes=1), "history.never_buy", p, never_buy=True))
+    res = push(client, stamped(at(minutes=5), "history.never_buy", p, never_buy=False))
+    assert res[0]["kept"] == ["never_buy"]
+    assert client.get(f"/api/history/product/{milk['id']}").get_json()["never_buy"] is True
+
+
+def test_deleting_a_rating_leaves_a_tombstone(client, milk):
+    client.put(f"/api/history/product/{milk['id']}/rating", json={"stars": 4})
+    since = pull(client)["cursor"]
+    client.put(f"/api/history/product/{milk['id']}/rating", json={})
+    assert [d["table"] for d in pull(client, since)["deleted"]] == ["ratings"]
+
+
 def test_types_come_with_the_pull(client):
     types = pull(client)["changes"]["types"]
     milk = next(t for t in types if t["key"] == "milk")

@@ -215,7 +215,7 @@ class StockItem(Synced, Base):
     place: Mapped[Place] = relationship()
 
 
-class ProductHistory(Owned, Base):
+class ProductHistory(Synced, Base):
     """A product the household has had, kept apart from stock: having a history entry says nothing about stock.
 
     Made the first time a product is put in stock, ticked off a list, rated or flagged (and, for products
@@ -241,7 +241,7 @@ class ProductHistory(Owned, Base):
     )
 
 
-class ProductRating(Owned, Base):
+class ProductRating(Synced, Base):
     """One household member's own rating (1-5) and short taste note on a product. Both are optional."""
 
     __tablename__ = "product_ratings"

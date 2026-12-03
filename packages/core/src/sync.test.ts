@@ -330,18 +330,82 @@ test('the scanner finds codes on the phone first and does not wait for a server 
   assert.equal((await api.byBarcode('0036000291452')).name, 'Peanut butter');
   const check = await api.checkBarcode('7610000000000');
   assert.equal(check.product.id, 3);
-  assert.equal(check.offline, true);
+  assert.equal(check.in_history, false);
   assert.equal(check.stock[0].quantity, 2);
   assert.deepEqual(asked, []);
 
-  // The server is down: the Check view falls back to the copy, and a new code fails at once.
+  // The server is down: the Check view comes from the copy, and a new code fails at once.
   server.setOffline(true);
   await engine.sync();
   assert.equal(engine.status.online, false);
-  assert.equal((await api.checkProduct(3)).offline, true);
+  assert.equal((await api.checkProduct(3)).product.name, 'Milk 1 l');
   await assert.rejects(api.byBarcode('4000000000006'), (e: { code?: string }) => e.code === 'offline');
-  await assert.rejects(api.checkBarcode('4000000000006'), (e: { code?: string }) => e.code === 'offline');
+  // Checking only looks at the household's products, so an unknown code is unknown on the phone too.
+  await assert.rejects(api.checkBarcode('4000000000006'), (e: { status?: number }) => e.status === 404);
   assert.deepEqual(asked, []);
+});
+
+test('a copy from an app without the history tables pulls everything once (#256)', async () => {
+  const storage = memoryStorage();
+  const { history: _h, ratings: _r, ...older } = emptyTables();
+  storage.data.set('fooddex.sync.v1', JSON.stringify({ cursor: 42, tables: older, queue: [], sent: [], aliases: {}, problems: [], lastSync: null }));
+  const engine = new SyncEngine({ storage, transport: fakeServer() });
+  await engine.load();
+  assert.equal(engine.cursor, 0);
+  assert.deepEqual(engine.view.history, {});
+});
+
+test('buy history, ratings and never-buy work offline and reach the server (#256)', async () => {
+  const { createOfflineClient } = await import('./sync/local.ts');
+  const server = fakeServer((t) => {
+    t.places.p = { uid: 'p', id: 7, name: 'Fridge', kind: 'place', parent_uid: null, icon: 'milk', colour: 'sky', label_code: null, check_every_days: null, last_checked_at: null, position: 0 };
+    t.products.m = { uid: 'm', id: 3, name: 'Dijon mustard', barcode: '7610000000000', brand: 'Thomy', category: 'Sauces', icon: null, colour: null, min_stock: 0, list_uid: null, source: 'manual' };
+    t.products.n = { uid: 'n', id: 4, name: 'Grainy mustard', barcode: null, brand: null, category: 'Sauces', icon: null, colour: null, min_stock: 0, list_uid: null, source: 'manual' };
+    t.history.h = { uid: 'h', id: 1, product_uid: 'n', first_seen_at: '2026-09-01T00:00:00Z', last_added_at: '2026-10-01T00:00:00Z', times_added: 3, last_bought_at: null, never_buy: false, never_buy_by: null, never_buy_at: null };
+    t.ratings.r = { uid: 'r', id: 1, history_uid: 'h', user_id: 2, user_name: 'Sam', stars: 5, note: 'Great', updated_at: '2026-10-02T00:00:00Z' };
+  });
+  const engine = new SyncEngine({ storage: memoryStorage(), transport: server, newUid: uid });
+  const unreachable = new Proxy({}, { get: () => () => Promise.reject(new TypeError('Network request failed')) });
+  const api = createOfflineClient(unreachable as never, engine, {
+    today: () => new Date('2026-12-03T10:00:00Z'),
+    me: async () => ({ id: 1, display_name: 'Alex' }),
+  });
+  await engine.sync();
+  server.setOffline(true);
+
+  // Someone else's rating and the history come from the copy.
+  const grainy = await api.checkProduct(4);
+  assert.equal(grainy.in_history, true);
+  assert.equal(grainy.average_stars, 5);
+  assert.deepEqual(grainy.ratings.map((r) => [r.user_name, r.mine]), [['Sam', false]]);
+  // Liked, put away two months ago and none at home: buy again.
+  assert.deepEqual((await api.buyAgain()).map((p) => p.name), ['Grainy mustard']);
+  // A new mustard finds the one already rated.
+  assert.deepEqual((await api.similarProducts(3)).map((h) => h.product.name), ['Grainy mustard']);
+
+  // Rating, never-buy and putting it in stock, all offline.
+  let dijon = await api.rateProduct(3, { stars: 2, note: ' too sharp ' });
+  assert.equal(dijon.in_history, true);
+  assert.deepEqual([dijon.my_rating?.stars, dijon.my_rating?.note], [2, 'too sharp']);
+  dijon = await api.setNeverBuy(3, true);
+  assert.deepEqual([dijon.never_buy, dijon.never_buy_by], [true, 'Alex']);
+  await api.addStock({ product_id: 3, place_id: 7 });
+  assert.equal((await api.checkProduct(3)).times_added, 1);
+  assert.deepEqual((await api.history('', { never_buy: true })).map((h) => h.product.name), ['Dijon mustard']);
+  assert.deepEqual((await api.history('grainy')).map((h) => h.product.name), ['Grainy mustard']);
+
+  // Sent once the server is back: one history row for the product, with the rating on it.
+  server.setOffline(false);
+  await engine.sync();
+  assert.equal(engine.status.pending, 0);
+  const rows = Object.values(server.tables.history).filter((h) => h.product_uid === 'm');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].never_buy, true);
+  assert.deepEqual(Object.values(server.tables.ratings).filter((r) => r.history_uid === rows[0].uid).map((r) => r.stars), [2]);
+
+  // Clearing the rating removes it.
+  dijon = await api.rateProduct(3, { stars: null, note: null });
+  assert.equal(dijon.my_rating, null);
 });
 
 test('adding a second one of the same thing answers with the batch it joined', async () => {

@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 Colour = Literal["mint", "lilac", "butter", "sky", "rose", "aqua", "green", "grey"]
 Form = Literal["fresh", "chilled", "frozen", "tinned", "dried"]
@@ -310,6 +310,9 @@ ACTION_TYPES = (
     "entry.delete",
     "product.create",
     "product.update",
+    "history.add",
+    "history.rate",
+    "history.never_buy",
     "type.create",
     "type.update",
     "type.delete",
@@ -553,6 +556,27 @@ class RuleIn(In):
     type_id: int | None = None
     item: str | None = Field(default=None, min_length=1, max_length=160)
     off_tag: str | None = Field(default=None, max_length=120)
+
+
+class SyncHistoryRate(In):
+    """The member's own rating and taste note (the action's uid is the product's); both empty removes it."""
+
+    stars: int | None = Field(default=None, ge=1, le=5)
+    note: str | None = Field(default=None, max_length=200)
+    # Who the phone is signed in as, for its own copy. The server goes by the session, never by this.
+    user_id: int | None = None
+
+    @field_validator("note")
+    @classmethod
+    def _strip(cls, v: str | None) -> str | None:
+        return (v or "").strip() or None
+
+
+class SyncNeverBuy(In):
+    never_buy: bool
+    # For the phone's own copy only, as in SyncHistoryRate.
+    user_id: int | None = None
+    user_name: str | None = Field(default=None, max_length=80)
 
 
 class SyncRuleCreate(In):

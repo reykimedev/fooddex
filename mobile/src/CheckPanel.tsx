@@ -81,9 +81,7 @@ export function CheckPanel({ productId, initial, onClose }: { productId: number;
         <IconButton glyph="close" label={t('common.close')} onPress={onClose} size={36} />
       </View>
 
-      {!h.offline && <AddPhoto product={p} onUploaded={() => qc.invalidateQueries({ queryKey: key })} />}
-
-      {h.offline && <Note tone="butter">{t('history.offline')}</Note>}
+      <AddPhoto product={p} onUploaded={() => qc.invalidateQueries({ queryKey: key })} />
 
       {h.never_buy && (
         <Note tone="rose">{h.never_buy_by ? t('history.neverBuyBy', { name: h.never_buy_by }) : t('history.neverBuy')}</Note>
@@ -103,51 +101,49 @@ export function CheckPanel({ productId, initial, onClose }: { productId: number;
             h.last_bought_at ? t('history.lastBought', { date: day(h.last_bought_at, i18n.language) }) : null,
           ].filter(Boolean).join(' · ') || (h.in_history ? '' : t('history.notInHistory'))}
         </Text>
-        {!h.in_history && !h.offline && <Button icon="plus" label={t('history.add')} disabled={add.isPending} onPress={() => add.mutate()} />}
+        {!h.in_history && <Button icon="plus" label={t('history.add')} disabled={add.isPending} onPress={() => add.mutate()} />}
       </View>
 
-      {!h.offline && (<>
-        <View style={{ gap: 8 }}>
-          <Text style={s.h2}>{t('history.ratings')}</Text>
-          {others.length === 0 && !h.my_rating && <Text style={s.muted}>{t('history.noRatings')}</Text>}
-          {others.map((r) => (
-            <View key={r.user_id} style={{ gap: 2 }}>
-              <View style={[s.row, { gap: 8 }]}>
-                <Text style={{ fontWeight: '600' }}>{r.user_name}</Text>
-                {r.stars != null && <Stars value={r.stars} size={14} />}
-              </View>
-              {!!r.note && <Text style={s.muted}>{r.note}</Text>}
+      <View style={{ gap: 8 }}>
+        <Text style={s.h2}>{t('history.ratings')}</Text>
+        {others.length === 0 && !h.my_rating && <Text style={s.muted}>{t('history.noRatings')}</Text>}
+        {others.map((r) => (
+          <View key={r.user_id} style={{ gap: 2 }}>
+            <View style={[s.row, { gap: 8 }]}>
+              <Text style={{ fontWeight: '600' }}>{r.user_name}</Text>
+              {r.stars != null && <Stars value={r.stars} size={14} />}
             </View>
+            {!!r.note && <Text style={s.muted}>{r.note}</Text>}
+          </View>
+        ))}
+      </View>
+
+      <SimilarProducts productId={productId} onOpen={(id) => nav.go({ name: 'item', id })} />
+
+      <View style={{ gap: 10, padding: 12, borderRadius: radii.card, borderWidth: 1, borderColor: dark.lineStrong }}>
+        <Text style={{ fontWeight: '700' }}>{t('history.yourRating')}</Text>
+        <View style={{ flexDirection: 'row', gap: 6 }}>
+          {[1, 2, 3, 4, 5].map((n) => (
+            <Pressable key={n} onPress={() => setStars(myStars === n ? null : n)} hitSlop={4} accessibilityRole="radio"
+              accessibilityLabel={t('history.star', { count: n })} accessibilityState={{ selected: myStars === n }}
+              style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}>
+              <Star on={myStars != null && n <= myStars} size={30} />
+            </Pressable>
           ))}
         </View>
-
-        <SimilarProducts productId={productId} onOpen={(id) => nav.go({ name: 'item', id })} />
-
-        <View style={{ gap: 10, padding: 12, borderRadius: radii.card, borderWidth: 1, borderColor: dark.lineStrong }}>
-          <Text style={{ fontWeight: '700' }}>{t('history.yourRating')}</Text>
-          <View style={{ flexDirection: 'row', gap: 6 }}>
-            {[1, 2, 3, 4, 5].map((n) => (
-              <Pressable key={n} onPress={() => setStars(myStars === n ? null : n)} hitSlop={4} accessibilityRole="radio"
-                accessibilityLabel={t('history.star', { count: n })} accessibilityState={{ selected: myStars === n }}
-                style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}>
-                <Star on={myStars != null && n <= myStars} size={30} />
-              </Pressable>
-            ))}
-          </View>
-          <Field label={t('history.note')} value={myNote} onChange={(v) => setNote(v.slice(0, 200))} placeholder={t('history.notePlaceholder')} />
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            {h.my_rating && (
-              <Button kind="quiet" label={t('history.clear')} style={{ flex: 1 }} disabled={rate.isPending}
-                onPress={() => rate.mutate({ stars: null, note: null })} />
-            )}
-            <Button label={rate.isSuccess && !changed ? t('history.saved') : t('history.save')} style={{ flex: 1 }}
-              disabled={!changed || rate.isPending} onPress={() => rate.mutate({ stars: myStars, note: myNote.trim() || null })} />
-          </View>
+        <Field label={t('history.note')} value={myNote} onChange={(v) => setNote(v.slice(0, 200))} placeholder={t('history.notePlaceholder')} />
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {h.my_rating && (
+            <Button kind="quiet" label={t('history.clear')} style={{ flex: 1 }} disabled={rate.isPending}
+              onPress={() => rate.mutate({ stars: null, note: null })} />
+          )}
+          <Button label={rate.isSuccess && !changed ? t('history.saved') : t('history.save')} style={{ flex: 1 }}
+            disabled={!changed || rate.isPending} onPress={() => rate.mutate({ stars: myStars, note: myNote.trim() || null })} />
         </View>
+      </View>
 
-        <Button kind={h.never_buy ? 'outline' : 'danger'} label={h.never_buy ? t('history.unmarkNeverBuy') : t('history.markNeverBuy')}
-          disabled={never.isPending} onPress={() => never.mutate(!h.never_buy)} />
-      </>)}
+      <Button kind={h.never_buy ? 'outline' : 'danger'} label={h.never_buy ? t('history.unmarkNeverBuy') : t('history.markNeverBuy')}
+        disabled={never.isPending} onPress={() => never.mutate(!h.never_buy)} />
       <Button kind="quiet" icon="next" label={t('history.openItem')} onPress={() => nav.go({ name: 'item', id: p.id })} />
       {error && <Note tone="rose">{error instanceof ApiError ? error.message : t('common.error')}</Note>}
     </View>
