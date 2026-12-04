@@ -20,13 +20,14 @@ import type {
   StoreRule,
   UseResult,
 } from '../types.ts';
-import type { HistoryEntry } from '../history.ts';
+import type { HistoryEntry, ProductRating } from '../history.ts';
 import { collator } from '../listLook.ts';
 import { openedUseBy, useBy } from '../opened.ts';
 import { offDetails } from '../types.ts';
 import type { ActionData, ActionType } from './actions.ts';
 import type { SyncEngine } from './engine.ts';
-import type { AisleRow, CategoryRow, EntryRow, ListRow, PlaceRow, PlacementRow, ProductRow, RuleRow, StockRow, StoreRow, TableName, Tables, TypeRow } from './rows.ts';
+import { averageStars, buyAgain, historyOfProduct, historyRows, ratingsOf, similarInHistory } from './history.ts';
+import type { AisleRow, CategoryRow, EntryRow, HistoryRow, ListRow, PlaceRow, PlacementRow, ProductRow, RuleRow, StockRow, StoreRow, TableName, Tables, TypeRow } from './rows.ts';
 import { sortEntries, storeAisles } from './sorting.ts';
 
 /**
@@ -57,8 +58,6 @@ function uidFor(t: Tables, table: TableName, id: number): string {
 
 /** The server is known to be down and only it can answer (a code nobody here has yet). */
 const offline = () => new ApiError(0, 'offline', 'Server not reachable');
-/** No answer at all, or a gateway saying the server behind it is down. */
-const unreachable = (e: unknown) => !(e instanceof ApiError) || e.status === 0 || [502, 503, 504].includes(e.status);
 /** A 13-digit code with a leading 0 is the 12-digit UPC-A. */
 const shortCode = (code: string) => (/^0\d{12}$/.test(code) ? code.slice(1) : code);
 
@@ -73,6 +72,8 @@ export type OfflineOptions = {
   /** Days before expiry a batch counts as "use soon" (the server's FOODDEX_USE_SOON_DAYS). */
   useSoonDays?: number;
   today?: () => Date;
+  /** Who is signed in on this phone (remembered, so also offline): for "my rating" and never-buy by. */
+  me?: () => Promise<{ id: number; display_name: string } | null>;
 };
 
 /**
@@ -378,23 +379,39 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     const c = shortCode(code);
     return Object.values(t.products).find((p) => p.barcode === code) ?? Object.values(t.products).find((p) => !!p.barcode && shortCode(p.barcode) === c);
   };
-  /** The Check view from the copy: what is at home, without what only the server knows. */
-  const checkOut = (t: Tables, p: ProductRow): HistoryEntry => ({
-    product: productOut(t, p),
-    in_history: true,
-    offline: true,
-    first_seen_at: null,
-    last_added_at: null,
-    last_bought_at: null,
-    times_added: 0,
-    never_buy: false,
-    never_buy_by: null,
-    never_buy_at: null,
-    ratings: [],
-    my_rating: null,
-    average_stars: null,
-    stock: Object.values(t.stock).filter((s) => s.product_uid === p.uid && s.quantity > 0).map((s) => stockOut(t, s)),
-  });
+  /** The Check view from the copy (#256): what is at home, what the household thought of it, and never-buy. */
+  const checkOut = (t: Tables, p: ProductRow, me: number | null, h: HistoryRow | undefined = historyOfProduct(t, p.uid)): HistoryEntry => {
+    const ratings = ratingsOf(t, h).map((r): ProductRating => ({
+      user_id: r.user_id,
+      user_name: r.user_name ?? '',
+      mine: r.user_id === me,
+      stars: r.stars,
+      note: r.note,
+      updated_at: r.updated_at,
+    }));
+    return {
+      product: productOut(t, p),
+      in_history: !!h,
+      first_seen_at: h?.first_seen_at ?? null,
+      last_added_at: h?.last_added_at ?? null,
+      last_bought_at: h?.last_bought_at ?? null,
+      times_added: h?.times_added ?? 0,
+      never_buy: !!h?.never_buy,
+      never_buy_by: (h?.never_buy && h.never_buy_by_name) || null,
+      never_buy_at: h?.never_buy_at ?? null,
+      ratings,
+      my_rating: ratings.find((r) => r.mine) ?? null,
+      average_stars: averageStars(ratingsOf(t, h)),
+      stock: Object.values(t.stock).filter((s) => s.product_uid === p.uid && s.quantity > 0).map((s) => stockOut(t, s)),
+    };
+  };
+  const whoAmI = async () => (await opts.me?.().catch(() => null)) ?? null;
+  /** A history change to one product, queued; answers with the product's Check view. */
+  const historyChange = async <T extends 'history.add' | 'history.rate' | 'history.never_buy'>(type: T, id: number, data: ActionData[T]) => {
+    const me = await whoAmI();
+    const uid = await queue(type, data, uidFor(engine.view, 'products', id));
+    return after((v) => checkOut(v, v.products[uid], me?.id ?? null));
+  };
 
   return {
     ...online,
@@ -512,35 +529,47 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       if (engine.status.online === false) throw offline();
       return online.byBarcode(code);
     },
-    // The Check tab: the phone's copy answers at once (#237); ratings, never buy and the history dates
-    // come from the server when it answers (CheckPanel asks again with checkProduct).
+    // The Check tab and the buy history, from the phone's copy (#237, #256). Only the household's products
+    // are checked, so an unknown code is unknown here too.
     checkBarcode: async (code) => {
       const t = await view();
-      const known = t && byCode(t, code);
-      if (t && known) return checkOut(t, known);
-      kick();
-      if (engine.status.online === false) throw offline();
-      return online.checkBarcode(code);
+      if (!t) return online.checkBarcode(code);
+      const known = byCode(t, code);
+      if (!known) throw new ApiError(404, 'not_found', 'Not one of the household\'s products');
+      return checkOut(t, known, (await whoAmI())?.id ?? null);
     },
     checkProduct: async (id) => {
-      const fromCopy = () => {
-        const t = engine.view;
-        const p = Object.values(t.products).find((x) => idOf(x) === id);
-        return p ? checkOut(t, p) : null;
-      };
-      // Made on this phone and not sent yet, or the server is known to be down: only the copy has it.
-      if (id < 0 || engine.status.online === false) {
-        const l = fromCopy();
-        if (l) return l;
-      }
-      try {
-        return await online.checkProduct(id);
-      } catch (e) {
-        if (!unreachable(e)) throw e;
-        const l = fromCopy();
-        if (l) return l;
-        throw e;
-      }
+      const me = (await whoAmI())?.id ?? null;
+      return local((t) => checkOut(t, t.products[uidFor(t, 'products', id)], me), () => online.checkProduct(id));
+    },
+    history: async (q = '', o = {}) => {
+      const me = (await whoAmI())?.id ?? null;
+      const needle = q.trim().toLowerCase();
+      return local(
+        (t) => {
+          const match = (p: ProductRow) => {
+            if (!needle) return true;
+            const type = p.type_uid ? t.types[p.type_uid] : undefined;
+            return p.barcode === q.trim() || [p.name, p.brand, type?.name_de, type?.name_en].some((x) => !!x && x.toLowerCase().includes(needle));
+          };
+          return historyRows(t, match, !!o.never_buy).map((h) => checkOut(t, t.products[h.product_uid], me, h));
+        },
+        () => online.history(q, o),
+      );
+    },
+    similarProducts: async (id) => {
+      const me = (await whoAmI())?.id ?? null;
+      return local(
+        (t) => similarInHistory(t, t.products[uidFor(t, 'products', id)]).map((h) => checkOut(t, t.products[h.product_uid], me, h)),
+        () => online.similarProducts(id),
+      );
+    },
+    buyAgain: () => local((t) => buyAgain(t, (opts.today ?? (() => new Date()))()).map((p) => productOut(t, p)), online.buyAgain),
+    addToHistory: (id) => historyChange('history.add', id, {}),
+    rateProduct: async (id, r) => historyChange('history.rate', id, { ...r, user_id: (await whoAmI())?.id ?? null }),
+    setNeverBuy: async (id, never_buy) => {
+      const me = await whoAmI();
+      return historyChange('history.never_buy', id, { never_buy, user_id: me?.id ?? null, user_name: me?.display_name ?? null });
     },
 
     stock: (filter = {}) =>

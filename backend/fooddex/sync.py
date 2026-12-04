@@ -20,7 +20,7 @@ fast can't win every clash.
 from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import delete, event, func, insert, inspect, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from fooddex import categories, live
 from fooddex.db import household_of
@@ -33,6 +33,8 @@ from fooddex.models import (
     ListEntry,
     Place,
     Product,
+    ProductHistory,
+    ProductRating,
     ShoppingList,
     StockItem,
     Store,
@@ -43,6 +45,7 @@ from fooddex.models import (
     Synced,
     SyncState,
     SyncTombstone,
+    User,
 )
 
 # The names the apps use for each synced table.
@@ -50,6 +53,8 @@ TABLES: dict[str, type[Synced]] = {
     "places": Place,
     "types": ItemType,
     "products": Product,
+    "history": ProductHistory,
+    "ratings": ProductRating,
     "stock": StockItem,
     "lists": ShoppingList,
     "chains": StoreChain,
@@ -227,6 +232,13 @@ def dump(obj: Synced, uids: dict[str, dict[int, str]]) -> dict:
                 out[col.key.removesuffix("_id") + "_uid"] = uids[target].get(v) if v is not None else None
     if isinstance(obj, ShoppingList):
         out["store_uids"] = [st.uid for st in obj.stores]
+    # Members are not synced: their names come along for the check view.
+    if isinstance(obj, ProductRating):
+        out["user_name"] = obj.user.display_name if obj.user else None
+    if isinstance(obj, ProductHistory):
+        by = object_session(obj).get(User, obj.never_buy_by) if obj.never_buy_by else None  # type: ignore[union-attr]
+        out["never_buy_by_name"] = by.display_name if by else None
+
     return out
 
 

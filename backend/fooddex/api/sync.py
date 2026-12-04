@@ -77,6 +77,29 @@ def sync_push():
     return jsonify({"results": results, "cursor": rev, "clock": sync.clock()})
 
 
+# Buy history, ratings and never-buy (#256). The action's uid is the product's: each product has one history row.
+
+
+def history_add(s: Session, uid: str, data: dict) -> Result:
+    history.entry(s, _need(s, Product, uid))
+    return APPLIED
+
+
+def history_rate(s: Session, uid: str, data: dict) -> Result:
+    """Only the sender's own rating: each member has one per product, so two phones never clash over it."""
+    d = sc.SyncHistoryRate.model_validate(data)
+    history.rate(s, _need(s, Product, uid), g.user["id"], d.stars, d.note)
+    return APPLIED
+
+
+def history_never_buy(s: Session, uid: str, data: dict) -> Result:
+    d = sc.SyncNeverBuy.model_validate(data)
+    p = _need(s, Product, uid)
+    fields, result = _fresh(s, history.entry(s, p), {"never_buy": d.never_buy})
+    history.never_buy(s, p, g.user["id"], d.never_buy, set(fields))
+    return result
+
+
 # Store rules ("not here", taken on the phone in the shop)
 
 
@@ -542,6 +565,9 @@ HANDLERS: dict[str, Callable[[Session, str, dict], Result]] = {
     "entry.delete": entry_delete,
     "product.create": product_create,
     "product.update": product_update,
+    "history.add": history_add,
+    "history.rate": history_rate,
+    "history.never_buy": history_never_buy,
     "type.create": type_create,
     "type.update": type_update,
     "type.delete": type_delete,

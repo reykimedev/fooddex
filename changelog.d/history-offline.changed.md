@@ -1,0 +1,1 @@
+Ratings, taste notes, never-buy and when you last bought something now work without a connection in the app: they are kept on the phone, and changes made offline are sent once the server is reachable.

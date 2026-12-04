@@ -629,7 +629,7 @@ function AddPanel({ list, text, onAdded, onClearText, onEdit, onClose, products:
   const searched = useQuery({ queryKey: ['products', q], queryFn: () => api.products(q), enabled: !!q && capped, placeholderData: keepPreviousData });
   const found = useMemo(() => (capped ? searched.data ?? [] : searchProducts(catalog, q)), [capped, searched.data, catalog, q]);
   const overview = useQuery({ queryKey: ['overview'], queryFn: api.overview });
-  // Online only; offline it simply shows nothing.
+  // From the phone's copy, so offline too (#256).
   const again = useQuery({ queryKey: ['history', 'buy-again'], queryFn: api.buyAgain, retry: false });
   const entries = list?.groups.flatMap((g) => g.entries) ?? [];
   const openLower = new Set(entries.filter((e) => !e.done).map((e) => e.name.toLowerCase()));

@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from fooddex.models import ListEntry, Product, ProductHistory, StockItem
+from fooddex.models import ListEntry, Product, ProductHistory, ProductRating, StockItem
 
 
 def entry(s: Session, product: Product) -> ProductHistory:
@@ -36,6 +36,35 @@ def added(s: Session, product: Product) -> None:
     h = entry(s, product)
     h.last_added_at = datetime.now(UTC)
     h.times_added = (h.times_added or 0) + 1
+
+
+def rate(s: Session, product: Product, user_id: int, stars: int | None, note: str | None) -> ProductHistory:
+    """One member's own rating and taste note; no stars and no note removes it. Others' ratings stay."""
+    h = entry(s, product)
+    r = s.scalar(select(ProductRating).where(ProductRating.history_id == h.id, ProductRating.user_id == user_id))
+    if stars is None and note is None:
+        if r:
+            s.delete(r)
+    else:
+        if r is None:
+            r = ProductRating(history_id=h.id, user_id=user_id)
+            s.add(r)
+        r.stars, r.note, r.updated_at = stars, note, datetime.now(UTC)
+    s.flush()
+    s.expire(h)
+    return h
+
+
+def never_buy(s: Session, product: Product, user_id: int, flag: bool, fields: set[str] | None = None) -> ProductHistory:
+    """One flag for the household; anyone can set or clear it. `fields` (from a phone's change) leaves the
+    flag alone when someone changed it more recently."""
+    h = entry(s, product)
+    if fields is None or "never_buy" in fields:
+        h.never_buy = flag
+        h.never_buy_by = user_id if flag else None
+        h.never_buy_at = datetime.now(UTC) if flag else None
+    s.flush()
+    return h
 
 
 # Buy again? (#111): products the household liked, bought some weeks ago, and has none of now.
