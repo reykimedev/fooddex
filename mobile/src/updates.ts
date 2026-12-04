@@ -6,6 +6,8 @@ import * as Notifications from 'expo-notifications';
 import i18n from 'i18next';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { AppState, Platform } from 'react-native';
+import { systemDownloads, type DownloadStatus } from '../modules/fooddex-downloads';
+import { startBackgroundCheck } from './notify';
 import { storage } from './storage';
 
 /**
@@ -13,6 +15,10 @@ import { storage } from './storage';
  * and quietly nothing when GitHub can't be reached). The app downloads the APK itself, checks it against
  * the size and SHA-256 GitHub published, and hands it to Android's installer, which checks the signature
  * and installs it over this app. Notifications tell about a new build, the download and the install step.
+ *
+ * On Android builds the download goes through Android's DownloadManager (`modules/fooddex-downloads`),
+ * so it keeps going with the app in the background or closed, and the native side checks the file and
+ * shows "ready to install". Without it (Expo Go) the app downloads in JavaScript, only while open.
  *
  * The build's kind and number are baked in by CI as EXPO_PUBLIC_BUILD_KIND and EXPO_PUBLIC_BUILD_NUMBER;
  * the pure parts (newest build, file check, when to tell) live in @fooddex/core's updates.ts.
@@ -90,6 +96,7 @@ async function check(f: File, b: Build): Promise<'size' | 'hash' | null> {
 /** Download a build into the app's cache, with progress, then check it. Ends ready to install or failed. */
 export async function download(b: Build): Promise<void> {
   if (phase.state === 'downloading' || phase.state === 'checking') return;
+  if (viaSystem) return downloadViaSystem(b);
   const f = fileFor(b);
   const dir = folder();
   try {
@@ -148,11 +155,23 @@ export function cancel() {
   set({ state: 'idle' });
   abort?.abort();
   void notice.clear();
+  if (viaSystem) {
+    stopFollowing();
+    void systemDownloads?.cancel().catch(() => undefined);
+    void storage.remove('updates.downloading').catch(() => undefined);
+  }
 }
 
 /** Hand the checked file to Android's installer; it asks the user, checks the signature and installs over this app. */
 export async function install(): Promise<void> {
-  if (phase.state !== 'ready' || !file) return;
+  if (phase.state !== 'ready') return;
+  if (viaSystem) {
+    const b = phase.build;
+    const opened = await systemDownloads!.install().catch(() => false);
+    if (!opened) fail(b, 'install');
+    return;
+  }
+  if (!file) return;
   const b = phase.build;
   try {
     if (!file.exists) return fail(b, 'network');
@@ -164,6 +183,71 @@ export async function install(): Promise<void> {
   } catch {
     fail(b, 'install');
   }
+}
+
+// ── The download through Android ────────────────────────────────────────────
+
+const viaSystem = canUpdate && !!systemDownloads;
+let follower: ReturnType<typeof setInterval> | null = null;
+
+function stopFollowing() {
+  if (follower) clearInterval(follower);
+  follower = null;
+}
+
+/** Hands the download to Android. Its notifications are posted by the native side, with these texts. */
+async function downloadViaSystem(b: Build): Promise<void> {
+  set({ state: 'downloading', build: b, written: 0, total: b.size });
+  try {
+    await systemDownloads!.start(b.url, `fooddex-${b.kind}-${b.number}.apk`, b.size, b.sha256, {
+      title: i18n.t('updates.downloadingTitle', { build: b.number }),
+      channelId: channels.available,
+      channelName: i18n.t('updates.channel'),
+      readyTitle: i18n.t('updates.readyTitle', { build: b.number }),
+      readyBody: i18n.t('updates.readyBody'),
+      failedTitle: i18n.t('updates.failedTitle', { build: b.number }),
+      failedBodies: { network: i18n.t('updates.problem.network'), size: i18n.t('updates.problem.size'), hash: i18n.t('updates.problem.hash') },
+    });
+    await storage.set('updates.downloading', JSON.stringify(b)).catch(() => undefined);
+  } catch {
+    set({ state: 'failed', build: b, problem: 'network' });
+    return;
+  }
+  follow(b);
+}
+
+/** Shows Android's download as the phase; the native side does the check and the notifications. */
+function show(b: Build, st: DownloadStatus | null) {
+  if (!st) return set({ state: 'idle' });
+  if (st.result === 'ok') { stopFollowing(); return set({ state: 'ready', build: b }); }
+  if (st.result) { stopFollowing(); return set({ state: 'failed', build: b, problem: st.result }); }
+  if (st.state === 'done') return set({ state: 'checking', build: b });
+  set({ state: 'downloading', build: b, written: st.written, total: st.total > 0 ? st.total : b.size });
+}
+
+/** While the app is open, follows the progress once a second. */
+function follow(b: Build) {
+  stopFollowing();
+  follower = setInterval(() => {
+    void systemDownloads!.status().then((st) => show(b, st), () => undefined);
+  }, 1000);
+}
+
+/** On start and on coming back: pick up a download Android ran (or finished) while the app was away. */
+async function pickUp(): Promise<void> {
+  if (!viaSystem || (phase.state !== 'idle' && phase.state !== 'downloading')) return;
+  const saved = await storage.get('updates.downloading').catch(() => null);
+  if (!saved) return;
+  const b = JSON.parse(saved) as Build;
+  const st = await systemDownloads!.status().catch(() => null);
+  if (!st || b.number <= thisBuild.number) {
+    // Gone, or already installed: forget it and delete the file.
+    if (st) await systemDownloads!.cancel().catch(() => undefined);
+    await storage.remove('updates.downloading').catch(() => undefined);
+    return;
+  }
+  show(b, st);
+  if (!st.result) follow(b);
 }
 
 // ── Notifications ───────────────────────────────────────────────────────────
@@ -224,24 +308,14 @@ const notice = {
   clear: async () => { try { await Notifications.dismissNotificationAsync(ids.progress); } catch { /* none showing */ } },
 };
 
-if (canUpdate) {
-  // While the app is open the card shows the same, so no banner, just the entry in the shade.
-  // At load time: a failure must not stop the app from starting.
-  try {
-    Notifications.setNotificationHandler({
-      handleNotification: async () => ({ shouldShowBanner: false, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
-    });
-  } catch (e) {
-    console.warn('[updates] notifications unavailable', e);
-  }
-}
-
 /**
- * On opening the app and coming back to it: look for a new build (at most every 6 hours) and tell
- * the user once per build. Returns the newest build found, or null.
+ * On opening the app, coming back to it and in the background check (`background.ts`): look for a new
+ * build (at most every 6 hours) and tell the user once per build. Returns the newest build found, or null.
+ * In the background it never asks for permission (there is no screen to ask on).
  */
-export async function lookAndTell(): Promise<Build | null> {
+export async function lookAndTell({ inBackground = false } = {}): Promise<Build | null> {
   if (!canUpdate || !(await prefs.notify())) return null;
+  if (inBackground && !(await Notifications.getPermissionsAsync().catch(() => null))?.granted) return null;
   const last = Number(await storage.get('updates.lastCheck').catch(() => null)) || null;
   if (!checkDue(last, Date.now())) return null;
   const b = await newestBuild(await prefs.previews());
@@ -263,6 +337,7 @@ export function actionOf(r: Notifications.NotificationResponse | null): NoticeAc
 
 /** Act on a tapped notification: download starts the newest build, install opens the installer. */
 export async function onTapped(action: NoticeAction): Promise<void> {
+  await pickUp(); // a download Android already runs or finished
   if (action === 'install') return install();
   if (action === 'download' && phase.state === 'idle') {
     const b = await newestBuild(await prefs.previews());
@@ -273,7 +348,9 @@ export async function onTapped(action: NoticeAction): Promise<void> {
 /** Ask for notification permission now (when the user turns update notifications on). */
 export async function askToNotify(): Promise<boolean> {
   setUp = null;
-  return allowed();
+  const ok = await allowed();
+  if (ok) await startBackgroundCheck(); // so new builds are told about with the app closed too
+  return ok;
 }
 
 /**
@@ -296,8 +373,9 @@ export function useUpdateNotices(openSettings: () => void) {
     };
     const tapped = Notifications.addNotificationResponseReceivedListener(handle);
     try { handle(Notifications.getLastNotificationResponse()); Notifications.clearLastNotificationResponse(); } catch { /* none */ }
+    void pickUp();
     void lookAndTell();
-    const app = AppState.addEventListener('change', (st) => st === 'active' && void lookAndTell());
-    return () => { tapped.remove(); app.remove(); };
+    const app = AppState.addEventListener('change', (st) => { if (st === 'active') { void pickUp(); void lookAndTell(); } });
+    return () => { tapped.remove(); app.remove(); stopFollowing(); };
   }, []);
 }

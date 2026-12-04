@@ -479,7 +479,8 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
           Object.values(t.products)
             .filter((p) => !q || `${p.name} ${p.brand ?? ''}`.toLowerCase().includes(q.toLowerCase()))
             .sort(byName)
-            .slice(0, q ? 50 : 1000)
+            // All of them from the copy (#257): only a search is cut short.
+            .slice(0, q ? 50 : undefined)
             .map((p) => productOut(t, p)),
         () => online.products(q),
       ),
