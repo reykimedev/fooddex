@@ -15,6 +15,9 @@ export type EntryGroup = {
 
 const AWAY_TITLES = { never_here: 'Not at this branch', out_today: 'Out of stock today' } as const;
 
+/** A tag compared in any case, like Python's casefold on the server. */
+const fold = (tag: string) => tag.trim().toLowerCase();
+
 export const itemKey = (name: string) => name.toLowerCase().split(/\s+/).filter(Boolean).join(' ');
 
 /** The aisles a branch walks: its own when it has them, otherwise its chain's (as services.store_aisles). */
@@ -36,7 +39,8 @@ export function storePlacements(t: Tables, store: StoreRow): Map<string, string>
 
 /**
  * Groups entries by aisle in the store's walking order, the same way as services.sorted_entries on the server:
- * a placed item goes to its aisle, frozen and tinned ones to those aisles, otherwise it follows its category;
+ * a placed item goes to its aisle, frozen and tinned ones to those aisles, then one holding a tag of its item,
+ * otherwise it follows its category;
  * categories no aisle has come next, in the household's category order;
  * what can't be had here comes last (sync/availability.ts): sold only elsewhere, one group per place
  * ("Coop, Denner"), then never at this branch, then out of stock today. Without a store: by category, in that order.
@@ -47,6 +51,8 @@ export function sortEntries(t: Tables, entries: EntryRow[], store: StoreRow | nu
   const byName = new Map(aisles.map((a) => [a.name.toLowerCase(), a]));
   const byCategory = new Map<string, AisleRow>();
   for (const a of aisles) for (const c of a.categories) if (!byCategory.has(c)) byCategory.set(c, a);
+  const byTag = new Map<string, AisleRow>();
+  for (const a of aisles) for (const tag of a.tags ?? []) if (!byTag.has(fold(tag))) byTag.set(fold(tag), a);
   const groups = new Map<string, { key: [number, string]; group: EntryGroup }>();
   const add = (key: [number, string], make: () => EntryGroup, e: EntryRow) => {
     const k = `${key[0]}\u0000${key[1]}`;
@@ -70,8 +76,12 @@ export function sortEntries(t: Tables, entries: EntryRow[], store: StoreRow | nu
     }
     const placed = placements.get(itemKey(e.name));
     // Frozen spinach goes to Frozen, tinned to Tins and jars; fresh, chilled and dried follow the category.
-    const category = formCategory[(e.form ?? '') as Form] ?? e.category;
-    const aisle = (placed ? byName.get(placed.toLowerCase()) : undefined) ?? byCategory.get(category);
+    const kept = formCategory[(e.form ?? '') as Form] as string | undefined;
+    const category = kept ?? e.category;
+    // A section holding one of the item's tags comes before its category's section (#270).
+    const tags = (e.type_uid ? t.types?.[e.type_uid]?.tags : undefined) ?? [];
+    const tagged = tags.map((x) => byTag.get(fold(x))).find(Boolean);
+    const aisle = (placed ? byName.get(placed.toLowerCase()) : undefined) ?? (kept ? byCategory.get(kept) : undefined) ?? tagged ?? byCategory.get(category);
     if (aisle) add([aisle.position, aisle.name], () => ({ title: aisle.name, aisle_uid: aisle.uid, only_at: null, away: null, where: [], entries: [] }), e);
     else add([1e6 + (order.get(category) ?? 1e5), category.toLowerCase()], () => ({ title: category, aisle_uid: null, only_at: null, away: null, where: [], entries: [] }), e);
   }

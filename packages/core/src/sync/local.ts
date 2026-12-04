@@ -343,6 +343,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     name: a.name,
     position: a.position,
     categories: a.categories,
+    tags: a.tags ?? [],
   });
   const placementOut = (t: Tables, p: PlacementRow): Placement => ({
     id: idOf(p)!,
