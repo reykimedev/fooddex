@@ -16,13 +16,15 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from fooddex import availability, categories, history, live, services, sync
+from fooddex import availability, categories, history, live, services, stores, sync
 from fooddex import schemas as sc
 from fooddex.api import api, body, db
 from fooddex.errors import ApiError
 from fooddex.models import (
+    Aisle,
     Brand,
     Category,
+    ItemPlacement,
     ItemType,
     ListEntry,
     Place,
@@ -98,6 +100,153 @@ def history_never_buy(s: Session, uid: str, data: dict) -> Result:
     fields, result = _fresh(s, history.entry(s, p), {"never_buy": d.never_buy})
     history.never_buy(s, p, g.user["id"], d.never_buy, set(fields))
     return result
+
+
+# Stores, chains, aisles, placements and brands, edited offline (#258)
+
+
+def _gone_ok[T: Synced](s: Session, model: type[T], uid: str) -> T | None:
+    """For a delete: a row already deleted is fine."""
+    try:
+        return sync.find(s, model, uid)
+    except sync.Gone:
+        return None
+
+
+def _delete(model: type[Synced]) -> Callable[[Session, str, dict], Result]:
+    def handler(s: Session, uid: str, data: dict) -> Result:
+        if obj := _gone_ok(s, model, uid):
+            s.delete(obj)
+        return APPLIED
+
+    return handler
+
+
+def _update(model: type[Synced], schema: type[sc.In]) -> Callable[[Session, str, dict], Result]:
+    def handler(s: Session, uid: str, data: dict) -> Result:
+        obj = _need(s, model, uid)
+        fields, result = _fresh(s, obj, schema.model_validate(data).model_dump(exclude_unset=True))
+        for k, v in fields.items():
+            setattr(obj, k, v)
+        return result
+
+    return handler
+
+
+def chain_create(s: Session, uid: str, data: dict) -> Result:
+    """Two phones adding "Volg" offline end up with one chain."""
+    d = sc.SyncChainCreate.model_validate(data)
+    if _exists(s, StoreChain, uid):
+        return APPLIED
+    if known := s.scalar(select(StoreChain).where(func.lower(StoreChain.name) == d.name.lower())):
+        sync.merged(s, uid, known)
+        return {"status": "merged", "into": known.uid}
+    s.add(StoreChain(uid=uid, **d.model_dump()))
+    return APPLIED
+
+
+def store_create(s: Session, uid: str, data: dict) -> Result:
+    d = sc.SyncStoreCreate.model_validate(data)
+    if _exists(s, Store, uid):
+        return APPLIED
+    s.add(
+        Store(
+            uid=uid,
+            name=d.name,
+            chain_id=_opt_id(s, StoreChain, d.chain_uid),
+            latitude=d.latitude,
+            longitude=d.longitude,
+        )
+    )
+    return APPLIED
+
+
+def store_customise(s: Session, uid: str, data: dict) -> Result:
+    d = sc.SyncStoreCustomise.model_validate(data)
+    stores.customise(s, _need(s, Store, uid), d.aisle_uids)
+    return APPLIED
+
+
+def store_inherit(s: Session, uid: str, data: dict) -> Result:
+    stores.inherit(s, _need(s, Store, uid))
+    return APPLIED
+
+
+def aisle_create(s: Session, uid: str, data: dict) -> Result:
+    d = sc.SyncAisleCreate.model_validate(data)
+    if _exists(s, Aisle, uid):
+        return APPLIED
+    chain = _need(s, StoreChain, d.chain_uid) if d.chain_uid else None
+    store = _need(s, Store, d.store_uid) if d.store_uid else None
+    stores.check_owner(chain, store)
+    stores.add_aisle(s, chain.id if chain else None, store.id if store else None, d.name, d.categories, uid)
+    return APPLIED
+
+
+def aisle_update(s: Session, uid: str, data: dict) -> Result:
+    d = sc.AislePatch.model_validate(data)
+    a = _need(s, Aisle, uid)
+    fields, result = _fresh(s, a, d.model_dump(exclude_unset=True, exclude_none=True))
+    if "name" in fields:
+        a.name = fields["name"]
+    if "categories" in fields:
+        stores.take_categories(s, a, fields["categories"])
+    return result
+
+
+def aisle_order(s: Session, uid: str, data: dict) -> Result:
+    """The walking order of one chain or branch. Aisles deleted meanwhile are left out."""
+    d = sc.SyncAisleOrder.model_validate(data)
+    aisles = [a for u in d.aisle_uids if (a := _gone_ok(s, Aisle, u)) is not None]
+    if aisles:
+        stores.order_aisles(aisles)
+    return APPLIED
+
+
+def placement_set(s: Session, uid: str, data: dict) -> Result:
+    """One item per chain or branch: a second phone placing the same item moves the one that is there."""
+    d = sc.SyncPlacementSet.model_validate(data)
+    if p := _exists(s, ItemPlacement, uid):
+        p.aisle_name = d.aisle_name  # type: ignore[attr-defined]
+        return APPLIED
+    p, existed = stores.place(
+        s, _opt_id(s, StoreChain, d.chain_uid), _opt_id(s, Store, d.store_uid), d.item, d.aisle_name, uid
+    )
+    if existed:
+        sync.merged(s, uid, p)
+        return {"status": "merged", "into": p.uid}
+    return APPLIED
+
+
+def brand_create(s: Session, uid: str, data: dict) -> Result:
+    d = sc.BrandIn.model_validate(data)
+    if _exists(s, Brand, uid):
+        return APPLIED
+    if known := s.scalar(select(Brand).where(func.lower(Brand.name) == d.name.lower())):
+        sync.merged(s, uid, known)
+        return {"status": "merged", "into": known.uid}
+    s.add(Brand(uid=uid, name=d.name, off_tag=d.off_tag))
+    return APPLIED
+
+
+def brand_update(s: Session, uid: str, data: dict) -> Result:
+    d = sc.SyncBrandUpdate.model_validate(data)
+    b = _need(s, Brand, uid)
+    fields, result = _fresh(s, b, d.model_dump(exclude_unset=True, exclude_none=True, exclude={"chain_uids"}))
+    if "name" in fields:
+        b.name = fields["name"]
+    if d.chain_uids is not None:
+        s.flush()
+        stores.set_brand_chains(s, b, {_need(s, StoreChain, c).id for c in d.chain_uids})
+    return result
+
+
+def list_stores(s: Session, uid: str, data: dict) -> Result:
+    """The stores a list is shopped at, as the phone last set them; stores deleted meanwhile are left out."""
+    d = sc.SyncListStores.model_validate(data)
+    sl = _need(s, ShoppingList, uid)
+    sl.stores = [st for u in dict.fromkeys(d.store_uids) if (st := _gone_ok(s, Store, u)) is not None]
+    return APPLIED
 
 
 # Store rules ("not here", taken on the phone in the shop)
@@ -581,6 +730,24 @@ HANDLERS: dict[str, Callable[[Session, str, dict], Result]] = {
     "category.create": category_create,
     "category.update": category_update,
     "category.delete": category_delete,
+    "chain.create": chain_create,
+    "chain.update": _update(StoreChain, sc.ChainPatch),
+    "chain.delete": _delete(StoreChain),
+    "store.create": store_create,
+    "store.update": _update(Store, sc.StorePatch),
+    "store.delete": _delete(Store),
+    "store.customise": store_customise,
+    "store.inherit": store_inherit,
+    "aisle.create": aisle_create,
+    "aisle.update": aisle_update,
+    "aisle.delete": _delete(Aisle),
+    "aisle.order": aisle_order,
+    "placement.set": placement_set,
+    "placement.delete": _delete(ItemPlacement),
+    "brand.create": brand_create,
+    "brand.update": brand_update,
+    "brand.delete": _delete(Brand),
+    "list.stores": list_stores,
     "rule.create": rule_create,
     "rule.delete": rule_delete,
     "stock.update": stock_update,

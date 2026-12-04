@@ -1,4 +1,4 @@
-import { removeRow, type CategoryRow, type EntryRow, type HistoryRow, type ProductRow, type StockRow, type Tables, type TypeRow } from './rows.ts';
+import { removeRow, type AisleRow, type CategoryRow, type EntryRow, type HistoryRow, type ProductRow, type StockRow, type Tables, type TypeRow } from './rows.ts';
 import { itemKey } from './sorting.ts';
 import { shownLabels } from '../types.ts';
 import { tidyTags } from '../filters.ts';
@@ -105,6 +105,29 @@ export type ActionData = {
   'category.update': CategoryFields & { position?: number; hidden?: boolean };
   /** Where the household's own category's items go; "Other" when left out. */
   'category.delete': { into_uid?: string | null };
+  // Stores, chains, aisles, placements and brands, edited offline (#258).
+  'chain.create': { name: string; colour?: string };
+  'chain.update': { name?: string; colour?: string; kind?: string; website?: string | null };
+  'chain.delete': Record<string, never>;
+  'store.create': { name: string; chain_uid?: string | null; latitude?: number | null; longitude?: number | null };
+  'store.update': { name?: string; latitude?: number | null; longitude?: number | null; address?: string | null };
+  'store.delete': Record<string, never>;
+  /** Own aisles for a branch, copied from its chain's; `aisle_uids` names the copies in walking order. */
+  'store.customise': { aisle_uids: string[] };
+  'store.inherit': Record<string, never>;
+  'aisle.create': { chain_uid?: string | null; store_uid?: string | null; name: string; categories?: string[] };
+  'aisle.update': { name?: string; categories?: string[] };
+  'aisle.delete': Record<string, never>;
+  /** The walking order of one chain or branch (the action's uid is the first aisle's). */
+  'aisle.order': { aisle_uids: string[] };
+  'placement.set': { chain_uid?: string | null; store_uid?: string | null; item: string; aisle_name: string };
+  'placement.delete': Record<string, never>;
+  'brand.create': { name: string; off_tag?: string | null };
+  /** `chain_uids`: the chains its products are sold at; [] means anywhere. */
+  'brand.update': { name?: string; chain_uids?: string[] };
+  'brand.delete': Record<string, never>;
+  /** The stores a list is shopped at (the action's uid is the list's). */
+  'list.stores': { store_uids: string[] };
   'stock.merge': { from_uid: string; entry_uid?: string | null };
   'stock.update': { package_amount?: number | null; package_unit?: string | null; fill_percent?: number | null; opened_on?: string | null };
 };
@@ -764,6 +787,159 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
       // A fill level below full opens it today, as on the server.
       if (!('opened_on' in d) && next.opened_on == null && (next.fill_percent ?? 100) < 100) next.opened_on = new Date().toISOString().slice(0, 10);
       t.stock[uid] = next;
+      return;
+    }
+    default:
+      applyStores(t, a, uid, ref, aliases);
+  }
+}
+
+/** A category sits in one aisle per chain or branch: putting it in this one takes it out of the others. */
+function takeCategories(t: Tables, aisle: AisleRow, categories: string[]): AisleRow {
+  const cats = [...new Set(categories.map((c) => c.trim()).filter(Boolean))];
+  for (const other of Object.values(t.aisles)) {
+    if (other.uid === aisle.uid || other.chain_uid !== aisle.chain_uid || other.store_uid !== aisle.store_uid) continue;
+    if (other.categories.some((c) => cats.includes(c))) t.aisles[other.uid] = { ...other, categories: other.categories.filter((c) => !cats.includes(c)) };
+  }
+  return { ...aisle, categories: cats };
+}
+
+/** The stores side of applyOne, as fooddex.stores and the sync handlers (#258). */
+function applyStores(t: Tables, a: Action, uid: string, ref: (u: string | null | undefined) => string | null, aliases: Record<string, string>): void {
+  const sameName = (x: string, y: string) => x.trim().toLowerCase() === y.trim().toLowerCase();
+  switch (a.type) {
+    case 'chain.create': {
+      const d = a.data as ActionData['chain.create'];
+      if (t.chains[uid]) return;
+      const known = Object.values(t.chains).find((c) => sameName(c.name, d.name));
+      if (known) aliases[uid] = known.uid;
+      else t.chains[uid] = { uid, name: d.name, colour: d.colour ?? 'mint', builtin_key: null, kind: 'supermarket', website: null };
+      return;
+    }
+    case 'chain.update':
+      if (t.chains[uid]) t.chains[uid] = setFields(t.chains[uid], a.data);
+      return;
+    case 'chain.delete':
+      removeRow(t, 'chains', uid);
+      return;
+    case 'store.create': {
+      const d = a.data as ActionData['store.create'];
+      if (t.stores[uid]) return;
+      t.stores[uid] = {
+        uid, name: d.name, chain_uid: ref(d.chain_uid), own_aisles: false,
+        latitude: d.latitude ?? null, longitude: d.longitude ?? null, address: null,
+      };
+      return;
+    }
+    case 'store.update':
+      if (t.stores[uid]) t.stores[uid] = setFields(t.stores[uid], a.data);
+      return;
+    case 'store.delete':
+      removeRow(t, 'stores', uid);
+      return;
+    case 'store.customise': {
+      const d = a.data as ActionData['store.customise'];
+      const st = t.stores[uid];
+      if (!st || st.own_aisles || !st.chain_uid) return;
+      const from = Object.values(t.aisles).filter((x) => x.chain_uid === st.chain_uid).sort((x, y) => x.position - y.position || (x.id ?? 1e12) - (y.id ?? 1e12));
+      from.forEach((x, i) => {
+        const u = d.aisle_uids[i];
+        if (u) t.aisles[u] = { uid: u, chain_uid: null, store_uid: uid, name: x.name, position: x.position, categories: [...x.categories] };
+      });
+      t.stores[uid] = { ...st, own_aisles: true };
+      return;
+    }
+    case 'store.inherit': {
+      const st = t.stores[uid];
+      if (!st || !st.chain_uid) return;
+      for (const x of Object.values(t.aisles)) if (x.store_uid === uid) removeRow(t, 'aisles', x.uid);
+      t.stores[uid] = { ...st, own_aisles: false };
+      return;
+    }
+    case 'aisle.create': {
+      const d = a.data as ActionData['aisle.create'];
+      if (t.aisles[uid]) return;
+      const chain = ref(d.chain_uid);
+      const store = ref(d.store_uid);
+      if ((chain && !t.chains[chain]) || (store && !t.stores[store]) || !chain === !store) return;
+      const last = Math.max(-1, ...Object.values(t.aisles).filter((x) => x.chain_uid === chain && x.store_uid === store).map((x) => x.position));
+      t.aisles[uid] = takeCategories(t, { uid, chain_uid: chain, store_uid: store, name: d.name, position: last + 1, categories: [] }, d.categories ?? []);
+      return;
+    }
+    case 'aisle.update': {
+      const d = a.data as ActionData['aisle.update'];
+      const x = t.aisles[uid];
+      if (!x) return;
+      let next = d.name !== undefined ? { ...x, name: d.name } : x;
+      if (d.categories !== undefined) next = takeCategories(t, next, d.categories);
+      t.aisles[uid] = next;
+      return;
+    }
+    case 'aisle.delete':
+      removeRow(t, 'aisles', uid);
+      return;
+    case 'aisle.order': {
+      const d = a.data as ActionData['aisle.order'];
+      d.aisle_uids.map((u) => ref(u)).filter((u): u is string => !!u && !!t.aisles[u]).forEach((u, pos) => {
+        t.aisles[u] = { ...t.aisles[u], position: pos };
+      });
+      return;
+    }
+    case 'placement.set': {
+      const d = a.data as ActionData['placement.set'];
+      if (t.placements[uid]) {
+        t.placements[uid] = { ...t.placements[uid], aisle_name: d.aisle_name };
+        return;
+      }
+      const chain = ref(d.chain_uid);
+      const store = ref(d.store_uid);
+      const key = itemKey(d.item);
+      const known = Object.values(t.placements).find((p) => p.chain_uid === chain && p.store_uid === store && p.item === key);
+      if (known) {
+        t.placements[known.uid] = { ...known, aisle_name: d.aisle_name };
+        aliases[uid] = known.uid;
+      } else {
+        t.placements[uid] = { uid, chain_uid: chain, store_uid: store, item: key, aisle_name: d.aisle_name };
+      }
+      return;
+    }
+    case 'placement.delete':
+      removeRow(t, 'placements', uid);
+      return;
+    case 'brand.create': {
+      const d = a.data as ActionData['brand.create'];
+      if (t.brands[uid]) return;
+      const known = Object.values(t.brands).find((b) => sameName(b.name, d.name));
+      if (known) aliases[uid] = known.uid;
+      else t.brands[uid] = { uid, name: d.name, off_tag: d.off_tag ?? null, builtin_key: null };
+      return;
+    }
+    case 'brand.update': {
+      const d = a.data as ActionData['brand.update'];
+      const b = t.brands[uid];
+      if (!b) return;
+      if (d.name !== undefined) t.brands[uid] = { ...b, name: d.name };
+      if (d.chain_uids !== undefined) {
+        const want = new Set(d.chain_uids.map((c) => ref(c)).filter((c): c is string => !!c));
+        for (const r of Object.values(t.rules)) {
+          if (r.brand_uid !== uid || r.kind !== 'only') continue;
+          if (!r.store_uid && r.chain_uid && !want.has(r.chain_uid)) removeRow(t, 'rules', r.uid);
+          else if (r.chain_uid) want.delete(r.chain_uid);
+        }
+        for (const c of want) {
+          const ru = `${uid}:only:${c}`;
+          t.rules[ru] = { uid: ru, chain_uid: c, store_uid: null, kind: 'only', brand_uid: uid, product_uid: null, type_uid: null, item: null, off_tag: null };
+        }
+      }
+      return;
+    }
+    case 'brand.delete':
+      removeRow(t, 'brands', uid);
+      return;
+    case 'list.stores': {
+      const d = a.data as ActionData['list.stores'];
+      const l = t.lists[uid];
+      if (l) t.lists[uid] = { ...l, store_uids: [...new Set(d.store_uids.map((u) => ref(u)).filter((u): u is string => !!u && !!t.stores[u]))] };
       return;
     }
   }

@@ -345,6 +345,60 @@ test('the scanner finds codes on the phone first and does not wait for a server 
   assert.deepEqual(asked, []);
 });
 
+test('stores, aisles and brands are edited offline and reach the server (#258)', async () => {
+  const { createOfflineClient } = await import('./sync/local.ts');
+  const server = fakeServer((t) => {
+    t.lists.l = { uid: 'l', id: 1, name: 'Groceries', position: 0, auto_store: true, store_uids: [] };
+    t.chains.c = { uid: 'c', id: 1, name: 'Migros', colour: 'mint' };
+    t.aisles.a1 = { uid: 'a1', id: 1, chain_uid: 'c', store_uid: null, name: 'Fruit', position: 0, categories: ['Fruit'] };
+    t.aisles.a2 = { uid: 'a2', id: 2, chain_uid: 'c', store_uid: null, name: 'Dairy', position: 1, categories: ['Dairy'] };
+  });
+  const engine = new SyncEngine({ storage: memoryStorage(), transport: server, newUid: uid });
+  const unreachable = new Proxy({}, { get: () => () => Promise.reject(new TypeError('Network request failed')) });
+  const api = createOfflineClient(unreachable as never, engine);
+  await engine.sync();
+  server.setOffline(true);
+
+  // A new chain with the same name is the one there is.
+  assert.equal((await api.createChain('migros')).id, 1);
+  const branch = await api.createStore({ name: 'Bern', chain_id: 1 });
+  assert.ok(branch.id < 0);
+  assert.deepEqual((await api.setListStores(1, [branch.id])).map((x) => x.label), ['Migros Bern']);
+  assert.deepEqual((await api.list(1)).stores.map((x) => x.id), [branch.id]);
+
+  // Own aisles for the branch, then a new one with a category taken from another aisle.
+  const own = await api.customiseStore(branch.id);
+  assert.deepEqual(own.aisles.map((a) => a.name), ['Fruit', 'Dairy']);
+  const bakery = await api.createAisle({ store_id: branch.id, name: 'Bakery', categories: ['Bakery', 'Dairy'] });
+  let detail = await api.store(branch.id);
+  assert.deepEqual(detail.aisles.map((a) => [a.name, a.categories]), [['Fruit', ['Fruit']], ['Dairy', []], ['Bakery', ['Bakery', 'Dairy']]]);
+  await api.orderAisles([bakery.id, ...detail.aisles.filter((a) => a.id !== bakery.id).map((a) => a.id)]);
+  await api.placeItem({ store_id: branch.id, item: 'Rivella  Red', aisle_name: 'Bakery' });
+  detail = await api.store(branch.id);
+  assert.deepEqual(detail.aisles.map((a) => a.name), ['Bakery', 'Fruit', 'Dairy']);
+  assert.deepEqual(detail.placements.map((p) => p.item), ['rivella red']);
+
+  // A brand sold only at Migros.
+  const brand = await api.createBrand('M-Budget');
+  assert.deepEqual((await api.updateBrand(brand.id, { chain_ids: [1] })).chain_ids, [1]);
+  assert.deepEqual((await api.chainOnly(1)).map((o) => [o.kind, o.name]), [['brand', 'M-Budget']]);
+  assert.deepEqual((await api.brands()).map((b) => b.name), ['M-Budget']);
+
+  // Everything reaches the server once it is back.
+  server.setOffline(false);
+  await engine.sync();
+  assert.equal(engine.status.pending, 0);
+  assert.equal(engine.status.problems.length, 0);
+  assert.equal(Object.values(server.tables.chains).length, 1);
+  const st = Object.values(server.tables.stores)[0];
+  assert.equal(st.own_aisles, true);
+  assert.deepEqual(server.tables.lists.l.store_uids, [st.uid]);
+  assert.deepEqual(Object.values(server.tables.aisles).filter((a) => a.store_uid === st.uid).sort((a, b) => a.position - b.position).map((a) => a.name), ['Bakery', 'Fruit', 'Dairy']);
+
+  // Back to the chain's aisles.
+  assert.deepEqual((await api.inheritStore(branch.id)).aisles.map((a) => a.name), ['Fruit', 'Dairy']);
+});
+
 test('the phone hands out every product, not only the first 1000 (#257)', async () => {
   const { createOfflineClient } = await import('./sync/local.ts');
   const server = fakeServer((t) => {

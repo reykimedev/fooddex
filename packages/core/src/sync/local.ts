@@ -2,11 +2,13 @@ import { ApiError, type Client } from '../api.ts';
 import { byDue } from '../due.ts';
 import type {
   Aisle,
+  Brand,
   Chain,
   Category,
   ItemType,
   ItemTypeDetail,
   ListDetail,
+  OnlyHere,
   ListEntry,
   Overview,
   Favourite,
@@ -25,9 +27,9 @@ import { collator } from '../listLook.ts';
 import { openedUseBy, useBy } from '../opened.ts';
 import { offDetails } from '../types.ts';
 import type { ActionData, ActionType } from './actions.ts';
-import type { SyncEngine } from './engine.ts';
+import { randomUid, type SyncEngine } from './engine.ts';
 import { averageStars, buyAgain, historyOfProduct, historyRows, ratingsOf, similarInHistory } from './history.ts';
-import type { AisleRow, CategoryRow, EntryRow, HistoryRow, ListRow, PlaceRow, PlacementRow, ProductRow, RuleRow, StockRow, StoreRow, TableName, Tables, TypeRow } from './rows.ts';
+import type { AisleRow, BrandRow, CategoryRow, ChainRow, EntryRow, HistoryRow, ListRow, PlaceRow, PlacementRow, ProductRow, RuleRow, StockRow, StoreRow, TableName, Tables, TypeRow } from './rows.ts';
 import { sortEntries, storeAisles } from './sorting.ts';
 
 /**
@@ -321,6 +323,45 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       package_amount: (e.product_uid && t.products[e.product_uid]?.package_amount) || null,
       package_unit: (e.product_uid && t.products[e.product_uid]?.package_unit) || null,
     };
+  };
+  const chainOut = (t: Tables, c: ChainRow): Chain => ({
+    id: idOf(c)!,
+    name: c.name,
+    colour: c.colour as Chain['colour'],
+    stores: Object.values(t.stores).filter((s) => s.chain_uid === c.uid).sort(byName).map((s) => storeOut(t, s)),
+    builtin_key: c.builtin_key ?? null,
+    website: c.website ?? null,
+    kind: (c.kind ?? 'supermarket') as Chain['kind'],
+  });
+  const brandOut = (t: Tables, b: BrandRow): Brand => ({
+    id: idOf(b)!,
+    name: b.name,
+    off_tag: b.off_tag,
+    builtin_key: b.builtin_key,
+    chain_ids: Object.values(t.rules)
+      .filter((r) => r.brand_uid === b.uid && r.kind === 'only' && r.chain_uid && t.chains[r.chain_uid])
+      .map((r) => idOf(t.chains[r.chain_uid!])!)
+      .sort((x, y) => x - y),
+  });
+  /** What only this chain or branch has (as api/where.py _only_here): its "only" rules, and entries marked only at the chain. */
+  const onlyHere = (t: Tables, chain: string | null, store: string | null): OnlyHere[] => {
+    const out: OnlyHere[] = [];
+    for (const r of Object.values(t.rules)) {
+      if (r.kind !== 'only' || !((chain && r.chain_uid === chain) || (store && r.store_uid === store))) continue;
+      const at = r.store_uid ? ('store' as const) : ('chain' as const);
+      const rule_id = idOf(r);
+      const p = r.product_uid ? t.products[r.product_uid] : undefined;
+      const ty = r.type_uid ? t.types[r.type_uid] : undefined;
+      const b = r.brand_uid ? t.brands[r.brand_uid] : undefined;
+      if (b) out.push({ kind: 'brand', id: idOf(b), name: b.name, rule_id, at });
+      else if (p) out.push({ kind: 'product', id: idOf(p), name: p.name, brand: p.brand, rule_id, at });
+      else if (ty) out.push({ kind: 'type', id: idOf(ty), name: ty.name_de || ty.name_en, rule_id, at });
+      else if (r.item) out.push({ kind: 'item', id: null, name: r.item, rule_id, at });
+    }
+    if (chain) {
+      for (const e of Object.values(t.entries)) if (e.chain_uid === chain && !e.done) out.push({ kind: 'entry', id: idOf(e), name: e.name, rule_id: null, at: 'chain' });
+    }
+    return out.sort((a, b) => Number(a.kind !== 'brand') - Number(b.kind !== 'brand') || compare(a.name.toLowerCase(), b.name.toLowerCase()));
   };
   const storeOut = (t: Tables, s: StoreRow): Store => {
     const chain = s.chain_uid ? t.chains[s.chain_uid] : undefined;
@@ -749,17 +790,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       local(
         (t) => {
           const stores = Object.values(t.stores);
-          const chains: Chain[] = Object.values(t.chains)
-            .sort(byName)
-            .map((c) => ({
-              id: idOf(c)!,
-              name: c.name,
-              colour: c.colour as Chain['colour'],
-              stores: stores.filter((s) => s.chain_uid === c.uid).sort(byName).map((s) => storeOut(t, s)),
-              builtin_key: c.builtin_key ?? null,
-              website: c.website ?? null,
-              kind: (c.kind ?? 'supermarket') as Chain['kind'],
-            }));
+          const chains: Chain[] = Object.values(t.chains).sort(byName).map((c) => chainOut(t, c));
           return { chains, stores: stores.filter((s) => !s.chain_uid).sort(byName).map((s) => storeOut(t, s)) };
         },
         online.chains,
@@ -776,20 +807,133 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
         },
         () => online.chainAisles(id),
       ),
-    setListStores: thenSync(online.setListStores),
-    createChain: thenSync(online.createChain),
-    deleteChain: thenSync(online.deleteChain),
-    createStore: thenSync(online.createStore),
-    updateStore: thenSync(online.updateStore),
-    deleteStore: thenSync(online.deleteStore),
-    customiseStore: thenSync(online.customiseStore),
-    inheritStore: thenSync(online.inheritStore),
-    createAisle: thenSync(online.createAisle),
-    updateAisle: thenSync(online.updateAisle),
-    deleteAisle: thenSync(online.deleteAisle),
-    orderAisles: thenSync(online.orderAisles),
-    placeItem: thenSync(online.placeItem),
-    unplaceItem: thenSync(online.unplaceItem),
+    // Stores, chains, aisles and brands are changed offline too (#258), as queued actions.
+    setListStores: async (listId, storeIds) => {
+      const t = engine.view;
+      const uid = await queue('list.stores', { store_uids: storeIds.map((id) => uidFor(t, 'stores', id)) }, uidFor(t, 'lists', listId));
+      return after((v) => v.lists[uid].store_uids.map((u) => storeOut(v, v.stores[u])));
+    },
+    createChain: async (name) => {
+      const uid = await queue('chain.create', { name });
+      return after((v) => chainOut(v, v.chains[engine.shownAs(uid)]));
+    },
+    updateChain: async (id, c) => {
+      const uid = await queue('chain.update', c, uidFor(engine.view, 'chains', id));
+      return after((v) => chainOut(v, v.chains[uid]));
+    },
+    deleteChain: async (id) => {
+      await queue('chain.delete', {}, uidFor(engine.view, 'chains', id));
+    },
+    createStore: async (st) => {
+      const chain = st.chain_id != null ? uidFor(engine.view, 'chains', st.chain_id) : null;
+      const uid = await queue('store.create', { name: st.name, chain_uid: chain });
+      return after((v) => storeOut(v, v.stores[uid]));
+    },
+    updateStore: async (id, patch) => {
+      const uid = await queue('store.update', patch, uidFor(engine.view, 'stores', id));
+      return after((v) => storeOut(v, v.stores[uid]));
+    },
+    deleteStore: async (id) => {
+      await queue('store.delete', {}, uidFor(engine.view, 'stores', id));
+    },
+    customiseStore: async (id) => {
+      const t = engine.view;
+      const st = t.stores[uidFor(t, 'stores', id)];
+      const copies = st.own_aisles || !st.chain_uid ? [] : storeAisles(t, st).map(() => randomUid());
+      const uid = await queue('store.customise', { aisle_uids: copies }, st.uid);
+      return after((v) => storeDetail(v, v.stores[uid]));
+    },
+    inheritStore: async (id) => {
+      const uid = await queue('store.inherit', {}, uidFor(engine.view, 'stores', id));
+      return after((v) => storeDetail(v, v.stores[uid]));
+    },
+    createAisle: async (x) => {
+      const t = engine.view;
+      const uid = await queue('aisle.create', {
+        chain_uid: x.chain_id != null ? uidFor(t, 'chains', x.chain_id) : null,
+        store_uid: x.store_id != null ? uidFor(t, 'stores', x.store_id) : null,
+        name: x.name,
+        categories: x.categories ?? [],
+      });
+      return after((v) => aisleOut(v, v.aisles[uid]));
+    },
+    updateAisle: async (id, x) => {
+      const uid = await queue('aisle.update', x, uidFor(engine.view, 'aisles', id));
+      return after((v) => aisleOut(v, v.aisles[uid]));
+    },
+    deleteAisle: async (id) => {
+      await queue('aisle.delete', {}, uidFor(engine.view, 'aisles', id));
+    },
+    orderAisles: async (ids) => {
+      const t = engine.view;
+      const uids = ids.map((id) => uidFor(t, 'aisles', id));
+      await queue('aisle.order', { aisle_uids: uids }, uids[0]);
+      return after((v) => uids.map((u) => aisleOut(v, v.aisles[engine.shownAs(u)])));
+    },
+    placeItem: async (x) => {
+      const t = engine.view;
+      const uid = await queue('placement.set', {
+        chain_uid: x.chain_id != null ? uidFor(t, 'chains', x.chain_id) : null,
+        store_uid: x.store_id != null ? uidFor(t, 'stores', x.store_id) : null,
+        item: x.item,
+        aisle_name: x.aisle_name,
+      });
+      return after((v) => placementOut(v, v.placements[engine.shownAs(uid)]));
+    },
+    unplaceItem: async (id) => {
+      await queue('placement.delete', {}, uidFor(engine.view, 'placements', id));
+    },
+    brands: () => local((t) => Object.values(t.brands).sort((a, b) => compare(a.name.toLowerCase(), b.name.toLowerCase())).map((b) => brandOut(t, b)), online.brands),
+    createBrand: async (name) => {
+      const uid = await queue('brand.create', { name });
+      return after((v) => brandOut(v, v.brands[engine.shownAs(uid)]));
+    },
+    updateBrand: async (id, b) => {
+      const t = engine.view;
+      const data: ActionData['brand.update'] = {};
+      if (b.name !== undefined) data.name = b.name;
+      if (b.chain_ids !== undefined) data.chain_uids = b.chain_ids.map((c) => uidFor(t, 'chains', c));
+      const uid = await queue('brand.update', data, uidFor(t, 'brands', id));
+      return after((v) => brandOut(v, v.brands[uid]));
+    },
+    deleteBrand: async (id) => {
+      await queue('brand.delete', {}, uidFor(engine.view, 'brands', id));
+    },
+    rules: (q) =>
+      local(
+        (t) => {
+          const chain = q.chain_id != null ? uidFor(t, 'chains', q.chain_id) : undefined;
+          const store = q.store_id != null ? uidFor(t, 'stores', q.store_id) : undefined;
+          const product = q.product_id != null ? uidFor(t, 'products', q.product_id) : undefined;
+          return Object.values(t.rules)
+            .filter((r) => (chain === undefined || r.chain_uid === chain) && (store === undefined || r.store_uid === store)
+              && (product === undefined || r.product_uid === product))
+            .sort((a, b) => (a.id ?? 1e12) - (b.id ?? 1e12))
+            .map((r) => ruleOut(t, r));
+        },
+        () => online.rules(q),
+      ),
+    storeRules: (id) =>
+      local(
+        (t) => {
+          const st = t.stores[uidFor(t, 'stores', id)];
+          const rules = Object.values(t.rules);
+          return [
+            ...(st.chain_uid ? rules.filter((r) => r.chain_uid === st.chain_uid).map((r) => ({ ...ruleOut(t, r), from: 'chain' as const })) : []),
+            ...rules.filter((r) => r.store_uid === st.uid).map((r) => ({ ...ruleOut(t, r), from: 'store' as const })),
+          ];
+        },
+        () => online.storeRules(id),
+      ),
+    chainOnly: (id) => local((t) => onlyHere(t, uidFor(t, 'chains', id), null), () => online.chainOnly(id)),
+    storeOnly: (id) =>
+      local(
+        (t) => {
+          const st = t.stores[uidFor(t, 'stores', id)];
+          return onlyHere(t, st.chain_uid, st.uid);
+        },
+        () => online.storeOnly(id),
+      ),
 
     // Item types: read and changed offline. Suggestions need the server's matching, so they stay online.
     types: (q = '', withHidden = false) =>

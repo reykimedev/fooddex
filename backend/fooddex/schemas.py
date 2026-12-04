@@ -326,6 +326,24 @@ ACTION_TYPES = (
     "category.create",
     "category.update",
     "category.delete",
+    "chain.create",
+    "chain.update",
+    "chain.delete",
+    "store.create",
+    "store.update",
+    "store.delete",
+    "store.customise",
+    "store.inherit",
+    "aisle.create",
+    "aisle.update",
+    "aisle.delete",
+    "aisle.order",
+    "placement.set",
+    "placement.delete",
+    "brand.create",
+    "brand.update",
+    "brand.delete",
+    "list.stores",
     "rule.create",
     "rule.delete",
     "stock.update",
@@ -556,6 +574,54 @@ class RuleIn(In):
     type_id: int | None = None
     item: str | None = Field(default=None, min_length=1, max_length=160)
     off_tag: str | None = Field(default=None, max_length=120)
+
+
+# Stores edited offline (#258). Rows are named by uid; the action's uid is the row it is about.
+
+
+class SyncChainCreate(ChainIn):
+    pass
+
+
+class SyncStoreCreate(In):
+    name: str = Field(min_length=1, max_length=80)
+    chain_uid: Uid | None = None
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+
+
+class SyncStoreCustomise(In):
+    """The uids the phone gave the copies of the chain's aisles, in walking order."""
+
+    aisle_uids: list[Uid] = Field(default_factory=list, max_length=100)
+
+
+class SyncAisleCreate(In):
+    chain_uid: Uid | None = None
+    store_uid: Uid | None = None
+    name: str = Field(min_length=1, max_length=60)
+    categories: list[str] = Field(default_factory=list, max_length=50)
+
+
+class SyncAisleOrder(In):
+    aisle_uids: list[Uid] = Field(min_length=1, max_length=100)
+
+
+class SyncPlacementSet(In):
+    chain_uid: Uid | None = None
+    store_uid: Uid | None = None
+    item: str = Field(min_length=1, max_length=160)
+    aisle_name: str = Field(min_length=1, max_length=60)
+
+
+class SyncBrandUpdate(In):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    # The chains its products are sold at; [] means anywhere.
+    chain_uids: list[Uid] | None = Field(default=None, max_length=50)
+
+
+class SyncListStores(In):
+    store_uids: list[Uid] = Field(max_length=50)
 
 
 class SyncHistoryRate(In):
