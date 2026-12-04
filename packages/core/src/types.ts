@@ -133,6 +133,8 @@ export const Aisle = z.object({
   name: z.string(),
   position: z.number(),
   categories: z.array(z.string()),
+  /** The household's item tags found in this section ("BBQ"); a server from before has none. */
+  tags: z.array(z.string()).default([]),
 });
 export type Aisle = z.infer<typeof Aisle>;
 

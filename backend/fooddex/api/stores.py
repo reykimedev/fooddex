@@ -38,6 +38,22 @@ def _take_categories(s, aisle: Aisle, categories: list[str]) -> None:
     aisle.categories = cats
 
 
+def _take_tags(s, aisle: Aisle, tags: list[str]) -> None:
+    """Like categories, a tag sits in one aisle per store (any case): moving it here removes it from the others."""
+    kept: list[str] = []
+    keys: set[str] = set()
+    for t in (t.strip() for t in tags):
+        if t and t.casefold() not in keys:
+            kept.append(t)
+            keys.add(t.casefold())
+    for other in s.scalars(
+        select(Aisle).where(_owner_filter(Aisle, aisle.chain_id, aisle.store_id), Aisle.id != aisle.id)
+    ):
+        if any(t.casefold() in keys for t in other.tags or []):
+            other.tags = [t for t in other.tags if t.casefold() not in keys]
+    aisle.tags = kept
+
+
 # Chains and branches
 
 
@@ -157,7 +173,15 @@ def customise_store(sid: int):
         if st.own_aisles or st.chain_id is None:
             return get_store(sid)
         for a in services.store_aisles(s, st):
-            s.add(Aisle(store_id=st.id, name=a.name, position=a.position, categories=list(a.categories or [])))
+            s.add(
+                Aisle(
+                    store_id=st.id,
+                    name=a.name,
+                    position=a.position,
+                    categories=list(a.categories or []),
+                    tags=list(a.tags or []),
+                )
+            )
         st.own_aisles = True
     return get_store(sid)
 
@@ -188,6 +212,7 @@ def create_aisle():
         s.add(a)
         s.flush()
         _take_categories(s, a, data.categories)
+        _take_tags(s, a, data.tags)
         return jsonify(serialize.aisle(a)), 201
 
 
@@ -200,6 +225,8 @@ def update_aisle(aid: int):
             a.name = data.name
         if data.categories is not None:
             _take_categories(s, a, data.categories)
+        if data.tags is not None:
+            _take_tags(s, a, data.tags)
         return jsonify(serialize.aisle(a))
 
 
