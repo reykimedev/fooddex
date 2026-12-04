@@ -1,0 +1,18 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- DownloadManager tells the app here when an update download ends, also with the app closed. -->
+    <receiver android:name="dev.reykime.fooddex.downloads.DownloadDoneReceiver" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.DOWNLOAD_COMPLETE" />
+      </intent-filter>
+    </receiver>
+    <!-- Hands the checked APK to Android's installer. -->
+    <provider
+      android:name="dev.reykime.fooddex.downloads.DownloadsFileProvider"
+      android:authorities="${applicationId}.fooddexdownloads"
+      android:exported="false"
+      android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/fooddex_downloads_paths" />
+    </provider>
+  </application>
+</manifest>

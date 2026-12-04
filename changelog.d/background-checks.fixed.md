@@ -1,1 +1,1 @@
-Reminders and news of a new app build now come with the app closed too, not only while it is open.
+Reminders and news of a new app build now come with the app closed too, not only while it is open. App updates download through Android's own downloader, so a download keeps going when you leave the app, and a notification says when the build is checked and ready to install.
