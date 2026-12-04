@@ -154,24 +154,59 @@ function AddRow({ placeholder, onAdd }: { placeholder: string; onAdd: (name: str
   );
 }
 
-/** One aisle in the editor: its number, name and categories, and the up and down arrows. */
-function AisleRow({ aisle: a, n, onOpen, onUp, onDown, onHold, lifted }: {
-  aisle: Aisle; n: number; onOpen?: () => void; onUp?: () => void; onDown?: () => void; onHold?: () => void; lifted?: boolean;
+/** One aisle in the editor: its number, name and categories, and the handle to drag it by. */
+function AisleRow({ aisle: a, n, onOpen, onUp, onDown, onHold, grip, lifted }: {
+  aisle: Aisle; n: number; onOpen?: () => void; onUp?: () => void; onDown?: () => void; onHold?: () => void; grip?: Grip; lifted?: boolean;
 }) {
   const { t } = useTranslation();
   return (
     <View style={[s.row, { minHeight: 56, borderTopWidth: n && !lifted ? 1 : 0, borderColor: dark.line }]}>
       <Text style={{ color: dark.faint, width: 22 }}>{n + 1}</Text>
-      <Pressable onPress={onOpen} onLongPress={onHold} delayLongPress={350} style={{ flex: 1 }} accessibilityRole="button"
-        accessibilityHint={onHold ? t('stores.holdToDrag') : undefined}>
+      <Pressable onPress={onOpen} onLongPress={onHold} delayLongPress={350} style={{ flex: 1 }} accessibilityRole="button">
         <Text style={s.text}>{a.name}</Text>
         <Text style={s.muted} numberOfLines={1}>{a.categories.length ? a.categories.join(', ') : t('stores.tapToAdd')}</Text>
       </Pressable>
-      <IconButton glyph="up" label={t('stores.up')} size={36} onPress={onUp} />
-      <IconButton glyph="down" label={t('stores.down')} size={36} onPress={onDown} />
+      <DragHandle label={t('stores.dragHandle', { name: a.name })} lifted={lifted} grip={grip} onUp={onUp} onDown={onDown} />
     </View>
   );
 }
+
+/**
+ * The grip on the right of a section (#269): press it and drag at once, no hold needed. Up and down stay
+ * as accessibility actions, for TalkBack and the keyboard.
+ */
+function DragHandle({ label, lifted, grip, onUp, onDown }: {
+  label: string; lifted?: boolean; grip?: Grip; onUp?: () => void; onDown?: () => void;
+}) {
+  const { t } = useTranslation();
+  const latest = useRef(grip);
+  useEffect(() => { latest.current = grip; });
+  // The handle answers the touch itself, so the drag starts on the first move; finger and mouse alike.
+  // eslint-disable-next-line react-hooks/refs -- the handlers read the ref only during a gesture, never while rendering
+  const [pan] = useState(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => !!latest.current,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderGrant: () => latest.current?.start(),
+    onPanResponderMove: (_e, g) => latest.current?.move(g.dy),
+    onPanResponderRelease: (_e, g) => latest.current?.end(g.dy),
+    onPanResponderTerminate: () => latest.current?.cancel(),
+  }));
+  const dot = { width: 4, height: 4, borderRadius: 2, backgroundColor: lifted ? accents.mint : dark.muted };
+  return (
+    <View {...(grip ? pan.panHandlers : {})} accessible accessibilityRole="adjustable" accessibilityLabel={label}
+      accessibilityActions={[{ name: 'increment', label: t('stores.up') }, { name: 'decrement', label: t('stores.down') }]}
+      onAccessibilityAction={(e) => (e.nativeEvent.actionName === 'increment' ? onUp?.() : onDown?.())}
+      style={{ width: 44, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: radii.button,
+        backgroundColor: lifted ? dark.ground : 'transparent', cursor: 'grab', userSelect: 'none', touchAction: 'none' } as object}>
+      <View style={{ flexDirection: 'row', gap: 4 }}>
+        {[0, 1].map((c) => <View key={c} style={{ gap: 4 }}>{[0, 1, 2].map((r) => <View key={r} style={dot} />)}</View>)}
+      </View>
+    </View>
+  );
+}
+
+/** What a handle tells the list while it is dragged. */
+type Grip = { start: () => void; move: (dy: number) => void; end: (dy: number) => void; cancel: () => void };
 
 /** The held aisle, drawn over the list where the finger has it, and a line where it will land. */
 function DragGhost({ aisles, drag, box }: { aisles: Aisle[]; drag: { from: number; dy: number }; box: (i: number) => RowBox | undefined }) {
@@ -293,41 +328,46 @@ export function StoreScreen({ id }: { id: number }) {
 type Owner = { chain_id: number } | { store_id: number };
 
 /**
- * Long-press an aisle and drag it up or down to put it in a new place (the arrows still work, and are
- * what a browser mouse and TalkBack use). The page stops scrolling while a row is held.
+ * Press an aisle's handle (or hold its row) and drag it up or down to put it in a new place; TalkBack moves
+ * it with the handle's up and down actions. The page stops scrolling while a row is held.
  */
 function useAisleDrag(count: number, onDrop: (from: number, to: number) => void, onDragging?: (on: boolean) => void) {
   const boxes = useRef<(RowBox | undefined)[]>([]);
   const [drag, setDrag] = useState<{ from: number; dy: number } | null>(null);
-  const dragRef = useRef<{ from: number; moved: boolean } | null>(null);
+  const dragRef = useRef<{ from: number; moved: boolean; by: 'row' | 'handle' } | null>(null);
   const latest = useRef({ onDrop, onDragging, count });
   useEffect(() => { latest.current = { onDrop, onDragging, count }; });
   const stop = () => { dragRef.current = null; setDrag(null); latest.current.onDragging?.(false); };
+  const follow = (dy: number) => { const d = dragRef.current; if (d) setDrag({ from: d.from, dy }); };
+  const drop = (dy: number) => {
+    const d = dragRef.current;
+    if (d) {
+      const to = dropIndex(boxes.current.slice(0, latest.current.count), d.from, dy);
+      if (to !== d.from) latest.current.onDrop(d.from, to);
+    }
+    stop();
+  };
+  const hold = (i: number, by: 'row' | 'handle') => { dragRef.current = { from: i, moved: false, by }; setDrag({ from: i, dy: 0 }); latest.current.onDragging?.(true); };
   // eslint-disable-next-line react-hooks/refs -- the handlers read the refs only during a gesture, never while rendering
   const [pan] = useState(() => PanResponder.create({
     // Once a row is held, the card takes the moves before the row, its swipe or the page can.
-    onMoveShouldSetPanResponderCapture: () => dragRef.current !== null,
+    // A handle keeps its own drag (Grip), so the card leaves that one alone.
+    onMoveShouldSetPanResponderCapture: () => dragRef.current?.by === 'row',
     onPanResponderTerminationRequest: () => false,
     onPanResponderGrant: () => { if (dragRef.current) dragRef.current.moved = true; },
-    onPanResponderMove: (_e, g) => { const d = dragRef.current; if (d) setDrag({ from: d.from, dy: g.dy }); },
-    onPanResponderRelease: (_e, g) => {
-      const d = dragRef.current;
-      if (d) {
-        const to = dropIndex(boxes.current.slice(0, latest.current.count), d.from, g.dy);
-        if (to !== d.from) latest.current.onDrop(d.from, to);
-      }
-      stop();
-    },
+    onPanResponderMove: (_e, g) => follow(g.dy),
+    onPanResponderRelease: (_e, g) => drop(g.dy),
     onPanResponderTerminate: stop,
   }));
   // Let go without moving: the row goes back to normal. The touch end reaches the card whoever holds the touch.
-  const letGo = () => { if (dragRef.current && !dragRef.current.moved) stop(); };
+  const letGo = () => { const d = dragRef.current; if (d && d.by === 'row' && !d.moved) stop(); };
   return {
     drag,
     card: { ...pan.panHandlers, onTouchEnd: letGo, onTouchCancel: letGo },
     measure: (i: number) => (e: { nativeEvent: { layout: RowBox } }) => { boxes.current[i] = { y: e.nativeEvent.layout.y, height: e.nativeEvent.layout.height }; },
     box: (i: number) => boxes.current[i],
-    hold: (i: number) => { dragRef.current = { from: i, moved: false }; setDrag({ from: i, dy: 0 }); latest.current.onDragging?.(true); },
+    hold: (i: number) => hold(i, 'row'),
+    grip: (i: number): Grip => ({ start: () => hold(i, 'handle'), move: follow, end: drop, cancel: stop }),
   };
 }
 
@@ -367,7 +407,7 @@ function AislesEditor({ owner, aisles: given, onDragging }: { owner: Owner; aisl
             <View key={a.id} onLayout={drag.measure(i)} style={{ opacity: drag.drag?.from === i ? 0.3 : 1 }}>
               <SwipeRow left={{ label: t('stores.deleteAisle'), glyph: 'trash', colour: swipeColours.remove, run: () => setOpen(a) }}>
                 <AisleRow aisle={a} n={i} onOpen={() => setOpen(a)} onUp={() => move(i, -1)} onDown={() => move(i, 1)}
-                  onHold={() => drag.hold(i)} />
+                  onHold={() => drag.hold(i)} grip={drag.grip(i)} />
               </SwipeRow>
             </View>
           ))}
