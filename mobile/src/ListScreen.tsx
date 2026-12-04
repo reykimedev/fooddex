@@ -8,7 +8,7 @@ import * as Location from 'expo-location';
 import { createContext, useContext, useDeferredValue, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Animated, Easing, Keyboard, PanResponder, Platform, Pressable, RefreshControl, ScrollView, Share, TextInput, View } from 'react-native';
-import { api } from './api';
+import { api, onWeb } from './api';
 import { storage } from './storage';
 import { useManualRefresh } from './refresh';
 import { CardShortcut } from './CardsScreen';
@@ -623,9 +623,10 @@ function AddPanel({ list, text, onAdded, onClearText, onEdit, onClose, products:
   const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
   // A pull down from the top slides the panel away and closes adding; further down it scrolls as usual.
   const pull = usePullSlide(onClose);
-  // The household's products are loaded already: matched here, they show at once. Only a catalog cut off
-  // at its 1000 asks the server for each search, and keeps the last answer on screen while it does.
-  const capped = catalog.length >= 1000;
+  // The household's products are loaded already: matched here, they show at once. The phone has all of
+  // them (#257); only the web's list from the server stops at 1000, so there a search asks the server
+  // and keeps the last answer on screen while it does.
+  const capped = onWeb && catalog.length >= 1000;
   const searched = useQuery({ queryKey: ['products', q], queryFn: () => api.products(q), enabled: !!q && capped, placeholderData: keepPreviousData });
   const found = useMemo(() => (capped ? searched.data ?? [] : searchProducts(catalog, q)), [capped, searched.data, catalog, q]);
   const overview = useQuery({ queryKey: ['overview'], queryFn: api.overview });
