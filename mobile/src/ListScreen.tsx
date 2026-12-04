@@ -1,5 +1,5 @@
 import {
-  accents, ApiError, brand, browseByCategory, type Aisle, categoryColour, categoryLook, type CategoryLook, dark, entryLook, formatPrice, itemIcon, listText, matchLevel, nearbyStores, productLook, radii, rankWithLevel, searchProducts, typeLook, suggestIcon, type Colour, type ItemType, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
+  accents, ApiError, brand, browseByCategory, type Aisle, categoryColour, categoryLook, type CategoryLook, dark, entryLook, formatPrice, itemIcon, listText, matchLevel, nearbyStores, productLook, radii, rankWithLevel, searchProducts, typeLook, suggestIcon, tileFill, type Colour, type ItemType, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
   groupItems, groupTag, groupTagNames, LIST_GROUPINGS, type ListGrouping, type Placement, suggestSection,
 } from '@fooddex/core';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -509,20 +509,24 @@ function EntryTile({ entry: e, icon, colour, sub, corner, badge, hint, fresh, di
 }) {
   const { t } = useTranslation();
   return (
-    <TileView tile={{ key: String(e.id), name: e.name, icon, colour, sub, corner, badge }} done={e.done} fresh={fresh} dim={dim}
+    <TileView tile={{ key: String(e.id), name: e.name, icon, colour, sub, corner, badge }} done={e.done} fresh={fresh} dim={dim} filled={!dim}
       onPress={onPress} onLongPress={onLongPress} onRemove={onRemove} removeLabel={t('list.removeItem', { name: e.name })} editLabel={t('list.editItem', { name: e.name })}
       role="checkbox" checked={e.done} hint={hint} wrap />
   );
 }
 
-function TileView({ tile, done, dashed, plus, onList, fresh, dim, onPress, onLongPress, onRemove, removeLabel, editLabel, role = 'button', checked, hint, wrap }: {
+function TileView({ tile, done, dashed, plus, onList, fresh, dim, filled, onPress, onLongPress, onRemove, removeLabel, editLabel, role = 'button', checked, hint, wrap }: {
   tile: Tile; done?: boolean; dashed?: boolean; plus?: boolean; onList?: boolean; fresh?: boolean; dim?: boolean; onPress: () => void; onLongPress?: () => void;
   onRemove?: () => void; removeLabel?: string; editLabel?: string; role?: 'button' | 'checkbox'; checked?: boolean; hint?: string;
   /** A tile on the list: the whole name on as many lines as it needs. */
   wrap?: boolean;
+  /** Still to buy: the whole tile in its section colour, with a deep shade of it for the icon. */
+  filled?: boolean;
 }) {
   const { first, last } = useContext(Corners);
-  const fg = done ? dark.faint : dark.text;
+  const fill = filled && !done && !dashed ? tileFill(tile.colour) : null;
+  const fg = done ? dark.faint : fill ? fill.text : dark.text;
+  const glyph = fill ? `${fill.text}8C` : dark.muted;
   // In a browser, holding is hard with a mouse and impossible with a keyboard (#105): a right-click
   // does the same, and a small edit button is there to click or tab to.
   const rightClick = onLongPress && Platform.OS === 'web'
@@ -540,9 +544,10 @@ function TileView({ tile, done, dashed, plus, onList, fresh, dim, onPress, onLon
         paddingTop: 26, paddingBottom: 12, paddingHorizontal: 5,
         borderTopLeftRadius: first ? r : 0, borderBottomLeftRadius: first ? r : 0, borderTopRightRadius: last ? r : 0, borderBottomRightRadius: last ? r : 0,
         // Filled, with the section colour in the icon and a line along the bottom. Bought: an outline only.
-        backgroundColor: done || dashed ? 'transparent' : dark.surface,
+        // To buy: the whole tile in the section colour instead.
+        backgroundColor: done || dashed ? 'transparent' : fill ? fill.fill : dark.surface,
         borderWidth: fresh ? 1.5 : done || dashed ? 1 : 0, borderStyle: done || dashed ? 'dashed' : 'solid',
-        borderColor: fresh ? accents.mint : dark.lineStrong,
+        borderColor: fresh ? (fill ? dark.text : accents.mint) : dark.lineStrong,
         opacity: pressed ? 0.7 : onList ? 0.5 : dim ? 0.6 : 1,
       })}>
       {(plus || onList) && (
@@ -554,14 +559,14 @@ function TileView({ tile, done, dashed, plus, onList, fresh, dim, onPress, onLon
       {onRemove && !done && (
         <Pressable onPress={onRemove} hitSlop={8} accessibilityRole="button" accessibilityLabel={removeLabel}
           style={{ position: 'absolute', top: 2, left: 2, width: 22, height: 22, borderRadius: radii.badge, alignItems: 'center', justifyContent: 'center' }}>
-          <Glyph name="close" size={14} color={dark.muted} />
+          <Glyph name="close" size={14} color={glyph} />
         </Pressable>
       )}
       {editButton && (
         <Pressable onPress={onLongPress} hitSlop={6} accessibilityRole="button" accessibilityLabel={editLabel}
           style={({ pressed }) => ({ position: 'absolute', top: 2, right: 2, width: 22, height: 22, borderRadius: radii.badge,
             alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? dark.line : 'transparent' })}>
-          <Glyph name="edit" size={13} color={dark.muted} />
+          <Glyph name="edit" size={13} color={glyph} />
         </Pressable>
       )}
       {(!!tile.badge || !!corner) && !done && (
@@ -573,15 +578,15 @@ function TileView({ tile, done, dashed, plus, onList, fresh, dim, onPress, onLon
           )}
           {!!corner && (
             <View style={{ flexShrink: 1, backgroundColor: dark.ground, borderRadius: radii.badge, paddingHorizontal: 5, paddingVertical: 1 }}>
-              <Text numberOfLines={1} style={{ color: dark.text, fontSize: 10, fontWeight: '600' }}>{corner}</Text>
+              <Text numberOfLines={1} style={{ color: fill && fill.text === dark.ink ? tile.colour : dark.text, fontSize: 10, fontWeight: '600' }}>{corner}</Text>
             </View>
           )}
         </View>
       )}
-      <Icon name={tile.icon} size={36} color={done ? dark.faint : tile.colour} />
+      <Icon name={tile.icon} size={36} color={done ? dark.faint : fill ? fill.icon : tile.colour} />
       <Text numberOfLines={wrap ? undefined : 2} style={{ color: fg, fontWeight: '600', fontSize: 12, lineHeight: 15, textAlign: 'center', textDecorationLine: done ? 'line-through' : 'none' }}>{tile.name}</Text>
-      {!!tile.sub && !done && <Text numberOfLines={1} style={{ color: dark.muted, fontSize: 11, textAlign: 'center' }}>{tile.sub}</Text>}
-      {!done && !dashed && <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 4, backgroundColor: tile.colour }} />}
+      {!!tile.sub && !done && <Text numberOfLines={1} style={{ color: fill ? fill.text : dark.muted, opacity: fill ? 0.75 : 1, fontSize: 11, textAlign: 'center' }}>{tile.sub}</Text>}
+      {!done && !dashed && !fill && <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 4, backgroundColor: tile.colour }} />}
     </Pressable>
   );
 }

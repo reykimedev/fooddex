@@ -24,6 +24,39 @@ export const accents: Record<Colour, string> = {
   grey: '#A9A89F',
 };
 
+/**
+ * Deep shades for icons on a filled shopping-list tile: forest green, brown, navy, wine, plum, teal.
+ * `green` tiles are dark, so their icon is light instead.
+ */
+export const accentsDeep: Record<Colour, string> = {
+  mint: '#0A4D10',
+  lilac: '#33236E',
+  butter: '#4A3412',
+  sky: '#14385E',
+  rose: '#6A1A2E',
+  aqua: '#08494A',
+  green: '#C3E4C6',
+  grey: '#3A3B36',
+};
+
+function mixHex(a: string, b: string, t: number): string {
+  const parse = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const x = parse(a);
+  const y = parse(b);
+  return `#${x.map((v, i) => Math.round(v * (1 - t) + y[i] * t).toString(16).padStart(2, '0')).join('')}`;
+}
+
+/**
+ * A shopping-list tile filled with its section colour (70% colour on the dark surface), with a deep
+ * shade of that colour for the icon and dark text. Takes the accent's hex, as the list passes it.
+ */
+export function tileFill(colour: string): { fill: string; icon: string; text: string } {
+  const key = (Object.keys(accents) as Colour[]).find((k) => accents[k].toLowerCase() === colour.toLowerCase());
+  const fill = mixHex(dark.surface, colour, 0.7);
+  if (key === 'green') return { fill, icon: accentsDeep.green, text: dark.text };
+  return { fill, icon: key ? accentsDeep[key] : mixHex(colour, dark.ink, 0.6), text: dark.ink };
+}
+
 export const dark = {
   ground: '#1F201D',
   bar: '#151613', // header and dock
