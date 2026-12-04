@@ -1,0 +1,1 @@
+Search shows the best matches first everywhere: an exact name comes before names that start with it, an item's German and English names both count, accents don't matter ("kase" finds Käse), and favourites and what you have at home lead among equal matches. Search now runs on the phone, so it works offline.

@@ -34,11 +34,12 @@ test('one shared compare per language, sorting as the language does', () => {
   assert.deepEqual(['Zwiebeln', 'Äpfel', 'Birnen'].sort(collator('de')), ['Äpfel', 'Birnen', 'Zwiebeln']);
 });
 
-test('product search: name, brand or item name, names that start with it first', () => {
+test('product search: name or item name in either language, then brand, best match first', () => {
   const p = (id: number, name: string, brand: string | null = null, type_name_en: string | null = null) =>
     ({ id, name, brand, type_name_de: null, type_name_en });
   const products = [p(1, 'Vollmilch', 'Emmi'), p(2, 'Milchschokolade'), p(3, 'Drink', null, 'Milk'), p(4, 'Bread', 'Milano')];
-  assert.deepEqual(searchProducts(products, 'mil').map((x) => x.id), [2, 1, 3, 4]);
+  // Names (and item names) that start with it, A to Z; then a name containing it; then the brand.
+  assert.deepEqual(searchProducts(products, 'mil').map((x) => x.id), [3, 2, 1, 4]);
   assert.deepEqual(searchProducts(products, 'emmi').map((x) => x.id), [1]);
   assert.deepEqual(searchProducts(products, '  '), []);
   assert.equal(searchProducts(products, 'mil', 2).length, 2);
