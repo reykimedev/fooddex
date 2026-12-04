@@ -1,0 +1,1 @@
+A store's page is split into tabs: Sections, Items, Sold here and Details, so each part is one tap away instead of at the bottom of a long page. A branch that follows its chain links straight to the chain's sections, and a chain lists its branches.

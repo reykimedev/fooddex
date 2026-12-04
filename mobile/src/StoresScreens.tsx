@@ -9,7 +9,7 @@ import { CatalogPicker } from './CatalogPicker';
 import { dropIndex, moveTo, type RowBox } from './dragOrder';
 import { useNav } from './nav';
 import { SwipeRow, swipeColours } from './SwipeRow';
-import { BackHeader, Button, Card, Check, Choice, Empty, Field, Glyph, IconButton, Note, s, SectionTitle, Sheet, Text } from './ui';
+import { BackHeader, Button, Card, Check, Choice, Empty, Field, Glyph, IconButton, Note, s, SectionTitle, Segmented, Sheet, Text } from './ui';
 
 /** All chains with their branches, and stores without a chain. */
 export function StoresScreen() {
@@ -192,28 +192,64 @@ function DragGhost({ aisles, drag, box }: { aisles: Aisle[]; drag: { from: numbe
   );
 }
 
+/** The parts of a chain's or branch's page, one tab each (#271), so nothing hides at the bottom of a long page. */
+type StoreTab = 'sections' | 'items' | 'sold' | 'settings';
+
+function StoreTabs({ tab, onChange, items }: { tab: StoreTab; onChange: (t: StoreTab) => void; items: number }) {
+  const { t } = useTranslation();
+  return (
+    <Segmented value={tab} onChange={onChange} style={{ marginTop: 12 }}
+      options={[['sections', t('stores.tabSections')], ['items', t('stores.tabItems'), items || undefined], ['sold', t('stores.tabSold')], ['settings', t('stores.tabSettings')]]} />
+  );
+}
+
 /** A chain's aisles, which every branch follows unless it has its own. */
 export function ChainScreen({ id }: { id: number }) {
   const { t } = useTranslation();
+  const nav = useNav();
   const chains = useQuery({ queryKey: ['chains'], queryFn: api.chains });
   const aisles = useQuery({ queryKey: ['chain-aisles', id], queryFn: () => api.chainAisles(id) });
   const chain = chains.data?.chains.find((c) => c.id === id);
+  const [tab, setTab] = useState<StoreTab>('sections');
   const [dragging, setDragging] = useState(false); // the page holds still while an aisle is dragged
   return (
     <View style={s.screen}>
-      <BackHeader title={chain?.name ?? '…'} kicker={t('stores.chainKicker')} />
+      <BackHeader title={chain?.name ?? '…'} kicker={t('stores.chainKicker')}>
+        <StoreTabs tab={tab} onChange={setTab} items={aisles.data?.placements.length ?? 0} />
+      </BackHeader>
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" scrollEnabled={!dragging}>
-        <Text style={s.muted}>{t('stores.chainHint')}</Text>
-        {aisles.data && <AislesEditor owner={{ chain_id: id }} aisles={aisles.data.aisles} onDragging={setDragging} />}
-        {aisles.data && <Placements owner={{ chain_id: id }} aisles={aisles.data.aisles} placements={aisles.data.placements} inherited={[]} />}
-        {chain && <OnlyHereCard chainId={id} />}
-        {chain && <ChainSettings chain={chain} />}
+        {tab === 'sections' && (
+          <>
+            <Text style={s.muted}>{t('stores.chainHint')}</Text>
+            {aisles.data && <AislesEditor owner={{ chain_id: id }} aisles={aisles.data.aisles} onDragging={setDragging} />}
+          </>
+        )}
+        {tab === 'items' && aisles.data && <Placements owner={{ chain_id: id }} aisles={aisles.data.aisles} placements={aisles.data.placements} inherited={[]} />}
+        {tab === 'sold' && chain && (
+          <>
+            <OnlyHereCard chainId={id} />
+            <NotSold chain={chain} />
+          </>
+        )}
+        {tab === 'settings' && chain && (
+          <>
+            <SectionTitle>{t('stores.branches')}</SectionTitle>
+            <Card style={{ gap: 0, paddingVertical: 4 }}>
+              {chain.stores.map((st, n) => (
+                <Row key={st.id} title={st.name} first={n === 0} pin={st.latitude != null}
+                  sub={st.own_aisles ? t('stores.ownAisles') : t('stores.followsChain', { chain: chain.name })} onPress={() => nav.go({ name: 'store', id: st.id })} />
+              ))}
+              {!chain.stores.length && <Text style={[s.muted, { paddingVertical: 12 }]}>{t('stores.noBranches')}</Text>}
+            </Card>
+            <ChainWebsite chain={chain} />
+          </>
+        )}
       </ScrollView>
     </View>
   );
 }
 
-/** One branch (mockup "Sort"): its walking order, location, and items in other aisles. */
+/** One branch (mockup "Sort"): its walking order, items in other sections, where things are sold, and its place. */
 export function StoreScreen({ id }: { id: number }) {
   const { t } = useTranslation();
   const nav = useNav();
@@ -240,15 +276,24 @@ export function StoreScreen({ id }: { id: number }) {
   const remove = useMutation({ mutationFn: () => api.deleteStore(id), onSuccess: () => { refresh(); nav.back(); } });
   const st = store.data;
   const own = st?.aisles_from === 'store';
+  const [tab, setTab] = useState<StoreTab>('sections');
   const [dragging, setDragging] = useState(false); // the page holds still while an aisle is dragged
 
   return (
     <View style={s.screen}>
-      <BackHeader title={st?.label ?? '…'} kicker={st ? (own ? t('stores.ownAisles') : t('stores.followsChain', { chain: st.chain_name })) : undefined} />
+      <BackHeader title={st?.label ?? '…'} kicker={st ? (own ? t('stores.ownAisles') : t('stores.followsChain', { chain: st.chain_name })) : undefined}>
+        <StoreTabs tab={tab} onChange={setTab} items={st?.placements.length ?? 0} />
+      </BackHeader>
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" scrollEnabled={!dragging}>
-        {st && (
+        {st && tab === 'sections' && (
           <>
-            <Text style={s.muted}>{t('stores.orderIntro')}</Text>
+            {st.chain_id ? (
+              <Card style={{ gap: 8 }}>
+                <Text style={s.muted}>{own ? t('stores.ownHint', { chain: st.chain_name }) : t('stores.followHint', { chain: st.chain_name })}</Text>
+                {!own && <Button kind="outline" small label={t('stores.editChain', { chain: st.chain_name })} onPress={() => nav.go({ name: 'chain', id: st.chain_id! })} />}
+                <Button kind="outline" small label={own ? t('stores.inherit') : t('stores.customise')} onPress={() => (own ? inherit.mutate() : customise.mutate())} />
+              </Card>
+            ) : <Text style={s.muted}>{t('stores.orderIntro')}</Text>}
             {own ? <AislesEditor owner={{ store_id: id }} aisles={st.aisles} onDragging={setDragging} /> : (
               <Card style={{ gap: 0, paddingVertical: 4 }}>
                 {st.aisles.map((a, n) => (
@@ -263,25 +308,26 @@ export function StoreScreen({ id }: { id: number }) {
                 {st.aisles.length === 0 && <Text style={[s.muted, { paddingVertical: 12 }]}>{t('stores.noAisles')}</Text>}
               </Card>
             )}
+          </>
+        )}
+        {st && tab === 'items' && (
+          <Placements owner={{ store_id: id }} aisles={st.aisles} placements={st.placements} inherited={st.chain_placements} chainName={st.chain_name} />
+        )}
+        {st && tab === 'sold' && (
+          <>
+            <OnlyHereCard storeId={id} chainName={st.chain_name} />
+            <BranchRules storeId={id} chainName={st.chain_name} />
+          </>
+        )}
+        {st && tab === 'settings' && (
+          <>
             <Card style={{ gap: 0, paddingVertical: 4 }}>
               <Check label={t('stores.pickHere')} value={st.latitude != null}
                 sub={locating === 'failed' ? t('stores.locationFailed') : st.latitude != null ? t('stores.locationSet') : t('stores.noLocation')}
                 onChange={(v) => (v ? locate() : clearLocation.mutate())} />
-              {st.chain_id && (
-                <>
-                  <View style={s.divider} />
-                  <Pressable onPress={() => (own ? inherit.mutate() : customise.mutate())} style={[s.row, { minHeight: 52, justifyContent: 'space-between' }]}>
-                    <Text style={{ fontSize: 15, fontWeight: '500' }}>{own ? t('stores.inherit') : t('stores.customise')}</Text>
-                    <Text style={{ color: dark.muted }}>{st.chain_name}</Text>
-                  </Pressable>
-                </>
-              )}
             </Card>
             {locating === 'busy' && <Note>{t('stores.locating')}</Note>}
             <AddressSearch storeId={id} address={st.address ?? null} />
-            <Placements owner={{ store_id: id }} aisles={st.aisles} placements={st.placements} inherited={st.chain_placements} chainName={st.chain_name} />
-            <OnlyHereCard storeId={id} chainName={st.chain_name} />
-            <BranchRules storeId={id} chainName={st.chain_name} />
             <Button kind="danger" icon="trash" label={t('stores.delete')} onPress={() => remove.mutate()} />
           </>
         )}
@@ -529,14 +575,13 @@ function BrandHereRow({ chainId }: { chainId: number }) {
 }
 
 /** The chain's website and the categories it doesn't sell; every branch follows them. */
-function ChainSettings({ chain }: { chain: Chain }) {
+/** Categories a chain doesn't sell (alcohol at Migros); every branch follows. */
+function NotSold({ chain }: { chain: Chain }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const tag = useTagName();
-  const [website, setWebsite] = useState(chain.website ?? '');
   const rules = useQuery({ queryKey: ['rules', 'chain', chain.id], queryFn: () => api.rules({ chain_id: chain.id }) });
   const refresh = () => qc.invalidateQueries();
-  const save = useMutation({ mutationFn: () => api.updateChain(chain.id, { website: website.trim() || null }), onSuccess: refresh });
   const drop = useMutation({ mutationFn: (rid: number) => api.deleteRule(rid), onSuccess: refresh });
   const noAlcohol = useMutation({
     mutationFn: async () => {
@@ -546,7 +591,6 @@ function ChainSettings({ chain }: { chain: Chain }) {
   });
   const never = (rules.data ?? []).filter((r) => r.kind === 'never');
   const hasAlcohol = never.some((r) => r.off_tag && ALCOHOL.includes(r.off_tag));
-  const valid = !website.trim() || website.trim().startsWith('https://');
   return (
     <>
       <SectionTitle>{t('stores.notSold')}</SectionTitle>
@@ -566,6 +610,19 @@ function ChainSettings({ chain }: { chain: Chain }) {
           </Pressable>
         )}
       </Card>
+    </>
+  );
+}
+
+/** The chain's shop on the web, for the list's link-out. */
+function ChainWebsite({ chain }: { chain: Chain }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [website, setWebsite] = useState(chain.website ?? '');
+  const save = useMutation({ mutationFn: () => api.updateChain(chain.id, { website: website.trim() || null }), onSuccess: () => qc.invalidateQueries() });
+  const valid = !website.trim() || website.trim().startsWith('https://');
+  return (
+    <>
       <SectionTitle>{t('stores.website')}</SectionTitle>
       <Field value={website} onChange={setWebsite} placeholder="https://" keyboard="url" hint={t('stores.websiteHint')} />
       <Button kind="outline" label={t('common.save')} disabled={!valid || website.trim() === (chain.website ?? '')} onPress={() => save.mutate()} />
