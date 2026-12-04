@@ -48,13 +48,14 @@ function mixHex(a: string, b: string, t: number): string {
 
 /**
  * A shopping-list tile filled with its section colour (70% colour on the dark surface), with a deep
- * shade of that colour for the icon and dark text. Takes the accent's hex, as the list passes it.
+ * shade of that colour for the icon and the name. Takes the accent's hex, as the list passes it.
  */
 export function tileFill(colour: string): { fill: string; icon: string; text: string } {
   const key = (Object.keys(accents) as Colour[]).find((k) => accents[k].toLowerCase() === colour.toLowerCase());
   const fill = mixHex(dark.surface, colour, 0.7);
-  if (key === 'green') return { fill, icon: accentsDeep.green, text: dark.text };
-  return { fill, icon: key ? accentsDeep[key] : mixHex(colour, dark.ink, 0.6), text: dark.ink };
+  // The name takes the icon's deep shade too. A colour without one gets a darker mix of itself.
+  const deep = key ? accentsDeep[key] : mixHex(colour, dark.ink, 0.6);
+  return { fill, icon: deep, text: deep };
 }
 
 export const dark = {

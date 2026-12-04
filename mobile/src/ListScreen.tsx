@@ -578,7 +578,7 @@ function TileView({ tile, done, dashed, plus, onList, fresh, dim, filled, onPres
           )}
           {!!corner && (
             <View style={{ flexShrink: 1, backgroundColor: dark.ground, borderRadius: radii.badge, paddingHorizontal: 5, paddingVertical: 1 }}>
-              <Text numberOfLines={1} style={{ color: fill && fill.text === dark.ink ? tile.colour : dark.text, fontSize: 10, fontWeight: '600' }}>{corner}</Text>
+              <Text numberOfLines={1} style={{ color: fill && tile.colour !== accents.green ? tile.colour : dark.text, fontSize: 10, fontWeight: '600' }}>{corner}</Text>
             </View>
           )}
         </View>
