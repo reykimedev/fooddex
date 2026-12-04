@@ -345,6 +345,21 @@ test('the scanner finds codes on the phone first and does not wait for a server 
   assert.deepEqual(asked, []);
 });
 
+test('the phone hands out every product, not only the first 1000 (#257)', async () => {
+  const { createOfflineClient } = await import('./sync/local.ts');
+  const server = fakeServer((t) => {
+    for (let i = 0; i < 1200; i++) {
+      t.products[`p${i}`] = { uid: `p${i}`, id: i + 1, name: `Product ${String(i).padStart(4, '0')}`, barcode: null, brand: null, category: 'Other', icon: null, colour: null, min_stock: 0, list_uid: null, source: 'manual' };
+    }
+  });
+  const engine = new SyncEngine({ storage: memoryStorage(), transport: server, newUid: uid });
+  const unreachable = new Proxy({}, { get: () => () => Promise.reject(new TypeError('Network request failed')) });
+  const api = createOfflineClient(unreachable as never, engine);
+  await engine.sync();
+  assert.equal((await api.products()).length, 1200);
+  assert.equal((await api.products('product 11')).length, 50); // a search is still cut short
+});
+
 test('a copy from an app without the history tables pulls everything once (#256)', async () => {
   const storage = memoryStorage();
   const { history: _h, ratings: _r, ...older } = emptyTables();

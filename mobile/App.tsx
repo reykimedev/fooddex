@@ -1,10 +1,9 @@
 import { SpaceGrotesk_400Regular, SpaceGrotesk_500Medium, SpaceGrotesk_600SemiBold, SpaceGrotesk_700Bold, useFonts } from '@expo-google-fonts/space-grotesk';
-import { accents, brand, dark, radii, resources, watchChanges } from '@fooddex/core';
+import { accents, brand, dark, radii, watchChanges } from '@fooddex/core';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { StatusBar } from 'expo-status-bar';
-import i18n from 'i18next';
 import { useEffect, useState } from 'react';
-import { initReactI18next, useTranslation } from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 import { AppState, Pressable, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, engine, loadSession, onWeb } from './src/api';
@@ -18,6 +17,7 @@ import { LoginScreen } from './src/LoginScreen';
 import { NavProvider, tabOf, useNav, type Route, type Tab } from './src/nav';
 import { CheckScreen, PlaceScreen } from './src/PlaceScreen';
 import { ScanScreen } from './src/ScanScreen';
+import './src/startI18n';
 import { SyncBar } from './src/SyncBar';
 import { useUpdateNotices } from './src/updates';
 import { CatalogScreen, TypeScreen } from './src/TypeScreen';
@@ -28,8 +28,6 @@ import { CardsScreen } from './src/CardsScreen';
 import { BrandsScreen, ChainScreen, StoreScreen, StoresScreen } from './src/StoresScreens';
 import { AboveKeyboard, Glyph, SheetHost, Text, useKeyboardHeight, useWide, type Glyph as G } from './src/ui';
 
-const lng = Intl.DateTimeFormat().resolvedOptions().locale.startsWith('de') ? 'de' : 'en';
-i18n.use(initReactI18next).init({ resources, lng, fallbackLng: 'en', interpolation: { escapeValue: false } });
 const queries = new QueryClient({ defaultOptions: { queries: { retry: 1, staleTime: 5_000 } } });
 
 export default function App() {

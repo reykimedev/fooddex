@@ -11,45 +11,28 @@ import { storage } from './storage';
 /**
  * Reminders as Android notifications (#47). There is no push service: the phone asks the household
  * server what to show (`/api/reminders/notify`) and shows it itself, as local notifications. It asks
- * when the app opens or comes back, and in the background about every 15 minutes (Android's WorkManager
- * decides the exact time, and may wait longer when the battery is low). Offline or signed out: nothing.
- *
- * The background check once hung the app at launch: R8 in release builds stripped WorkManager's
- * constructors (expo#52173). `app.json` keeps them (`extraProguardRules`), and the task always ends
- * within TASK_LIMIT_MS (expo#49422: a task that never ends blocks the next ones).
+ * when the app opens or comes back, and in the background about every 15 minutes (`background.ts`;
+ * Android's WorkManager decides the exact time, and may wait longer when the battery is low).
+ * Offline or signed out: nothing.
  */
-const TASK = 'fooddex-reminders';
-const TASK_LIMIT_MS = 25_000;
+/** Kept from the first version, so phones that registered it keep the same task. */
+export const BACKGROUND_TASK = 'fooddex-reminders';
 const CHANNEL = 'reminders';
 
 export const notificationsSupported = true;
 
-// At load time, so a failure here would stop the whole app from starting: reminders go quiet instead.
+// The one handler for every notification the app shows while it is open, at load time, so a failure
+// here would stop the whole app from starting: notifications go quiet instead. Update notices (they
+// carry `action`) go in the list only, as the Updates card shows the same; reminders also show a banner.
 try {
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
+    handleNotification: async (n) => {
+      const update = typeof n.request.content.data?.action === 'string';
+      return { shouldShowBanner: !update, shouldShowList: true, shouldPlaySound: !update, shouldSetBadge: false };
+    },
   });
 } catch (e) {
-  console.warn('[reminders] notifications unavailable', e);
-}
-
-// Defined at the top of the bundle, so Android can run it with the app closed. Kept apart from the
-// handler above, so one failing doesn't take the other with it.
-try {
-  TaskManager.defineTask(TASK, async () => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<'late'>((done) => { timer = setTimeout(() => done('late'), TASK_LIMIT_MS); });
-    try {
-      const r = await Promise.race([checkReminders(), late]);
-      return r === 'late' ? BackgroundTask.BackgroundTaskResult.Failed : BackgroundTask.BackgroundTaskResult.Success;
-    } catch {
-      return BackgroundTask.BackgroundTaskResult.Failed;
-    } finally {
-      clearTimeout(timer);
-    }
-  });
-} catch (e) {
-  console.warn('[reminders] background check unavailable', e);
+  console.warn('[notifications] unavailable', e);
 }
 
 async function channel(): Promise<void> {
@@ -80,9 +63,9 @@ export function openNotificationSettings(): void {
 }
 
 /** Registers the background check once. Never throws: without it, reminders still come on app open. */
-async function startBackgroundCheck(): Promise<void> {
+export async function startBackgroundCheck(): Promise<void> {
   try {
-    if (!(await TaskManager.isTaskRegisteredAsync(TASK))) await BackgroundTask.registerTaskAsync(TASK, { minimumInterval: 15 });
+    if (!(await TaskManager.isTaskRegisteredAsync(BACKGROUND_TASK))) await BackgroundTask.registerTaskAsync(BACKGROUND_TASK, { minimumInterval: 15 });
   } catch (e) {
     console.warn('[reminders] background check not registered', e);
   }
