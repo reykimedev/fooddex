@@ -1,12 +1,20 @@
 /// <reference types="node" />
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pullFollow, pulledToClose, pushedToOpen, swipeDirection } from './pullToClose.ts';
+import { gripReleasedToClose, pullFollow, pulledToClose, pushedToOpen, swipeDirection } from './pullToClose.ts';
 
 test('a long pull down at the top closes', () => {
   assert.equal(pulledToClose({ startOffset: 0, endOffset: 0, startY: 200, endY: 300 }), true);
   // iOS lets the list bounce past its top.
   assert.equal(pulledToClose({ startOffset: 0, endOffset: -40, startY: 200, endY: 300 }), true);
+});
+
+test('a drag on the grip closes when far enough down or flicked', () => {
+  assert.equal(gripReleasedToClose(90, 0), true);
+  assert.equal(gripReleasedToClose(30, 0.8), true); // a quick flick
+  assert.equal(gripReleasedToClose(30, 0.1), false); // slow and short: springs back
+  assert.equal(gripReleasedToClose(5, 2), false); // a tap that twitched
+  assert.equal(gripReleasedToClose(-100, 0), false); // up
 });
 
 test('the panel follows a pull down only while its list is at the top', () => {

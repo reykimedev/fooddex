@@ -730,10 +730,14 @@ function AddPanel({ list, text, onAdded, onClearText, onEdit, onClose, products:
   });
   if (!ready) return null;
   return (
-    <Animated.ScrollView style={[{ flexGrow: 0, flexShrink: 1, maxHeight: '67%', backgroundColor: dark.bar, borderTopLeftRadius: radii.bar, borderTopRightRadius: radii.bar, borderTopWidth: 1, borderColor: dark.line }, pull.style]}
-      contentContainerStyle={[s.content, { paddingTop: 10, paddingBottom: 24 }]} keyboardShouldPersistTaps="handled" {...pull.props}>
-      {/* The grip says it can be pulled down to close, as on a sheet. */}
-      <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: dark.lineStrong }} />
+    <Animated.View style={[{ flexGrow: 0, flexShrink: 1, maxHeight: '67%', backgroundColor: dark.bar, borderTopLeftRadius: radii.bar, borderTopRightRadius: radii.bar, borderTopWidth: 1, borderColor: dark.line }, pull.style]}>
+      {/* The grip says it can be pulled down to close, as on a sheet. It stays above the list and a pull on it
+          always closes, also when the list below can scroll (#281). */}
+      <View {...pull.grip}
+        style={{ alignItems: 'center', paddingTop: 10, paddingBottom: 12, touchAction: 'none' } as object}>
+        <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: dark.lineStrong }} />
+      </View>
+      <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={[s.content, { paddingTop: 0, paddingBottom: 24 }]} keyboardShouldPersistTaps="handled" {...pull.props}>
       {!!q && (
         <>
           <Text style={label}>{t('list.matches').toUpperCase()}</Text>
@@ -789,7 +793,8 @@ function AddPanel({ list, text, onAdded, onClearText, onEdit, onClose, products:
           })}
         </View>
       )}
-    </Animated.ScrollView>
+      </ScrollView>
+    </Animated.View>
   );
 }
 

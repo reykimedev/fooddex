@@ -384,7 +384,12 @@ function SheetFrame({ onClose, children }: { onClose: () => void; children: Reac
           ? { flexGrow: 0, width: '100%', maxWidth: 520, backgroundColor: dark.surface, borderRadius: radii.bar }
           : [{ flexGrow: 0, backgroundColor: dark.surface, borderTopLeftRadius: radii.bar, borderTopRightRadius: radii.bar }, pull.style]}
         contentContainerStyle={wide ? { padding: 22, gap: 14 } : { padding: 18, paddingBottom: 18 + (keyboard ? 0 : insets.bottom), gap: 14 }}>
-        {!wide && <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: dark.lineStrong }} />}
+        {/* The grip holds a pull itself, so it closes the sheet also when its content can scroll (#281). */}
+        {!wide && (
+          <View {...pull.grip} style={{ alignItems: 'center', paddingTop: 18, paddingBottom: 10, marginTop: -18, marginBottom: -10, touchAction: 'none' } as object}>
+            <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: dark.lineStrong }} />
+          </View>
+        )}
         {children}
       </Animated.ScrollView>
       </SheetListCtx.Provider>

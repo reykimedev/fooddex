@@ -10,6 +10,14 @@ export function pulledToClose(gesture: { startOffset: number; endOffset: number;
 }
 
 /**
+ * A drag on a sheet's grip (#281) closes it when let go far enough down, or after a quick flick down.
+ * The grip holds the gesture itself, so no list scroll position plays a part. `vy` is points per ms.
+ */
+export function gripReleasedToClose(dy: number, vy: number): boolean {
+  return dy >= PULL_TO_CLOSE || (dy >= SWIPE / 2 && vy >= 0.5);
+}
+
+/**
  * How far a panel follows the finger during a pull down: the pull itself while the list is at the top,
  * and nothing once the list has scrolled (then the pull just scrolls it back up).
  */
