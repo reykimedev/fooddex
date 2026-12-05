@@ -50,7 +50,7 @@ class CardPatch(BaseModel):
     _n = field_validator("number")(_number)
 
 
-def _check(fmt: str, number: str) -> None:
+def check_number(fmt: str, number: str) -> None:
     if fmt == "ean13" and not re.fullmatch(r"\d{13}", number):
         raise ApiError(422, "invalid", "An EAN-13 card number has 13 digits")
 
@@ -87,7 +87,7 @@ def list_cards():
 @api.post("/cards")
 def create_card():
     data = body(CardIn)
-    _check(data.format, data.number)
+    check_number(data.format, data.number)
     with db().session() as s:
         if data.chain_id is not None:
             s.get(StoreChain, data.chain_id) or _raise(not_found("Chain"))
@@ -108,7 +108,7 @@ def update_card(cid: int):
         for k, v in fields.items():
             if v is not None or k == "chain_id":
                 setattr(c, k, v)
-        _check(c.format, c.number)
+        check_number(c.format, c.number)
         s.flush()
         return jsonify(_out(c))
 

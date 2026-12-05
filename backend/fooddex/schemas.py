@@ -350,6 +350,9 @@ ACTION_TYPES = (
     "price.delete",
     "reminder.dismiss",
     "reminder.settings",
+    "card.create",
+    "card.update",
+    "card.delete",
     "rule.create",
     "rule.delete",
     "stock.update",
@@ -667,6 +670,32 @@ class SyncReminderSettings(In):
     quiet_until: Annotated[str, Field(pattern=_HM)] | None = None
     digest_at: Annotated[str, Field(pattern=_HM)] | None = None
     user_id: int | None = None
+
+
+_CARD_NUMBER = r"^[\x20-\x7e]+$"  # what a till scanner reads back: printable ASCII
+CardFormat = Literal["ean13", "code128", "qr"]
+
+
+class SyncCardCreate(In):
+    """A store card added offline (#261). The action's uid is the card's; who adds it owns it."""
+
+    name: str = Field(min_length=1, max_length=80)
+    number: Annotated[str, AfterValidator(str.strip), Field(min_length=1, max_length=80, pattern=_CARD_NUMBER)]
+    format: CardFormat = "code128"
+    chain_uid: Uid | None = None
+    shared: bool = False
+
+
+class SyncCardUpdate(In):
+    """Only who added a card changes it; fields left out stay, chain_uid takes null."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    number: (
+        Annotated[str, AfterValidator(str.strip), Field(min_length=1, max_length=80, pattern=_CARD_NUMBER)] | None
+    ) = None
+    format: CardFormat | None = None
+    chain_uid: Uid | None = None
+    shared: bool | None = None
 
 
 class SyncHistoryRate(In):
