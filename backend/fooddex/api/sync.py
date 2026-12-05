@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from fooddex import availability, categories, history, live, services, stores, sync
 from fooddex import schemas as sc
 from fooddex.api import api, body, db
+from fooddex.api.prices import new_price
 from fooddex.errors import ApiError
 from fooddex.models import (
     Aisle,
@@ -28,6 +29,7 @@ from fooddex.models import (
     ItemType,
     ListEntry,
     Place,
+    Price,
     Product,
     ShoppingList,
     StockItem,
@@ -248,6 +250,20 @@ def list_stores(s: Session, uid: str, data: dict) -> Result:
     d = sc.SyncListStores.model_validate(data)
     sl = _need(s, ShoppingList, uid)
     sl.stores = [st for u in dict.fromkeys(d.store_uids) if (st := _gone_ok(s, Store, u)) is not None]
+    return APPLIED
+
+
+# Prices seen in a store, added offline (#259)
+
+
+def price_add(s: Session, uid: str, data: dict) -> Result:
+    d = sc.SyncPriceAdd.model_validate(data)
+    if _exists(s, Price, uid):
+        return APPLIED
+    product = _need(s, Product, d.product_uid)
+    store = _need(s, Store, d.store_uid) if d.store_uid else None
+    chain = _need(s, StoreChain, d.chain_uid) if d.chain_uid else None
+    s.add(new_price(product.id, store, chain, d.amount_cents, d.seen_on, d.discounted, d.source, uid))
     return APPLIED
 
 
@@ -750,6 +766,8 @@ HANDLERS: dict[str, Callable[[Session, str, dict], Result]] = {
     "brand.update": brand_update,
     "brand.delete": _delete(Brand),
     "list.stores": list_stores,
+    "price.add": price_add,
+    "price.delete": _delete(Price),
     "rule.create": rule_create,
     "rule.delete": rule_delete,
     "stock.update": stock_update,

@@ -1,0 +1,40 @@
+"""prices sync: the household's own prices on the phones too (uid, rev, stamps), for offline use (#259)
+
+Revision ID: 0031
+Revises: 0030
+"""
+
+import uuid
+
+import sqlalchemy as sa
+from alembic import op
+
+revision = "0031"
+down_revision = "0030"
+branch_labels = None
+depends_on = None
+
+
+def upgrade() -> None:
+    conn = op.get_bind()
+    with op.batch_alter_table("prices") as b:
+        b.add_column(sa.Column("uid", sa.String(length=36), nullable=True))
+        b.add_column(sa.Column("rev", sa.Integer(), server_default="0", nullable=False))
+        b.add_column(sa.Column("stamps", sa.JSON(), server_default="{}", nullable=False))
+    # Prices from before get a uid now. An app without the prices table pulls everything once (engine.load).
+    t = sa.table("prices", sa.column("id", sa.Integer), sa.column("uid", sa.String))
+    for (row_id,) in conn.execute(sa.select(t.c.id)).all():
+        conn.execute(sa.update(t).where(t.c.id == row_id).values(uid=str(uuid.uuid4())))
+    with op.batch_alter_table("prices") as b:
+        b.alter_column("uid", existing_type=sa.String(length=36), nullable=False)
+        b.create_unique_constraint("uq_prices_uid", ["uid"])
+        b.create_index(b.f("ix_prices_rev"), ["rev"], unique=False)
+
+
+def downgrade() -> None:
+    with op.batch_alter_table("prices") as b:
+        b.drop_index(b.f("ix_prices_rev"))
+        b.drop_constraint("uq_prices_uid", type_="unique")
+        b.drop_column("stamps")
+        b.drop_column("rev")
+        b.drop_column("uid")

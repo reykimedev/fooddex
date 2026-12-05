@@ -530,7 +530,7 @@ class SyncAction(Owned, Base):
     applied_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
 
 
-class Price(Owned, Base):
+class Price(Synced, Base):
     """One price the household saw: an estimate, never a fixed price. Prices differ per store."""
 
     __tablename__ = "prices"

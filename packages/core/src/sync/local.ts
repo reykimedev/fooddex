@@ -25,11 +25,12 @@ import type {
 import type { HistoryEntry, ProductRating } from '../history.ts';
 import { collator } from '../listLook.ts';
 import { openedUseBy, useBy } from '../opened.ts';
-import { offDetails } from '../types.ts';
+import { offDetails, type OpenPrice, type Price, type ProductPrices } from '../types.ts';
 import type { ActionData, ActionType } from './actions.ts';
-import { randomUid, type SyncEngine } from './engine.ts';
+import { randomUid, type SyncEngine, type SyncStorage } from './engine.ts';
+import { estimates, listTotal, storeMatch, typePrices, type Estimates } from './prices.ts';
 import { averageStars, buyAgain, historyOfProduct, historyRows, ratingsOf, similarInHistory } from './history.ts';
-import type { AisleRow, BrandRow, CategoryRow, ChainRow, EntryRow, HistoryRow, ListRow, PlaceRow, PlacementRow, ProductRow, RuleRow, StockRow, StoreRow, TableName, Tables, TypeRow } from './rows.ts';
+import type { AisleRow, BrandRow, CategoryRow, ChainRow, EntryRow, HistoryRow, ListRow, PlaceRow, PlacementRow, PriceRow, ProductRow, RuleRow, StockRow, StoreRow, TableName, Tables, TypeRow } from './rows.ts';
 import { sortEntries, storeAisles } from './sorting.ts';
 
 /**
@@ -76,7 +77,13 @@ export type OfflineOptions = {
   today?: () => Date;
   /** Who is signed in on this phone (remembered, so also offline): for "my rating" and never-buy by. */
   me?: () => Promise<{ id: number; display_name: string } | null>;
+  /** Where the phone keeps Open Prices answers the server gave (#259); without it they are kept in memory only. */
+  keep?: SyncStorage;
 };
+
+const OPEN_PRICES_KEY = 'fooddex.openPrices.v1';
+/** Barcodes whose Open Prices answers are kept; the oldest asked go first. */
+const OPEN_PRICES_KEPT = 2000;
 
 /**
  * The same client the screens already use, answered from the phone's copy (SyncEngine.view).
@@ -455,6 +462,52 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     return after((v) => checkOut(v, v.products[uid], me?.id ?? null));
   };
 
+  // Open Prices answers the server gave, by barcode, newest asked last (#259).
+  let openPrices: Record<string, OpenPrice[]> | null = null;
+  const openLoaded = async () => {
+    if (!openPrices) {
+      try {
+        openPrices = JSON.parse((await opts.keep?.get(OPEN_PRICES_KEY)) ?? '{}') as Record<string, OpenPrice[]>;
+      } catch {
+        openPrices = {};
+      }
+    }
+    return openPrices;
+  };
+  const keepOpenPrices = async (barcode: string, rows: OpenPrice[]) => {
+    const all = await openLoaded();
+    delete all[barcode];
+    all[barcode] = rows;
+    const codes = Object.keys(all);
+    for (const old of codes.slice(0, Math.max(0, codes.length - OPEN_PRICES_KEPT))) delete all[old];
+    await opts.keep?.set(OPEN_PRICES_KEY, JSON.stringify(all)).catch(() => undefined);
+  };
+  const openOf = (all: Record<string, OpenPrice[]>) => (p: ProductRow) => (p.barcode ? all[p.barcode] ?? [] : []);
+  const now = () => (opts.today ?? (() => new Date()))();
+  const priceOut = (t: Tables, p: PriceRow): Price => ({
+    id: idOf(p)!,
+    product_id: idOf(t.products[p.product_uid])!,
+    store_id: idOf(p.store_uid ? t.stores[p.store_uid] : null),
+    chain_id: idOf(p.chain_uid ? t.chains[p.chain_uid] : null),
+    amount_cents: p.amount_cents,
+    currency: p.currency,
+    seen_on: p.seen_on,
+    discounted: p.discounted,
+    source: p.source,
+  });
+  const pricesOut = (t: Tables, p: ProductRow, e: Estimates): ProductPrices => ({
+    product_id: idOf(p)!,
+    estimate: e.estimate,
+    estimates: e.estimates.map(({ store_uid, chain_uid, ...rest }) => ({
+      ...rest,
+      store_id: idOf(store_uid ? t.stores[store_uid] : null),
+      chain_id: idOf(chain_uid ? t.chains[chain_uid] : null),
+    })),
+    prices: e.prices.map((x) => priceOut(t, x)),
+    open_prices: e.open_prices,
+    attribution: e.attribution,
+  });
+
   return {
     ...online,
 
@@ -808,6 +861,80 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
         },
         () => online.chainAisles(id),
       ),
+    // Prices (#259): the household's own from the copy, Open Prices as the server last gave them.
+    productPrices: async (id) => {
+      const t = await view();
+      if (!t) return online.productPrices(id);
+      const p = t.products[uidFor(t, 'products', id)];
+      if (p.barcode && id > 0 && engine.status.online !== false) {
+        // The server asks Open Prices (at most once a week); the answer is kept for offline.
+        try {
+          await keepOpenPrices(p.barcode, (await online.productPrices(id)).open_prices);
+        } catch {
+          // offline or not there yet: what is kept
+        }
+      }
+      const v = engine.view;
+      const product = v.products[engine.shownAs(p.uid)] ?? p;
+      return pricesOut(v, product, estimates(v, product, openOf(await openLoaded())(product), now()));
+    },
+    addPrice: async (productId, x) => {
+      const t = engine.view;
+      const uid = await queue('price.add', {
+        product_uid: uidFor(t, 'products', productId),
+        store_uid: x.store_id != null ? uidFor(t, 'stores', x.store_id) : null,
+        chain_uid: x.chain_id != null ? uidFor(t, 'chains', x.chain_id) : null,
+        amount_cents: x.amount_cents,
+        seen_on: x.seen_on,
+        discounted: x.discounted,
+        source: x.source,
+      });
+      return after((v) => priceOut(v, v.prices[uid]));
+    },
+    deletePrice: async (id) => {
+      await queue('price.delete', {}, uidFor(engine.view, 'prices', id));
+    },
+    typePrices: async (typeId) => {
+      const all = await openLoaded();
+      return local(
+        (t) => {
+          const x = t.types[uidFor(t, 'types', typeId)];
+          const rows = typePrices(t, x.uid, openOf(all), now()).map((r) => ({ product_id: idOf(r.product)!, name: r.product.name, ...r.est }));
+          return {
+            type_id: typeId,
+            min_cents: rows[0]?.amount_cents ?? null,
+            max_cents: rows[rows.length - 1]?.amount_cents ?? null,
+            currency: 'CHF',
+            preferred_product_id: idOf(x.preferred_product_uid ? t.products[x.preferred_product_uid] : null),
+            products: rows,
+          };
+        },
+        () => online.typePrices(typeId),
+      );
+    },
+    listTotal: async (listId, storeId) => {
+      const all = await openLoaded();
+      return local(
+        (t) => {
+          const store = storeId ? t.stores[uidFor(t, 'stores', storeId)] : null;
+          return { list_id: listId, store_id: storeId ?? null, currency: 'CHF', ...listTotal(t, uidFor(t, 'lists', listId), store, openOf(all), now()) };
+        },
+        () => online.listTotal(listId, storeId),
+      );
+    },
+    storeMatch: (storeId, listId) =>
+      local(
+        (t) =>
+          storeMatch(t, t.stores[uidFor(t, 'stores', storeId)], listId ? uidFor(t, 'lists', listId) : null, now()).map((m) => ({
+            product: productOut(t, m.product),
+            reason: m.reason,
+            aisle_id: idOf(m.aisle_uid ? t.aisles[m.aisle_uid] : null),
+            aisle: m.aisle,
+            amount_cents: m.price?.amount_cents ?? null,
+          })),
+        () => online.storeMatch(storeId, listId),
+      ),
+
     // Stores, chains, aisles and brands are changed offline too (#258), as queued actions.
     setListStores: async (listId, storeIds) => {
       const t = engine.view;
