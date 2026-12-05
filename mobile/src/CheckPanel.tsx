@@ -8,6 +8,7 @@ import { api } from './api';
 import { ItemLook, lookColour } from './ItemLook';
 import { AddPhoto } from './NewProduct';
 import { useNav } from './nav';
+import { putOnList } from './toList';
 import { Button, Chip, Field, Glyph, Icon, IconButton, Note, s, Text } from './ui';
 
 const STAR = 'M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z';
@@ -58,7 +59,9 @@ export function CheckPanel({ productId, initial, onClose }: { productId: number;
   });
   const never = useMutation({ mutationFn: (v: boolean) => api.setNeverBuy(productId, v), onSuccess: after });
   const add = useMutation({ mutationFn: () => api.addToHistory(productId), onSuccess: after });
-  const error = rate.error ?? never.error ?? add.error ?? q.error;
+  // None left at home? Put it on the shopping list right from here (#280).
+  const toList = useMutation({ mutationFn: () => putOnList(productId), onSuccess: () => qc.invalidateQueries({ queryKey: ['list'] }) });
+  const error = rate.error ?? never.error ?? add.error ?? toList.error ?? q.error;
 
   if (!h) return <Text style={s.muted}>…</Text>;
   const p = h.product;
@@ -102,6 +105,8 @@ export function CheckPanel({ productId, initial, onClose }: { productId: number;
           ].filter(Boolean).join(' · ') || (h.in_history ? '' : t('history.notInHistory'))}
         </Text>
         {!h.in_history && <Button icon="plus" label={t('history.add')} disabled={add.isPending} onPress={() => add.mutate()} />}
+        <Button kind="outline" icon={toList.isSuccess ? 'check' : 'list'} label={toList.isSuccess ? t('history.onList') : t('history.toList')}
+          disabled={toList.isPending || toList.isSuccess} onPress={() => toList.mutate()} />
       </View>
 
       <View style={{ gap: 8 }}>

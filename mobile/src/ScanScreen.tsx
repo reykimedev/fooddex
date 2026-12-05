@@ -16,6 +16,7 @@ import { usePullSlide } from './PullToClose';
 import { PULL_TO_CLOSE } from './pullToClose';
 import { ScanHistoryList, useScanHistory } from './ScanHistory';
 import { storage } from './storage';
+import { putOnList } from './toList';
 import { isSideways, tabAfterSwipe, tabFollow, upOrDown } from './swipeRules';
 import { slideTabs, springBack } from './tabSwipe';
 import { FillPicker } from './StockSheet';
@@ -25,7 +26,8 @@ import { Button, Choice, Field, Glyph, Icon, IconButton, Note, s, Stepper, Text,
 type Mode = 'add' | 'use' | 'label' | 'check';
 type Tab = 'items' | 'check';
 const tabs: Tab[] = ['items', 'check'];
-type Action = 'add' | 'use';
+// `list`: put the product on the shopping list (#280). The choice stays for the next scan.
+type Action = 'add' | 'use' | 'list';
 type Found =
   | { kind: 'product'; product: Product; source: 'local' | 'open_food_facts'; code: string }
   // `offline`: the server is not reachable, so Open Food Facts was not asked (#237).
@@ -48,9 +50,9 @@ const LOOKUP_PATIENCE_MS = 10_000;
 const OFF_FROM_PHONE = process.env.EXPO_PUBLIC_FOODDEX_OFF !== 'off';
 
 /**
- * Camera scanner (mockup "Scan"). "Items" scans products and then asks what to do: add or use up.
+ * Camera scanner (mockup "Scan"). "Items" scans products and then asks what to do: add, use up or put on the list.
  * "Check" scans or searches a product to see whether it is at home, what the household thought of it and
- * whether it is on never buy; it never adds anything. In both, a Fooddex label (our QR code, one per place
+ * whether it is on never buy; it adds nothing to stock, but can put the product on the shopping list. In both, a Fooddex label (our QR code, one per place
  * or box) opens its place or box; other codes are not linked as labels (#185). The tabs sit at the bottom,
  * in thumb reach, and a sideways swipe over the camera switches them.
  */
@@ -490,6 +492,10 @@ function FoundPanel({ product, source, action, onAction, placeId, onDone, onCanc
 
   const act = useMutation({
     mutationFn: async () => {
+      if (action === 'list') {
+        await putOnList(product.id);
+        return t('scan.listed', { name: product.name });
+      }
       if (action === 'use') {
         let left = qty;
         let added = null;
@@ -535,7 +541,7 @@ function FoundPanel({ product, source, action, onAction, placeId, onDone, onCanc
       </View>
       <AddPhoto product={product} />
       <ShareOff product={product} />
-      <Segmented value={action} onChange={onAction} options={[['add', t('scan.mode.add')], ['use', t('scan.mode.use')]] as [Action, string][]} />
+      <Segmented value={action} onChange={onAction} options={[['add', t('scan.mode.add')], ['use', t('scan.mode.use')], ['list', t('scan.mode.list')]] as [Action, string][]} />
       {action === 'add' && (
         <>
           <Choice label={t('scan.location')} value={target} onChange={setWhere} options={placeOptions} />
@@ -545,11 +551,15 @@ function FoundPanel({ product, source, action, onAction, placeId, onDone, onCanc
         </>
       )}
       {action === 'use' && have <= 0 && <Note tone="butter">{t('scan.nothingToUse')}</Note>}
-      <View style={[s.row, { justifyContent: 'space-between' }]}>
-        <Stepper value={qty} onMinus={() => setQty((n) => Math.max(1, n - 1))} onPlus={() => setQty((n) => n + 1)} />
-        <Button label={action === 'use' ? t('scan.useN', { count: qty }) : t('scan.addN', { count: qty })} style={{ flex: 1, marginLeft: 14 }}
-          disabled={act.isPending || (action === 'use' ? have <= 0 : !addReady)} onPress={() => act.mutate()} />
-      </View>
+      {action === 'list' ? (
+        <Button icon="list" label={t('scan.putOnList')} disabled={act.isPending} onPress={() => act.mutate()} />
+      ) : (
+        <View style={[s.row, { justifyContent: 'space-between' }]}>
+          <Stepper value={qty} onMinus={() => setQty((n) => Math.max(1, n - 1))} onPlus={() => setQty((n) => n + 1)} />
+          <Button label={action === 'use' ? t('scan.useN', { count: qty }) : t('scan.addN', { count: qty })} style={{ flex: 1, marginLeft: 14 }}
+            disabled={act.isPending || (action === 'use' ? have <= 0 : !addReady)} onPress={() => act.mutate()} />
+        </View>
+      )}
       {act.error && <Note tone="rose">{act.error instanceof ApiError ? act.error.message : t('common.error')}</Note>}
       <Text style={s.muted}>{t('scan.keepScanning')}</Text>
     </Sheet>

@@ -1066,15 +1066,20 @@ function CheckSheet({ open, list, onClose }: { open: boolean; list: ListDetail; 
         </View>
       )}
       {verdict && (
-        <View style={{ flexDirection: 'row', gap: 8 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {verdict.tone === 'rose' && (
-            <Button kind="outline" label={t('list.checkAnyway')} style={{ flex: 1 }} onPress={() => { tick(verdict.entry); next(); }} />
+            <Button kind="outline" label={t('list.checkAnyway')} style={{ flexGrow: 1, flexBasis: 140 }} onPress={() => { tick(verdict.entry); next(); }} />
+          )}
+          {/* At home, scanning what ran out (#280): onto the list, not ticked off. */}
+          {verdict.tone === 'butter' && (
+            <Button kind="outline" label={t('list.checkAddOnly')} style={{ flexGrow: 1, flexBasis: 140 }} disabled={add.isPending}
+              onPress={() => add.mutate({ name: verdict.scanned.name, category: verdict.scanned.category, product_id: verdict.scanned.id }, { onSuccess: next })} />
           )}
           {verdict.tone === 'butter' && (
-            <Button kind="outline" label={t('list.checkAdd')} style={{ flex: 1 }}
+            <Button kind="outline" label={t('list.checkAdd')} style={{ flexGrow: 1, flexBasis: 140 }}
               onPress={() => add.mutate({ name: verdict.scanned.name, category: verdict.scanned.category, product_id: verdict.scanned.id }, { onSuccess: (e) => { tick(e); next(); } })} />
           )}
-          <Button label={t('list.checkNext')} style={{ flex: 1 }} onPress={next} />
+          <Button label={t('list.checkNext')} style={{ flexGrow: 1, flexBasis: 140 }} onPress={next} />
         </View>
       )}
       <Button kind="quiet" label={t('common.done')} onPress={close} />
