@@ -250,6 +250,10 @@ export const User = z.object({
 });
 export type User = z.infer<typeof User>;
 
+/** The household a member belongs to; one server can hold many. */
+export const Household = z.object({ id: z.number(), name: z.string() });
+export type Household = z.infer<typeof Household>;
+
 export const SignedIn = z.object({ user: User, token: z.string().nullable() });
 export type SignedIn = z.infer<typeof SignedIn>;
 

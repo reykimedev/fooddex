@@ -20,7 +20,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from fooddex import households
 from fooddex.api import api, body, db, settings
 from fooddex.errors import ApiError
-from fooddex.models import AuthSession, Invite, User
+from fooddex.models import AuthSession, Household, Invite, User
 from fooddex.schemas import In
 
 COOKIE = "fooddex_session"
@@ -266,6 +266,29 @@ def revoke_session(session_id: int):
             raise ApiError(404, "not_found", "No such device")
         s.delete(sess)
     return "", 204
+
+
+class HouseholdIn(In):
+    name: str = Field(min_length=1, max_length=80)
+
+
+@api.get("/auth/household")
+def household():
+    with db().session() as s:
+        h = s.get(Household, g.household_id)
+        return jsonify(id=h.id, name=h.name)
+
+
+@api.patch("/auth/household")
+def rename_household():
+    """Owner only: the household's name, shown in settings."""
+    if g.user["role"] != "owner":
+        raise ApiError(403, "forbidden", "Only the owner can rename the household")
+    data = body(HouseholdIn)
+    with db().session() as s:
+        h = s.get(Household, g.household_id)
+        h.name = data.name.strip() or h.name
+        return jsonify(id=h.id, name=h.name)
 
 
 @api.get("/auth/members")

@@ -52,3 +52,23 @@ def test_signups_per_address_are_limited(open_app):
     c = browser(open_app)
     codes = [c.post("/api/auth/signup", json={**NEW, "username": f"user{i}"}).status_code for i in range(7)]
     assert codes[:5] == [201] * 5 and codes[5:] == [429, 429]
+
+
+def test_owner_names_the_household(client):
+    assert client.get("/api/auth/household").get_json()["name"] == "Home"
+    r = client.patch("/api/auth/household", json={"name": "  Sunny flat "})
+    assert r.status_code == 200 and r.get_json()["name"] == "Sunny flat"
+    assert client.get("/api/auth/household").get_json()["name"] == "Sunny flat"
+
+
+def test_members_cannot_rename_the_household(client, app):
+    token = client.post("/api/auth/invites").get_json()["token"]
+    member = app.test_client()
+    member.environ_base["HTTP_X_FOODDEX"] = "1"
+    joined = member.post(
+        "/api/auth/accept",
+        json={"token": token, "username": "kid", "display_name": "Kid", "password": "long enough pw"},
+    )
+    assert joined.status_code == 201
+    assert member.get("/api/auth/household").get_json()["name"] == "Home"
+    assert member.patch("/api/auth/household", json={"name": "Mine"}).status_code == 403
