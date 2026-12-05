@@ -4,7 +4,7 @@ what a chain or branch alone has, and the address search for branches (fooddex.a
 from flask import jsonify, request
 from sqlalchemy import func, select
 
-from fooddex import availability, geocode, schemas, serialize
+from fooddex import availability, geocode, schemas, serialize, stores
 from fooddex.api import api, body, db, settings
 from fooddex.api.inventory import _raise
 from fooddex.errors import ApiError, not_found
@@ -54,16 +54,9 @@ def update_brand(bid: int):
         if data.name is not None:
             b.name = data.name
         if data.chain_ids is not None:
-            want = set(data.chain_ids)
-            for cid in want:
+            for cid in data.chain_ids:
                 s.get(StoreChain, cid) or _raise(not_found("Chain"))
-            for r in s.scalars(select(StoreRule).where(StoreRule.brand_id == bid, StoreRule.kind == "only")):
-                if r.store_id is None and r.chain_id not in want:
-                    s.delete(r)
-                else:
-                    want.discard(r.chain_id)  # type: ignore[arg-type]
-            for cid in sorted(want):
-                s.add(StoreRule(chain_id=cid, kind="only", brand_id=bid))
+            stores.set_brand_chains(s, b, set(data.chain_ids))
         s.flush()
         return jsonify(serialize.brand(b, _brand_chains(s, bid)))
 

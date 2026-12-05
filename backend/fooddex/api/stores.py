@@ -3,7 +3,7 @@
 from flask import jsonify
 from sqlalchemy import select
 
-from fooddex import schemas, serialize, services
+from fooddex import schemas, serialize, services, stores
 from fooddex.api import api, body, db
 from fooddex.api.inventory import _raise
 from fooddex.errors import ApiError, not_found
@@ -11,47 +11,10 @@ from fooddex.models import Aisle, ItemPlacement, Store, StoreChain
 
 
 def _owner(s, chain_id: int | None, store_id: int | None) -> tuple[int | None, int | None]:
-    """Aisles and placements belong to exactly one chain or one branch."""
-    if (chain_id is None) == (store_id is None):
-        raise ApiError(422, "invalid", "Give either chain_id or store_id")
-    if chain_id is not None:
-        s.get(StoreChain, chain_id) or _raise(not_found("Chain"))
-    else:
-        st = s.get(Store, store_id) or _raise(not_found("Store"))
-        if st.chain_id is not None and not st.own_aisles:
-            raise ApiError(409, "inherits", "This branch uses its chain's aisles. Customise it first.")
+    chain = (s.get(StoreChain, chain_id) or _raise(not_found("Chain"))) if chain_id is not None else None
+    store = (s.get(Store, store_id) or _raise(not_found("Store"))) if store_id is not None else None
+    stores.check_owner(chain, store)
     return chain_id, store_id
-
-
-def _owner_filter(model, chain_id, store_id):
-    return model.chain_id == chain_id if chain_id is not None else model.store_id == store_id
-
-
-def _take_categories(s, aisle: Aisle, categories: list[str]) -> None:
-    """A category sits in one aisle per store: moving it here removes it from the others."""
-    cats = list(dict.fromkeys(c.strip() for c in categories if c.strip()))
-    for other in s.scalars(
-        select(Aisle).where(_owner_filter(Aisle, aisle.chain_id, aisle.store_id), Aisle.id != aisle.id)
-    ):
-        if set(other.categories or []) & set(cats):
-            other.categories = [c for c in other.categories if c not in cats]
-    aisle.categories = cats
-
-
-def _take_tags(s, aisle: Aisle, tags: list[str]) -> None:
-    """Like categories, a tag sits in one aisle per store (any case): moving it here removes it from the others."""
-    kept: list[str] = []
-    keys: set[str] = set()
-    for t in (t.strip() for t in tags):
-        if t and t.casefold() not in keys:
-            kept.append(t)
-            keys.add(t.casefold())
-    for other in s.scalars(
-        select(Aisle).where(_owner_filter(Aisle, aisle.chain_id, aisle.store_id), Aisle.id != aisle.id)
-    ):
-        if any(t.casefold() in keys for t in other.tags or []):
-            other.tags = [t for t in other.tags if t.casefold() not in keys]
-    aisle.tags = kept
 
 
 # Chains and branches
@@ -170,19 +133,7 @@ def customise_store(sid: int):
     """Give a branch its own aisles, starting as a copy of the chain's. Chain item placements still apply."""
     with db().session() as s:
         st = s.get(Store, sid) or _raise(not_found("Store"))
-        if st.own_aisles or st.chain_id is None:
-            return get_store(sid)
-        for a in services.store_aisles(s, st):
-            s.add(
-                Aisle(
-                    store_id=st.id,
-                    name=a.name,
-                    position=a.position,
-                    categories=list(a.categories or []),
-                    tags=list(a.tags or []),
-                )
-            )
-        st.own_aisles = True
+        stores.customise(s, st)
     return get_store(sid)
 
 
@@ -191,11 +142,7 @@ def inherit_store(sid: int):
     """Back to the chain's aisles: the branch's own aisles are removed, its item placements kept."""
     with db().session() as s:
         st = s.get(Store, sid) or _raise(not_found("Store"))
-        if st.chain_id is None:
-            raise ApiError(409, "no_chain", "This store has no chain to follow")
-        for a in s.scalars(select(Aisle).where(Aisle.store_id == sid)):
-            s.delete(a)
-        st.own_aisles = False
+        stores.inherit(s, st)
     return get_store(sid)
 
 
@@ -207,12 +154,7 @@ def create_aisle():
     data = body(schemas.AisleIn)
     with db().session() as s:
         chain_id, store_id = _owner(s, data.chain_id, data.store_id)
-        last = s.scalars(select(Aisle.position).where(_owner_filter(Aisle, chain_id, store_id))).all()
-        a = Aisle(chain_id=chain_id, store_id=store_id, name=data.name, position=max(last, default=-1) + 1)
-        s.add(a)
-        s.flush()
-        _take_categories(s, a, data.categories)
-        _take_tags(s, a, data.tags)
+        a = stores.add_aisle(s, chain_id, store_id, data.name, data.categories, tags=data.tags)
         return jsonify(serialize.aisle(a)), 201
 
 
@@ -224,9 +166,9 @@ def update_aisle(aid: int):
         if data.name is not None:
             a.name = data.name
         if data.categories is not None:
-            _take_categories(s, a, data.categories)
+            stores.take_categories(s, a, data.categories)
         if data.tags is not None:
-            _take_tags(s, a, data.tags)
+            stores.take_tags(s, a, data.tags)
         return jsonify(serialize.aisle(a))
 
 
@@ -243,10 +185,7 @@ def order_aisles():
     data = body(schemas.AisleOrder)
     with db().session() as s:
         aisles = [s.get(Aisle, i) or _raise(not_found("Aisle")) for i in data.aisle_ids]
-        if len({(a.chain_id, a.store_id) for a in aisles}) != 1:
-            raise ApiError(422, "invalid", "Aisles from different stores")
-        for pos, a in enumerate(aisles):
-            a.position = pos
+        stores.order_aisles(aisles)
         return jsonify([serialize.aisle(a) for a in aisles])
 
 
@@ -264,17 +203,7 @@ def place_item():
             s.get(StoreChain, data.chain_id) or _raise(not_found("Chain"))
         else:
             s.get(Store, data.store_id) or _raise(not_found("Store"))
-        key = services.item_key(data.item)
-        p = s.scalar(
-            select(ItemPlacement).where(
-                _owner_filter(ItemPlacement, data.chain_id, data.store_id), ItemPlacement.item == key
-            )
-        )
-        if p:
-            p.aisle_name = data.aisle_name
-        else:
-            p = ItemPlacement(chain_id=data.chain_id, store_id=data.store_id, item=key, aisle_name=data.aisle_name)
-            s.add(p)
+        p, _ = stores.place(s, data.chain_id, data.store_id, data.item, data.aisle_name)
         s.flush()
         return jsonify(serialize.placement(p))
 

@@ -95,6 +95,8 @@ const GATEWAY_DOWN = new Set([502, 503, 504]);
 export class SyncEngine {
   private state: Saved = { cursor: 0, tables: emptyTables(), queue: [], sent: [], aliases: {}, problems: [], lastSync: null };
   private viewCache: Tables | null = null;
+  /** Merges the phone made while showing queued changes (a second "Migros" is the one there is). */
+  private viewAliases: Record<string, string> = {};
   private statusCache: SyncStatus | null = null;
   private listeners = new Set<() => void>();
   private running: Promise<void> | null = null;
@@ -161,6 +163,7 @@ export class SyncEngine {
       for (const s of this.state.sent) if (s.until > this.state.cursor) applyLocal(t, s.action, aliases);
       for (const a of this.state.queue) applyLocal(t, a, aliases);
       this.viewCache = t;
+      this.viewAliases = aliases;
     }
     return this.viewCache;
   }
@@ -173,6 +176,15 @@ export class SyncEngine {
   /** The uid a row ended up with (after a merge the server or the phone made). */
   resolve(uid: string): string {
     return this.state.aliases[uid] ?? uid;
+  }
+
+  /** The uid a row has in `view`: also after a merge the phone made for a change not sent yet. */
+  shownAs(uid: string): string {
+    void this.view; // fills viewAliases
+    const aliases = this.viewAliases;
+    let u = uid;
+    for (let i = 0; i < 10 && aliases[u]; i++) u = aliases[u];
+    return u;
   }
 
   /** Queue a change, show it at once, and try to send it. Returns the row's uid. */

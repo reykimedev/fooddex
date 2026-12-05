@@ -427,6 +427,90 @@ def test_deleting_a_rating_leaves_a_tombstone(client, milk):
     assert [d["table"] for d in pull(client, since)["deleted"]] == ["ratings"]
 
 
+def _row(client, table, **match):
+    return next(r for r in pull(client)["changes"][table] if all(r.get(k) == v for k, v in match.items()))
+
+
+def test_stores_and_aisles_offline(client, groceries):
+    chain, branch, a1, a2, copy1, copy2, placed = (uid() for _ in range(7))
+    results = push(
+        client,
+        act("chain.create", chain, name="Volg", colour="rose"),
+        act("aisle.create", a1, chain_uid=chain, name="Fruit", categories=["Fruit"]),
+        act("aisle.create", a2, chain_uid=chain, name="Dairy", categories=["Dairy", "Fruit"]),
+        act("store.create", branch, name="Bern", chain_uid=chain),
+        act("list.stores", groceries, store_uids=[branch]),
+        act("store.customise", branch, aisle_uids=[copy1, copy2]),
+        act("aisle.order", copy2, aisle_uids=[copy2, copy1]),
+        act("aisle.update", copy1, name="Fruit and veg"),
+        act("placement.set", placed, store_uid=branch, item="Rivella  Red", aisle_name="Dairy"),
+        act("chain.update", chain, kind="convenience"),
+        act("store.update", branch, address="Bahnhofplatz 1"),
+    )
+    assert [r["status"] for r in results] == ["applied"] * 11, results
+    # A category sits in one aisle per chain.
+    assert _row(client, "aisles", uid=a1)["categories"] == []
+    store = client.get(f"/api/stores/{_row(client, 'stores', uid=branch)['id']}").get_json()
+    assert [a["name"] for a in store["aisles"]] == ["Dairy", "Fruit and veg"]
+    assert [p["item"] for p in store["placements"]] == ["rivella red"]
+    assert store["address"] == "Bahnhofplatz 1"
+    assert _row(client, "lists", uid=groceries)["store_uids"] == [branch]
+    # The same item placed again from another phone moves the one there is.
+    again = push(client, act("placement.set", uid(), store_uid=branch, item="rivella red", aisle_name="Fruit and veg"))
+    assert again[0]["status"] == "merged" and again[0]["into"] == placed
+    # Back to the chain's aisles, then gone.
+    push(client, act("store.inherit", branch))
+    assert client.get(f"/api/stores/{store['id']}").get_json()["aisles_from"] == "chain"
+    results = push(client, act("store.delete", branch), act("chain.delete", chain), act("chain.delete", chain))
+    assert [r["status"] for r in results] == ["applied"] * 3
+    assert not [c for c in pull(client)["changes"]["chains"] if c["uid"] == chain]
+
+
+def test_aisle_tags_offline(client):
+    chain, a1, a2 = uid(), uid(), uid()
+    push(
+        client,
+        act("chain.create", chain, name="Aldi"),
+        act("aisle.create", a1, chain_uid=chain, name="Drinks", tags=["Rivella"]),
+        act("aisle.create", a2, chain_uid=chain, name="Snacks"),
+        act("aisle.update", a2, tags=["rivella", "Chips"]),
+    )
+    assert _row(client, "aisles", uid=a1)["tags"] == []
+    assert _row(client, "aisles", uid=a2)["tags"] == ["rivella", "Chips"]
+
+
+def test_a_branch_using_its_chains_aisles_takes_no_own_aisle(client):
+    chain, branch = uid(), uid()
+    push(client, act("chain.create", chain, name="Spar"), act("store.create", branch, name="Thun", chain_uid=chain))
+    res = push(client, act("aisle.create", uid(), store_uid=branch, name="Bakery"))
+    assert res[0]["status"] == "rejected" and res[0]["code"] == "inherits"
+
+
+def test_two_phones_adding_the_same_chain_and_brand_get_one(client):
+    a, b, c, d = uid(), uid(), uid(), uid()
+    results = push(
+        client,
+        act("chain.create", a, name="Landi"),
+        act("chain.create", b, name="landi"),
+        act("brand.create", c, name="Farmer"),
+        act("brand.create", d, name="FARMER"),
+    )
+    assert results[1] == results[1] | {"status": "merged", "into": a}
+    assert results[3] == results[3] | {"status": "merged", "into": c}
+
+
+def test_brand_sold_only_at_some_chains_offline(client):
+    chain, brand = uid(), uid()
+    push(client, act("chain.create", chain, name="Otto's"), act("brand.create", brand, name="Prix Garantie"))
+    push(client, act("brand.update", brand, name="Prix Garantie!", chain_uids=[chain]))
+    b = next(x for x in client.get("/api/brands").get_json() if x["name"] == "Prix Garantie!")
+    assert b["chain_ids"] == [_row(client, "chains", uid=chain)["id"]]
+    push(client, act("brand.update", brand, chain_uids=[]))
+    assert next(x for x in client.get("/api/brands").get_json() if x["id"] == b["id"])["chain_ids"] == []
+    push(client, act("brand.delete", brand))
+    assert all(x["id"] != b["id"] for x in client.get("/api/brands").get_json())
+
+
 def test_types_come_with_the_pull(client):
     types = pull(client)["changes"]["types"]
     milk = next(t for t in types if t["key"] == "milk")
