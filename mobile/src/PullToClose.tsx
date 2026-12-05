@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react';
-import { Animated, Dimensions, Platform, type GestureResponderEvent, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
-import { pullFollow, pulledToClose, pushedToOpen, swipeDirection } from './pullToClose';
+import { useEffect, useRef, useState } from 'react';
+import { Animated, Dimensions, PanResponder, Platform, type GestureResponderEvent, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { gripReleasedToClose, pullFollow, pulledToClose, pushedToOpen, swipeDirection } from './pullToClose';
 
 /** Where the finger is: a browser only puts it on the touch itself, not on the event. */
 const yOf = (e: GestureResponderEvent) => e.nativeEvent.touches?.[0]?.pageY ?? e.nativeEvent.pageY;
@@ -38,23 +38,41 @@ export function usePullToClose(onClose: () => void, skip?: () => boolean, follow
   };
 }
 
+/** Slides a panel off the bottom, then closes it and puts it back for next time. */
+const slideAway = (y: Animated.Value, native: boolean, onClose: () => void) =>
+  Animated.timing(y, { toValue: Dimensions.get('window').height, duration: 180, useNativeDriver: native }).start(() => { onClose(); y.setValue(0); });
+const springBack = (y: Animated.Value, native: boolean) => Animated.spring(y, { toValue: 0, useNativeDriver: native, bounciness: 4 }).start();
+
 /**
  * usePullToClose for a panel that follows the finger down as it is pulled: let go far enough and it
  * slides off the bottom and closes, otherwise it springs back. Give the ScrollView (an Animated.ScrollView)
- * the returned `props` and `style`.
+ * the returned `props`, and the panel the `style`.
+ *
+ * `grip` goes on the panel's grip (#281). A list that can scroll takes a pull over on Android after a few
+ * points and the touch events above stop, so `props` alone only closes a panel whose content fits. The grip
+ * holds the gesture as a responder, which also keeps a ScrollView around it from taking it, so a pull on
+ * it always follows the finger and closes. Give it some height: it is what a thumb aims for.
  */
 export function usePullSlide(onClose: () => void, skip?: () => boolean) {
   const [y] = useState(() => new Animated.Value(0));
   const native = Platform.OS !== 'web';
-  const props = usePullToClose(
-    () => Animated.timing(y, { toValue: Dimensions.get('window').height, duration: 180, useNativeDriver: native }).start(() => { onClose(); y.setValue(0); }),
-    skip,
-    {
-      move: (dy) => y.setValue(dy),
-      back: () => Animated.spring(y, { toValue: 0, useNativeDriver: native, bounciness: 4 }).start(),
-    },
-  );
-  return { props, style: { transform: [{ translateY: y }] } };
+  const slideOff = () => slideAway(y, native, onClose);
+  const back = () => springBack(y, native);
+  const props = usePullToClose(slideOff, skip, { move: (dy) => y.setValue(dy), back });
+  // The grip's responder is made once: one made anew in the middle of a drag would lose it.
+  // It reaches the newest onClose through this.
+  const latest = useRef(onClose);
+  useEffect(() => { latest.current = onClose; });
+  // eslint-disable-next-line react-hooks/refs -- the handler reads the ref only during a gesture, never while rendering
+  const [grip] = useState(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: () => true,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderMove: (_e, g) => y.setValue(Math.max(0, g.dy)),
+    onPanResponderRelease: (_e, g) => (gripReleasedToClose(g.dy, g.vy) ? slideAway(y, native, () => latest.current()) : springBack(y, native)),
+    onPanResponderTerminate: () => springBack(y, native),
+  }).panHandlers);
+  return { props, grip, style: { transform: [{ translateY: y }] } };
 }
 
 /**
