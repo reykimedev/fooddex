@@ -531,6 +531,35 @@ def test_prices_offline(client, milk):
     assert client.get(f"/api/products/{milk['id']}/prices?refresh=0").get_json()["prices"] == []
 
 
+def test_reminders_offline(client, milk):
+    """The phones work reminders out themselves (#260): dismissals and switches come as actions."""
+    key = f"out:product:{_product_uid(client, milk['id'])}"
+    a, b, mine = uid(), uid(), uid()
+    results = push(
+        client,
+        act("reminder.dismiss", a, key=key, kind="out", title="Milk", user_id=99),
+        act("reminder.dismiss", b, key=key, kind="out", title="Milk"),
+    )
+    # Two phones putting the same one away: one row, the member's (never the user_id the phone sent).
+    assert results[0]["status"] == "applied"
+    assert results[1] == results[1] | {"status": "merged", "into": a}
+    row = _row(client, "reminders", uid=a)
+    assert row["key"] == key and row["dismissed_at"] and row["user_id"] != 99
+
+    results = push(
+        client,
+        act("reminder.settings", mine, kinds=["out", "expired"], quiet_from="22:00", quiet_until="07:00"),
+        act("reminder.settings", uid(), digest_at="7 Uhr"),
+    )
+    # Each member has one settings row: the phone's own is folded into it.
+    assert results[0]["status"] == "merged"
+    assert results[1]["status"] == "rejected"
+    cfg = client.get("/api/reminders/settings").get_json()
+    assert (cfg["kinds"], cfg["quiet_from"], cfg["quiet_until"]) == (["expired", "out"], "22:00", "07:00")
+    rows = pull(client)["changes"]["reminder_settings"]
+    assert [(r["uid"], r["kinds"]) for r in rows] == [(results[0]["into"], ["expired", "out"])]
+
+
 def test_types_come_with_the_pull(client):
     types = pull(client)["changes"]["types"]
     milk = next(t for t in types if t["key"] == "milk")

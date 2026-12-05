@@ -430,12 +430,13 @@ class JobRun(Base):
     lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class Reminder(Owned, Base):
+class Reminder(Synced, Base):
     """Something one member should hear about (fooddex.reminders): out of it, running low, use it soon,
     gone off, or a place check that is due. `key` names the thing, so the same one is never made twice.
 
     Open while the reason lasts; `resolved_at` once it is gone (restocked, eaten, checked). It comes back
     if the reason does. `notified_at`: a phone showed it. `dismissed_at`: the member put it away.
+    Synced (#260): the phones work reminders out themselves and need the member's dismissals.
     """
 
     __tablename__ = "reminders"
@@ -453,7 +454,7 @@ class Reminder(Owned, Base):
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class ReminderSettings(Owned, Base):
+class ReminderSettings(Synced, Base):
     """One member's reminder switches. No row: everything on, default times."""
 
     __tablename__ = "reminder_settings"

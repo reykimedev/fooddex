@@ -67,6 +67,11 @@ def quiet(cfg: ReminderSettings, now: datetime, tz: ZoneInfo) -> bool:
     return start <= t < end if start < end else t >= start or t < end
 
 
+def check_key(place_uid: str, last: datetime | None) -> str:
+    """The day (UTC) of the last check names it, so the phones work out the same key (core sync/reminding.ts)."""
+    return f"check:place:{place_uid}:{last.astimezone(UTC).date().isoformat() if last else 'never'}"
+
+
 def reasons(s: Session, now: datetime, tz: ZoneInfo, expiring_days: int) -> list[Reason]:
     """Everything in the household worth a reminder right now, most pressing first."""
     out: list[Reason] = []
@@ -142,7 +147,7 @@ def reasons(s: Session, now: datetime, tz: ZoneInfo, expiring_days: int) -> list
         if last is None or now - last >= timedelta(days=pl.check_every_days or 0):
             out.append(
                 Reason(
-                    f"check:place:{pl.uid}:{last.isoformat() if last else 'never'}",
+                    check_key(pl.uid, last),
                     "check",
                     pl.name,
                     {"place_id": pl.id, "every_days": pl.check_every_days},
@@ -223,9 +228,43 @@ def notify(s: Session, user_id: int, now: datetime, tz: ZoneInfo) -> dict:
     return {"reminders": [serialize(r) for r in new], "digest": None}
 
 
+def dismiss(s: Session, user_id: int, reason: Reason, now: datetime, uid: str | None = None) -> Reminder:
+    """Put one away by its key (a phone works its reminders out itself and may know one the job hasn't made yet).
+
+    A resolved one is open again first: the phone saw its reason back before the job did.
+    """
+    row = s.scalar(select(Reminder).where(Reminder.user_id == user_id, Reminder.key == reason.key))
+    if row is None:
+        row = Reminder(user_id=user_id, key=reason.key, kind=reason.kind, title=reason.title, detail=reason.detail)
+        row.created_at = now
+        if uid:
+            row.uid = uid
+        s.add(row)
+    elif row.resolved_at is not None:
+        row.created_at, row.resolved_at, row.notified_at, row.dismissed_at = now, None, None, None
+    row.dismissed_at = row.dismissed_at or now
+    s.flush()
+    return row
+
+
+def change_settings(cfg: ReminderSettings, fields: dict, now: datetime) -> None:
+    """Change the switches; fields left out stay. Quiet hours and the digest time take None to turn off."""
+    if "kinds" in fields and fields["kinds"] is not None:
+        cfg.kinds = [k for k in KINDS if k in fields["kinds"]]
+    if fields.get("expiring_days") is not None:
+        cfg.expiring_days = fields["expiring_days"]
+    for f in ("quiet_from", "quiet_until", "digest_at"):
+        if f in fields:
+            setattr(cfg, f, fields[f])
+    if "digest_at" in fields:
+        # The first summary comes at the next digest time, not at once.
+        cfg.last_digest_at = now
+
+
 def serialize(r: Reminder) -> dict:
     return {
         "id": r.id,
+        "key": r.key,
         "kind": r.kind,
         "title": r.title,
         "detail": r.detail,

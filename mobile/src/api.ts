@@ -22,9 +22,12 @@ export async function loadSession(): Promise<boolean> {
   if (onWeb) return createClient('').me().then(() => true, () => false);
   state.serverUrl = (await storage.get('server')) ?? state.serverUrl;
   state.token = await storage.get('token');
-  await engine.load();
+  await (copyLoaded ??= engine.load());
   return !!state.token;
 }
+
+/** The copy is read from storage once: the app and the background check (reminders, #260) share it. */
+let copyLoaded: Promise<void> | null = null;
 
 /** `user` comes from signing in: kept at once, so the avatar has your initial before the server answers again. */
 export async function saveSession(serverUrl: string, token: string | null, user?: SignedIn['user']): Promise<void> {

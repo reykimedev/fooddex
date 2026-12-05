@@ -396,6 +396,60 @@ test('prices, list totals and store match work offline (#259)', async () => {
   assert.deepEqual(Object.values(server.tables.prices).map((p) => p.amount_cents), [150]);
 });
 
+test('reminders are worked out on the phone, dismissed and switched offline (#260)', async () => {
+  const { createOfflineClient } = await import('./sync/local.ts');
+  const { notifyFrom, quiet } = await import('./sync/reminding.ts');
+  const server = fakeServer((t) => {
+    t.places.f = { uid: 'f', id: 1, name: 'Fridge', kind: 'place', parent_uid: null, icon: 'fridge', colour: 'mint', label_code: null, check_every_days: 7, last_checked_at: '2026-12-04T08:00:00+00:00', position: 0 };
+    t.places.c = { uid: 'c', id: 2, name: 'Cellar', kind: 'place', parent_uid: null, icon: 'jar', colour: 'mint', label_code: null, check_every_days: 7, last_checked_at: null, position: 1 };
+    t.products.m = { uid: 'm', id: 3, name: 'Milk', barcode: null, brand: null, category: 'Dairy', icon: null, colour: null, min_stock: 0, list_uid: null, source: 'manual' };
+    t.products.r = { uid: 'r', id: 4, name: 'Red Bull', barcode: null, brand: null, category: 'Drinks', icon: null, colour: null, min_stock: 0, list_uid: null, source: 'manual' };
+    t.stock.s1 = { uid: 's1', id: 1, product_uid: 'm', place_uid: 'f', quantity: 1, unit: 'pcs', expires_on: '2026-12-06', opened_on: null };
+    t.stock.s2 = { uid: 's2', id: 2, product_uid: 'r', place_uid: 'f', quantity: 0, unit: 'pcs', expires_on: null, opened_on: null };
+    // Shown by an older app already: not shown again.
+    t.reminders.x = { uid: 'x', id: 1, user_id: 7, key: 'out:product:r', kind: 'out', title: 'Red Bull', detail: {}, created_at: '2026-12-04T08:00:00+00:00', notified_at: '2026-12-04T08:00:00+00:00', dismissed_at: null, resolved_at: null };
+  });
+  const engine = new SyncEngine({ storage: memoryStorage(), transport: server, newUid: uid });
+  const keep = memoryStorage();
+  const unreachable = new Proxy({}, { get: () => () => Promise.reject(new TypeError('Network request failed')) });
+  const api = createOfflineClient(unreachable as never, engine, {
+    today: () => new Date('2026-12-05T10:00:00Z'), keep, me: async () => ({ id: 7, display_name: 'Sam' }),
+  });
+  await engine.sync();
+  server.setOffline(true);
+
+  const open = await api.reminders();
+  assert.deepEqual(open.reminders.map((r) => [r.kind, r.title, r.detail.product_id ?? r.detail.place_id]), [['expiring', 'Milk', 3], ['out', 'Red Bull', 4], ['check', 'Cellar', 2]]);
+  assert.equal(open.reminders[0].detail.days_left, 1);
+  assert.deepEqual(open.settings.kinds, ['expired', 'expiring', 'out', 'low', 'check']);
+
+  // The first look shows what nobody was told yet; the next one nothing new.
+  assert.deepEqual((await api.notifyReminders()).reminders.map((r) => r.title), ['Milk', 'Cellar']);
+  assert.deepEqual((await api.notifyReminders()).reminders, []);
+
+  await api.dismissReminder(open.reminders[0]);
+  const settings = await api.setReminderSettings({ kinds: ['expired', 'expiring', 'out', 'low'] });
+  assert.deepEqual(settings.kinds, ['expired', 'expiring', 'out', 'low']);
+  assert.deepEqual((await api.reminders()).reminders.map((r) => r.title), ['Red Bull']);
+
+  server.setOffline(false);
+  await engine.sync();
+  assert.equal(engine.status.pending, 0);
+  const mine = Object.values(server.tables.reminders).find((r) => r.key === 'expiring:stock:s1:2026-12-06');
+  assert.ok(mine?.dismissed_at);
+  assert.deepEqual(Object.values(server.tables.reminder_settings).map((r) => [r.user_id, r.kinds.length]), [[7, 4]]);
+
+  // Quiet hours hold them back (22:00-07:00 spans midnight); the daily summary comes once after its time.
+  assert.equal(quiet({ quiet_from: '22:00', quiet_until: '07:00' }, new Date(2026, 11, 5, 23, 30)), true);
+  assert.equal(quiet({ quiet_from: '22:00', quiet_until: '07:00' }, new Date(2026, 11, 5, 12, 0)), false);
+  const one = [{ key: 'out:product:r', kind: 'out' as const, title: 'Red Bull', detail: {}, row: undefined }];
+  const cfg = { kinds: [], expiring_days: 2, quiet_from: null, quiet_until: null, digest_at: '08:00' };
+  assert.equal(notifyFrom(one, cfg, { shown: [], last_digest: null }, new Date(2026, 11, 5, 7, 0)).digest, null);
+  const daily = notifyFrom(one, cfg, { shown: [], last_digest: null }, new Date(2026, 11, 5, 9, 0));
+  assert.equal(daily.digest?.total, 1);
+  assert.equal(notifyFrom(one, cfg, daily.state, new Date(2026, 11, 5, 18, 0)).digest, null);
+});
+
 test('stores, aisles and brands are edited offline and reach the server (#258)', async () => {
   const { createOfflineClient } = await import('./sync/local.ts');
   const server = fakeServer((t) => {

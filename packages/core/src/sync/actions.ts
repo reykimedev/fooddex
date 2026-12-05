@@ -1,7 +1,8 @@
-import { removeRow, type AisleRow, type CategoryRow, type EntryRow, type HistoryRow, type ProductRow, type StockRow, type Tables, type TypeRow } from './rows.ts';
+import { removeRow, type AisleRow, type CategoryRow, type EntryRow, type HistoryRow, type ProductRow, type ReminderRow, type StockRow, type Tables, type TypeRow } from './rows.ts';
 import { itemKey } from './sorting.ts';
 import { shownLabels } from '../types.ts';
 import { tidyTags } from '../filters.ts';
+import { REMINDER_KINDS } from '../reminders.ts';
 
 /** The changes a phone can make offline, with the data each one carries (see backend/fooddex/api/sync.py). */
 export type ActionData = {
@@ -139,6 +140,17 @@ export type ActionData = {
     source?: 'manual' | 'receipt';
   };
   'price.delete': Record<string, never>;
+  /** Put a reminder away (#260), by its key; the action's uid is the member's reminder row's. */
+  'reminder.dismiss': { key: string; kind: ReminderRow['kind']; title: string; detail?: Record<string, unknown>; user_id?: number | null };
+  /** The member's reminder switches (#260); the action's uid is their settings row's. */
+  'reminder.settings': {
+    kinds?: string[];
+    expiring_days?: number;
+    quiet_from?: string | null;
+    quiet_until?: string | null;
+    digest_at?: string | null;
+    user_id?: number | null;
+  };
   'stock.merge': { from_uid: string; entry_uid?: string | null };
   'stock.update': { package_amount?: number | null; package_unit?: string | null; fill_percent?: number | null; opened_on?: string | null };
 };
@@ -977,6 +989,32 @@ function applyStores(t: Tables, a: Action, uid: string, ref: (u: string | null |
     case 'price.delete':
       removeRow(t, 'prices', uid);
       return;
+    case 'reminder.dismiss': {
+      // As fooddex.reminders.dismiss: the member's row for this key, made when there is none, open again if resolved.
+      const d = a.data as ActionData['reminder.dismiss'];
+      if (d.user_id == null) return;
+      const row = Object.values(t.reminders).find((r) => r.user_id === d.user_id && r.key === d.key);
+      const base = row && !row.resolved_at ? row : {
+        uid: row?.uid ?? uid, user_id: d.user_id, key: d.key, kind: d.kind, title: d.title, detail: d.detail ?? {},
+        created_at: a.at, notified_at: null, dismissed_at: null, resolved_at: null,
+      };
+      t.reminders[base.uid] = { ...base, dismissed_at: base.dismissed_at ?? a.at };
+      return;
+    }
+    case 'reminder.settings': {
+      const d = a.data as ActionData['reminder.settings'];
+      if (d.user_id == null) return;
+      const mine = Object.values(t.reminder_settings).find((r) => r.user_id === d.user_id)
+        ?? { uid, user_id: d.user_id, kinds: [...REMINDER_KINDS], expiring_days: 2, quiet_from: null, quiet_until: null, digest_at: null };
+      const next = { ...mine };
+      if (d.kinds) next.kinds = REMINDER_KINDS.filter((k) => d.kinds!.includes(k));
+      if (d.expiring_days != null) next.expiring_days = d.expiring_days;
+      if ('quiet_from' in d) next.quiet_from = d.quiet_from ?? null;
+      if ('quiet_until' in d) next.quiet_until = d.quiet_until ?? null;
+      if ('digest_at' in d) next.digest_at = d.digest_at ?? null;
+      t.reminder_settings[mine.uid] = next;
+      return;
+    }
     case 'list.stores': {
       const d = a.data as ActionData['list.stores'];
       const l = t.lists[uid];

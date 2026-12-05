@@ -348,6 +348,8 @@ ACTION_TYPES = (
     "list.stores",
     "price.add",
     "price.delete",
+    "reminder.dismiss",
+    "reminder.settings",
     "rule.create",
     "rule.delete",
     "stock.update",
@@ -639,6 +641,32 @@ class SyncPriceAdd(In):
     seen_on: date | None = None
     discounted: bool = False
     source: Literal["manual", "receipt"] = "manual"
+
+
+_HM = r"^([01]\d|2[0-3]):[0-5]\d$"
+ReminderKind = Literal["out", "low", "expiring", "expired", "check"]
+
+
+class SyncReminderDismiss(In):
+    """Put a reminder away (#260). The phone works reminders out itself, so it names one by its key."""
+
+    key: str = Field(min_length=1, max_length=120)
+    kind: ReminderKind
+    title: str = Field(max_length=200)
+    detail: dict = Field(default_factory=dict)
+    # Who the phone is signed in as, for its own copy. The server goes by the session, never by this.
+    user_id: int | None = None
+
+
+class SyncReminderSettings(In):
+    """The member's own reminder switches (#260); fields left out stay, the times take null to turn off."""
+
+    kinds: list[ReminderKind] | None = None
+    expiring_days: int | None = Field(default=None, ge=0, le=30)
+    quiet_from: Annotated[str, Field(pattern=_HM)] | None = None
+    quiet_until: Annotated[str, Field(pattern=_HM)] | None = None
+    digest_at: Annotated[str, Field(pattern=_HM)] | None = None
+    user_id: int | None = None
 
 
 class SyncHistoryRate(In):

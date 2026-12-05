@@ -1,19 +1,18 @@
-import { createClient, notificationsFor } from '@fooddex/core';
+import { notificationsFor } from '@fooddex/core';
 import * as BackgroundTask from 'expo-background-task';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import i18n from 'i18next';
 import { useEffect, useRef } from 'react';
 import { AppState, Linking } from 'react-native';
-import { loadLanguage } from './api';
-import { storage } from './storage';
+import { api, engine, loadSession } from './api';
 
 /**
- * Reminders as Android notifications (#47). There is no push service: the phone asks the household
- * server what to show (`/api/reminders/notify`) and shows it itself, as local notifications. It asks
- * when the app opens or comes back, and in the background about every 15 minutes (`background.ts`;
- * Android's WorkManager decides the exact time, and may wait longer when the battery is low).
- * Offline or signed out: nothing.
+ * Reminders as Android notifications (#47). There is no push service: the phone works out what to show
+ * from its copy of the household (#260, core sync/reminding.ts) and shows it itself, as local
+ * notifications, also offline. It looks when the app opens or comes back, and in the background about
+ * every 15 minutes (`background.ts`; Android's WorkManager decides the exact time, and may wait longer
+ * when the battery is low). Signed out: nothing.
  */
 /** Kept from the first version, so phones that registered it keep the same task. */
 export const BACKGROUND_TASK = 'fooddex-reminders';
@@ -83,16 +82,15 @@ export async function sendTestNotification(): Promise<void> {
   await show(i18n.t('reminders.testTitle'), i18n.t('reminders.testBody'));
 }
 
-/** Asks the server what to show now and shows it; how many it showed. Never throws. */
+/** Works out what to show now and shows it; how many it showed. Never throws. */
 export async function checkReminders(): Promise<number> {
   try {
     if ((await notifyPermission()) !== 'on') return 0; // not asked: they stay unshown for later
-    const token = await storage.get('token');
-    const server = (await storage.get('server')) ?? process.env.EXPO_PUBLIC_FOODDEX_URL;
-    if (!token || !server) return 0;
-    await loadLanguage();
+    if (!(await loadSession())) return 0;
+    // Fresh from the server when it answers soon; offline, the copy as it is.
+    await engine.syncWithin(10_000).catch(() => undefined);
     await channel();
-    const res = await createClient(server, { token: () => token }).notifyReminders();
+    const res = await api.notifyReminders();
     const shown = notificationsFor(res, (k, o) => i18n.t(k, { ...o }), i18n.language);
     for (const n of shown) await show(n.title, n.body, n.reminderId ? { reminderId: n.reminderId } : {});
     return shown.length;
