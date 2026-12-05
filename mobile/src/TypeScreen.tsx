@@ -8,6 +8,7 @@ import { memo, type ReactNode, startTransition, useEffect, useMemo, useState } f
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Animated, FlatList, Image, Pressable, ScrollView, Share, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { api, onWeb } from './api';
+import { pickerListHeight } from './CatalogPicker';
 import { FavouriteStar } from './Favourites';
 import { Ingredients } from './Ingredients';
 import { useNav } from './nav';
@@ -548,8 +549,12 @@ export function TypePicker({ open, onClose, onPick, initial = '' }: { open: bool
 
 function TypePickerBody({ initial, onPick }: { initial: string; onPick: (t: ItemType) => void }) {
   const { t, i18n } = useTranslation();
+  const { height } = useWindowDimensions();
   const [q, setQ] = useState(initial);
-  const types = useQuery({ queryKey: ['types', q], queryFn: () => api.types(q) });
+  // All items loaded once and searched on the phone (#279): asking the server on every letter emptied the
+  // list while it waited, so the sheet shrank and grew with each one.
+  const all = useQuery({ queryKey: ['types', ''], queryFn: () => api.types('') });
+  const shown = useMemo(() => rankSearch(all.data ?? [], q, (x) => typeLook(x, typeName(x, i18n.language) || x.name_de), 30), [all.data, q, i18n.language]);
   const create = useMutation({
     mutationFn: () => api.createType({ name_de: q.trim(), name_en: q.trim(), icon: suggestIcon(q) }),
     onSuccess: (x) => onPick(x),
@@ -558,8 +563,9 @@ function TypePickerBody({ initial, onPick }: { initial: string; onPick: (t: Item
     <>
       <Text style={s.h2}>{t('type.pick')}</Text>
       <Field value={q} onChange={setQ} placeholder={t('type.search')} autoFocus />
-      <SheetScroll style={{ maxHeight: 380 }} keyboardShouldPersistTaps="handled">
-        {(types.data ?? []).slice(0, 30).map((x) => (
+      {/* A fixed height, so the sheet keeps its size whatever the search finds (#279). */}
+      <SheetScroll style={{ height: pickerListHeight(height) }} keyboardShouldPersistTaps="handled">
+        {shown.map((x) => (
           <Pressable key={x.id} onPress={() => onPick(x)} accessibilityRole="button" style={[s.row, { paddingVertical: 8, gap: 12 }]}>
             <LookTile icon={typeIcon(x)} colour={accents[typeColour(x)]} size={36} />
             <View style={{ flex: 1 }}>
@@ -568,7 +574,7 @@ function TypePickerBody({ initial, onPick }: { initial: string; onPick: (t: Item
             </View>
           </Pressable>
         ))}
-        {!!q.trim() && !(types.data ?? []).some((x) => [x.name_de, x.name_en].some((n) => n.toLowerCase() === q.trim().toLowerCase())) && (
+        {!!q.trim() && !(all.data ?? []).some((x) => [x.name_de, x.name_en].some((n) => n.toLowerCase() === q.trim().toLowerCase())) && (
           <Pressable onPress={() => create.mutate()} accessibilityRole="button" style={[s.row, { paddingVertical: 10, gap: 12 }]}>
             <View style={{ width: 36, height: 36, borderRadius: radii.button, borderWidth: 1.5, borderStyle: 'dashed', borderColor: dark.lineStrong, alignItems: 'center', justifyContent: 'center' }}>
               <Glyph name="plus" size={18} color={accents.mint} />

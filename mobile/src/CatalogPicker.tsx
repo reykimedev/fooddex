@@ -2,9 +2,12 @@ import { accents, dark, pickerRows, radii, type PickerRow } from '@fooddex/core'
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
 import { api } from './api';
 import { Button, Field, Glyph, Icon, s, Sheet, SheetScroll, Text } from './ui';
+
+/** The results area of a search sheet: fixed, so it doesn't jump while typing, and smaller on a short screen. */
+export const pickerListHeight = (windowHeight: number) => Math.max(200, Math.min(380, Math.round(windowHeight * 0.4)));
 
 /** What the picker hands back: a catalog item, a product, or a name typed that matched nothing. */
 export type Picked = { kind: 'type' | 'product' | 'text'; id: number | null; name: string };
@@ -26,6 +29,7 @@ export function CatalogPicker({ open, onClose, onPick, title, multiple, allowTex
 
 function Body({ title, multiple, allowText, onPick }: { title?: string; multiple?: boolean; allowText?: boolean; onPick: (picked: Picked[]) => void }) {
   const { t, i18n } = useTranslation();
+  const { height } = useWindowDimensions();
   const [q, setQ] = useState('');
   const [chosen, setChosen] = useState<Map<string, Picked>>(new Map());
   // Everything loaded once and searched here, on the device (#254); products only once something is typed.
@@ -44,7 +48,8 @@ function Body({ title, multiple, allowText, onPick }: { title?: string; multiple
       <Text style={s.h2}>{title ?? t('picker.title')}</Text>
       <Field value={q} onChange={setQ} placeholder={t('type.search')} autoFocus
         onSubmit={() => { if (!multiple && rows[0]) onPick([asPicked(rows[0])]); }} />
-      <SheetScroll style={{ maxHeight: 380 }} keyboardShouldPersistTaps="handled">
+      {/* A fixed height, so the sheet keeps its size whatever the search finds (#279). */}
+      <SheetScroll style={{ height: pickerListHeight(height) }} keyboardShouldPersistTaps="handled">
         {rows.map((r) => {
           const on = chosen.has(r.key);
           const c = accents[r.colour];
