@@ -266,6 +266,8 @@ export function ListScreen() {
             </View>
             {!!subtitle && <Text style={s.muted} numberOfLines={1}>{subtitle}</Text>}
           </Pressable>
+          {/* Back at the top next to the list name, green while a store is picked. */}
+          <HeaderButton glyph="store" label={t('list.store')} on={!!l?.store} onPress={() => setPickingStore(true)} />
           <HeaderButton glyph="user" label={t('list.account')} onPress={() => nav.tab('account')} />
         </View>
       </Header>
@@ -315,7 +317,7 @@ export function ListScreen() {
       )}
 
       {listId && !sorting && (
-        <AddBar text={text} setText={setText} adding={adding} setAdding={setAdding} list={l} listId={listId} onAdded={added} onScan={() => setChecking(true)} onStore={() => setPickingStore(true)} />
+        <AddBar text={text} setText={setText} adding={adding} setAdding={setAdding} list={l} listId={listId} onAdded={added} onScan={() => setChecking(true)} />
       )}
 
       {toast && <ToastBar toast={toast} busy={undo.isPending} onUndo={() => undo.mutate(toast)} onClose={() => setToast(null)} />}
@@ -455,11 +457,11 @@ function NotHere({ listId, count, names, children }: { listId: number; count: nu
   );
 }
 
-function HeaderButton({ glyph, label: name, onPress }: { glyph: Glyph; label: string; onPress: () => void }) {
+function HeaderButton({ glyph, label: name, onPress, on }: { glyph: Glyph; label: string; onPress: () => void; on?: boolean }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={name}
       style={({ pressed }) => ({ width: 46, height: 46, borderRadius: radii.card, borderWidth: 1, borderColor: dark.lineStrong, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}>
-      <Glyph name={glyph} size={20} color={dark.text} />
+      <Glyph name={glyph} size={20} color={on ? accents.mint : dark.text} />
     </Pressable>
   );
 }
@@ -901,9 +903,9 @@ function FavouriteTiles({ list }: { list: ListDetail | undefined }) {
 }
 
 /** The add bar at the bottom: one field, no chips above it while typing (#243). */
-function AddBar({ text, setText, adding, setAdding, list, listId, onAdded, onScan, onStore }: {
+function AddBar({ text, setText, adding, setAdding, list, listId, onAdded, onScan }: {
   text: string; setText: (v: string) => void; adding: boolean; setAdding: (v: boolean) => void; list: ListDetail | undefined; listId: number;
-  onAdded: (e: ListEntry, did: 'added' | 'reopened') => void; onScan: () => void; onStore: () => void;
+  onAdded: (e: ListEntry, did: 'added' | 'reopened') => void; onScan: () => void;
 }) {
   const { t } = useTranslation();
   const input = useRef<ComponentRef<typeof TextInput>>(null);
@@ -939,15 +941,9 @@ function AddBar({ text, setText, adding, setAdding, list, listId, onAdded, onSca
             <Glyph name="close" size={20} color={dark.muted} />
           </Pressable>
         ) : (
-          <>
-            {/* The store is picked down here, in thumb reach (#185). */}
-            <Pressable onPress={onStore} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('list.store')}>
-              <Glyph name="store" size={22} color={list?.store ? accents.mint : dark.muted} />
-            </Pressable>
-            <Pressable onPress={onScan} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('list.checkScan')}>
-              <Glyph name="scan" size={22} color={dark.muted} />
-            </Pressable>
-          </>
+          <Pressable onPress={onScan} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('list.checkScan')}>
+            <Glyph name="scan" size={22} color={dark.muted} />
+          </Pressable>
         )}
       </View>
     </View>
