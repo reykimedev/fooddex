@@ -1,4 +1,4 @@
-import { removeRow, type AisleRow, type CategoryRow, type EntryRow, type HistoryRow, type ProductRow, type ReminderRow, type StockRow, type Tables, type TypeRow } from './rows.ts';
+import { removeRow, type AisleRow, type CategoryRow, type EntryRow, type HistoryRow, type CardRow, type ProductRow, type ReminderRow, type StockRow, type Tables, type TypeRow } from './rows.ts';
 import { itemKey } from './sorting.ts';
 import { shownLabels } from '../types.ts';
 import { tidyTags } from '../filters.ts';
@@ -151,6 +151,10 @@ export type ActionData = {
     digest_at?: string | null;
     user_id?: number | null;
   };
+  /** A store card (#261); the action's uid is the card's. Who adds it owns it. */
+  'card.create': { name: string; number: string; format?: CardRow['format']; chain_uid?: string | null; shared?: boolean; user_id?: number | null };
+  'card.update': { name?: string; number?: string; format?: CardRow['format']; chain_uid?: string | null; shared?: boolean };
+  'card.delete': Record<string, never>;
   'stock.merge': { from_uid: string; entry_uid?: string | null };
   'stock.update': { package_amount?: number | null; package_unit?: string | null; fill_percent?: number | null; opened_on?: string | null };
 };
@@ -1001,6 +1005,32 @@ function applyStores(t: Tables, a: Action, uid: string, ref: (u: string | null |
       t.reminders[base.uid] = { ...base, dismissed_at: base.dismissed_at ?? a.at };
       return;
     }
+    case 'card.create': {
+      const d = a.data as ActionData['card.create'];
+      if (t.cards[uid]) return;
+      const chain = ref(d.chain_uid);
+      t.cards[uid] = {
+        uid, user_id: d.user_id ?? null, name: d.name, number: d.number.trim(), format: d.format ?? 'code128',
+        chain_uid: chain && t.chains[chain] ? chain : null, shared: d.shared ?? false, created_at: a.at,
+      };
+      return;
+    }
+    case 'card.update': {
+      const d = a.data as ActionData['card.update'];
+      const c = t.cards[uid];
+      if (!c) return;
+      const next = { ...c };
+      if (d.name != null) next.name = d.name;
+      if (d.number != null) next.number = d.number.trim();
+      if (d.format != null) next.format = d.format;
+      if (d.shared != null) next.shared = d.shared;
+      if ('chain_uid' in d) next.chain_uid = ref(d.chain_uid);
+      t.cards[uid] = next;
+      return;
+    }
+    case 'card.delete':
+      removeRow(t, 'cards', uid);
+      return;
     case 'reminder.settings': {
       const d = a.data as ActionData['reminder.settings'];
       if (d.user_id == null) return;

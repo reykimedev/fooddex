@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from fooddex import availability, categories, history, live, reminders, services, stores, sync
 from fooddex import schemas as sc
 from fooddex.api import api, body, db
+from fooddex.api.cards import check_number
 from fooddex.api.prices import new_price
 from fooddex.errors import ApiError
 from fooddex.models import (
@@ -28,6 +29,7 @@ from fooddex.models import (
     ItemPlacement,
     ItemType,
     ListEntry,
+    LoyaltyCard,
     Place,
     Price,
     Product,
@@ -49,7 +51,7 @@ Result = dict
 def sync_pull():
     since = request.args.get("since", default=0, type=int)
     with db().session() as s:
-        return jsonify(sync.pull(s, since))
+        return jsonify(sync.pull(s, since, g.user["id"]))
 
 
 @api.get("/sync/wait")
@@ -128,6 +130,45 @@ def reminder_settings(s: Session, uid: str, data: dict) -> Result:
         sync.merged(s, uid, cfg)
         return {"status": "merged", "into": cfg.uid} | ({"kept": result["kept"]} if "kept" in result else {})
     return result
+
+
+# Store cards (#261): only who added a card changes or removes it, shared or not.
+
+
+def _own_card(s: Session, c: LoyaltyCard) -> LoyaltyCard:
+    if c.user_id != g.user["id"]:
+        raise ApiError(403, "forbidden", "Only who added a card can change it")
+    return c
+
+
+def card_create(s: Session, uid: str, data: dict) -> Result:
+    d = sc.SyncCardCreate.model_validate(data)
+    if _exists(s, LoyaltyCard, uid):
+        return APPLIED
+    check_number(d.format, d.number)
+    chain_id = _opt_id(s, StoreChain, d.chain_uid)
+    fields = d.model_dump(exclude={"chain_uid"})
+    s.add(LoyaltyCard(uid=uid, user_id=g.user["id"], chain_id=chain_id, **fields))
+    return APPLIED
+
+
+def card_update(s: Session, uid: str, data: dict) -> Result:
+    d = sc.SyncCardUpdate.model_validate(data)
+    c = _own_card(s, _need(s, LoyaltyCard, uid))
+    asked = d.model_dump(exclude_unset=True)
+    if "chain_uid" in asked:
+        asked["chain_id"] = _opt_id(s, StoreChain, asked.pop("chain_uid"))
+    fields, result = _fresh(s, c, {k: v for k, v in asked.items() if v is not None or k == "chain_id"})
+    for k, v in fields.items():
+        setattr(c, k, v)
+    check_number(c.format, c.number)
+    return result
+
+
+def card_delete(s: Session, uid: str, data: dict) -> Result:
+    if c := _gone_ok(s, LoyaltyCard, uid):
+        s.delete(_own_card(s, c))
+    return APPLIED
 
 
 # Stores, chains, aisles, placements and brands, edited offline (#258)
@@ -796,6 +837,9 @@ HANDLERS: dict[str, Callable[[Session, str, dict], Result]] = {
     "price.delete": _delete(Price),
     "reminder.dismiss": reminder_dismiss,
     "reminder.settings": reminder_settings,
+    "card.create": card_create,
+    "card.update": card_update,
+    "card.delete": card_delete,
     "rule.create": rule_create,
     "rule.delete": rule_delete,
     "stock.update": stock_update,

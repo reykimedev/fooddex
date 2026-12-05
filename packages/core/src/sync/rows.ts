@@ -123,6 +123,16 @@ export type ReminderSettingsRow = Base & {
   digest_at: string | null;
   last_digest_at?: string | null;
 };
+/** A store card (fooddex.models.LoyaltyCard, #261); the phone gets only the member's own and shared ones. */
+export type CardRow = Base & {
+  user_id: number | null;
+  name: string;
+  chain_uid: string | null;
+  number: string;
+  format: 'ean13' | 'code128' | 'qr';
+  shared: boolean;
+  created_at?: string;
+};
 /** A brand on the pack (fooddex.models.Brand). Where it is sold is in its rules. */
 export type BrandRow = Base & { name: string; off_tag: string | null; builtin_key: string | null };
 /**
@@ -213,6 +223,7 @@ export type Tables = {
   prices: Record<string, PriceRow>;
   reminders: Record<string, ReminderRow>;
   reminder_settings: Record<string, ReminderSettingsRow>;
+  cards: Record<string, CardRow>;
   places: Record<string, PlaceRow>;
   stock: Record<string, StockRow>;
   types: Record<string, TypeRow>;
@@ -221,10 +232,10 @@ export type Tables = {
   categories: Record<string, CategoryRow>;
 };
 export type TableName = keyof Tables;
-export const tableNames: TableName[] = ['lists', 'entries', 'chains', 'stores', 'aisles', 'placements', 'products', 'history', 'ratings', 'prices', 'reminders', 'reminder_settings', 'places', 'stock', 'types', 'brands', 'rules', 'categories'];
+export const tableNames: TableName[] = ['lists', 'entries', 'chains', 'stores', 'aisles', 'placements', 'products', 'history', 'ratings', 'prices', 'reminders', 'reminder_settings', 'cards', 'places', 'stock', 'types', 'brands', 'rules', 'categories'];
 
 export function emptyTables(): Tables {
-  return { lists: {}, entries: {}, chains: {}, stores: {}, aisles: {}, placements: {}, products: {}, history: {}, ratings: {}, prices: {}, reminders: {}, reminder_settings: {}, places: {}, stock: {}, types: {}, brands: {}, rules: {}, categories: {} };
+  return { lists: {}, entries: {}, chains: {}, stores: {}, aisles: {}, placements: {}, products: {}, history: {}, ratings: {}, prices: {}, reminders: {}, reminder_settings: {}, cards: {}, places: {}, stock: {}, types: {}, brands: {}, rules: {}, categories: {} };
 }
 
 export function cloneTables(t: Tables): Tables {
@@ -254,6 +265,7 @@ const refs: { table: TableName; column: string; target: TableName; cascade: bool
   { table: 'prices', column: 'product_uid', target: 'products', cascade: true },
   { table: 'prices', column: 'store_uid', target: 'stores', cascade: false },
   { table: 'prices', column: 'chain_uid', target: 'chains', cascade: false },
+  { table: 'cards', column: 'chain_uid', target: 'chains', cascade: false },
   { table: 'stock', column: 'place_uid', target: 'places', cascade: true },
   { table: 'entries', column: 'type_uid', target: 'types', cascade: false },
   { table: 'products', column: 'type_uid', target: 'types', cascade: false },

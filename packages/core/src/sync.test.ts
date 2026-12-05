@@ -450,6 +450,37 @@ test('reminders are worked out on the phone, dismissed and switched offline (#26
   assert.equal(notifyFrom(one, cfg, daily.state, new Date(2026, 11, 5, 18, 0)).digest, null);
 });
 
+test('store cards are added, edited and removed offline (#261)', async () => {
+  const { createOfflineClient } = await import('./sync/local.ts');
+  const server = fakeServer((t) => {
+    t.chains.c = { uid: 'c', id: 1, name: 'Coop', colour: 'mint' };
+    t.cards.k = { uid: 'k', id: 5, user_id: 8, name: 'Home card', chain_uid: null, number: 'AB-1', format: 'code128', shared: true };
+  });
+  const engine = new SyncEngine({ storage: memoryStorage(), transport: server, newUid: uid });
+  const unreachable = new Proxy({}, { get: () => () => Promise.reject(new TypeError('Network request failed')) });
+  const api = createOfflineClient(unreachable as never, engine, { me: async () => ({ id: 7, display_name: 'Sam' }) });
+  await engine.sync();
+  server.setOffline(true);
+
+  const card = await api.createCard({ name: 'Sample card', number: ' 2099000000006 ', format: 'ean13', chain_id: 1, shared: false });
+  assert.deepEqual([card.number, card.chain_name, card.mine], ['2099000000006', 'Coop', true]);
+  await assert.rejects(api.createCard({ name: 'Bad', number: '123', format: 'ean13', chain_id: null, shared: false }), /13 digits/);
+  // Someone else's shared card: shown, not changed.
+  await assert.rejects(api.updateCard(5, { name: 'Mine now' }), /Only who added/);
+  const edited = await api.updateCard(card.id, { name: 'Sample card 2', chain_id: null, shared: true });
+  assert.deepEqual([edited.name, edited.chain_id, edited.shared], ['Sample card 2', null, true]);
+  assert.deepEqual((await api.cards()).map((c) => [c.name, c.mine]), [['Home card', false], ['Sample card 2', true]]);
+
+  server.setOffline(false);
+  await engine.sync();
+  assert.equal(engine.status.pending, 0);
+  const sent = Object.values(server.tables.cards).find((c) => c.name === 'Sample card 2');
+  assert.deepEqual([sent?.user_id, sent?.shared, sent?.chain_uid], [7, true, null]);
+  await api.deleteCard((await api.cards())[1].id);
+  await engine.sync();
+  assert.deepEqual(Object.values(server.tables.cards).map((c) => c.name), ['Home card']);
+});
+
 test('stores, aisles and brands are edited offline and reach the server (#258)', async () => {
   const { createOfflineClient } = await import('./sync/local.ts');
   const server = fakeServer((t) => {

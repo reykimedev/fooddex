@@ -25,6 +25,7 @@ import type {
 import type { HistoryEntry, ProductRating } from '../history.ts';
 import { collator } from '../listLook.ts';
 import { openedUseBy, useBy } from '../opened.ts';
+import type { CardFields, LoyaltyCard } from '../cards.ts';
 import type { Reminder, ReminderSettings } from '../reminders.ts';
 import { offDetails, type OpenPrice, type Price, type ProductPrices } from '../types.ts';
 import type { ActionData, ActionType } from './actions.ts';
@@ -32,7 +33,7 @@ import { randomUid, type SyncEngine, type SyncStorage } from './engine.ts';
 import { estimates, listTotal, storeMatch, typePrices, type Estimates } from './prices.ts';
 import { notifyFrom, openReminders, settingsOf, type OpenReminder, type ShownState } from './reminding.ts';
 import { averageStars, buyAgain, historyOfProduct, historyRows, ratingsOf, similarInHistory } from './history.ts';
-import type { AisleRow, BrandRow, CategoryRow, ChainRow, EntryRow, HistoryRow, ListRow, PlaceRow, PlacementRow, PriceRow, ProductRow, RuleRow, StockRow, StoreRow, TableName, Tables, TypeRow } from './rows.ts';
+import type { AisleRow, BrandRow, CardRow, CategoryRow, ChainRow, EntryRow, HistoryRow, ListRow, PlaceRow, PlacementRow, PriceRow, ProductRow, RuleRow, StockRow, StoreRow, TableName, Tables, TypeRow } from './rows.ts';
 import { sortEntries, storeAisles } from './sorting.ts';
 
 /**
@@ -499,6 +500,27 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     discounted: p.discounted,
     source: p.source,
   });
+  // Store cards (#261): from the copy, changes queued. Only who added a card changes it, as fooddex.api.cards.
+  const cardOut = (t: Tables, c: CardRow, me: number | null): LoyaltyCard => ({
+    id: idOf(c)!,
+    name: c.name,
+    number: c.number,
+    format: c.format,
+    chain_id: idOf(c.chain_uid ? t.chains[c.chain_uid] : null),
+    chain_name: c.chain_uid ? (t.chains[c.chain_uid]?.name ?? null) : null,
+    shared: c.shared,
+    mine: me != null && c.user_id === me,
+  });
+  const checkCard = (format: string | undefined, number: string | undefined) => {
+    if (format === 'ean13' && !/^\d{13}$/.test((number ?? '').trim())) throw new ApiError(422, 'invalid', 'An EAN-13 card number has 13 digits');
+  };
+  const ownCard = (t: Tables, id: number, me: number | null) => {
+    const c = t.cards[uidFor(t, 'cards', id)];
+    if (!c || (c.user_id !== me && !c.shared)) throw new ApiError(404, 'not_found', 'Card not found');
+    if (c.user_id !== me) throw new ApiError(403, 'forbidden', 'Only who added a card can change it');
+    return c;
+  };
+
   // Reminders (#260): worked out from the copy; dismissals and switches are queued.
   const reminderOut = (t: Tables, r: OpenReminder): Reminder => {
     const { product_uid, type_uid, place_uid, ...rest } = r.detail as Record<string, unknown> & { product_uid?: string; type_uid?: string; place_uid?: string };
@@ -912,6 +934,37 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       const v = engine.view;
       const product = v.products[engine.shownAs(p.uid)] ?? p;
       return pricesOut(v, product, estimates(v, product, openOf(await openLoaded())(product), now()));
+    },
+    cards: async () => {
+      const me = (await whoAmI())?.id ?? null;
+      return local(
+        (t) => Object.values(t.cards).filter((c) => c.shared || (me != null && c.user_id === me)).sort((a, b) => byName(a, b) || (idOf(a) ?? 0) - (idOf(b) ?? 0)).map((c) => cardOut(t, c, me)),
+        online.cards,
+      );
+    },
+    createCard: async (x: CardFields) => {
+      const me = (await whoAmI())?.id ?? null;
+      checkCard(x.format, x.number);
+      const t = engine.view;
+      const uid = await queue('card.create', {
+        name: x.name, number: x.number, format: x.format, shared: x.shared, user_id: me,
+        chain_uid: x.chain_id != null ? uidFor(t, 'chains', x.chain_id) : null,
+      });
+      return after((v) => cardOut(v, v.cards[uid], me));
+    },
+    updateCard: async (id, x) => {
+      const me = (await whoAmI())?.id ?? null;
+      const c = ownCard(engine.view, id, me);
+      checkCard(x.format ?? c.format, x.number ?? c.number);
+      const { chain_id, ...rest } = x;
+      const data: ActionData['card.update'] = { ...rest };
+      if (chain_id !== undefined) data.chain_uid = chain_id != null ? uidFor(engine.view, 'chains', chain_id) : null;
+      const uid = await queue('card.update', data, c.uid);
+      return after((v) => cardOut(v, v.cards[uid], me));
+    },
+    deleteCard: async (id) => {
+      const me = (await whoAmI())?.id ?? null;
+      await queue('card.delete', {}, ownCard(engine.view, id, me).uid);
     },
     reminders: async () => {
       const me = (await whoAmI())?.id ?? null;
