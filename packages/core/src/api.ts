@@ -205,11 +205,13 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
       call(HistoryEntry, 'PUT', `/history/product/${productId}/rating`, r),
     setNeverBuy: (productId: number, never_buy: boolean) =>
       call(HistoryEntry, 'PUT', `/history/product/${productId}/never-buy`, { never_buy }),
-    // Reminders: this member's open ones, what the phone should show now, and the switches. Online only.
+    // Reminders: this member's open ones, what the phone should show now, and the switches. On the phone,
+    // worked out from its copy (#260).
     reminders: () => call(z.object({ reminders: z.array(Reminder), settings: ReminderSettings }), 'GET', '/reminders'),
     /** What to show as notifications now; what comes back counts as shown. */
     notifyReminders: () => call(NotifyResult, 'POST', '/reminders/notify'),
-    dismissReminder: (id: number) => call(none, 'POST', `/reminders/${id}/dismiss`),
+    /** The phone puts one away by its key, the web by its id. */
+    dismissReminder: (r: Reminder) => call(none, 'POST', `/reminders/${r.id}/dismiss`),
     dismissAllReminders: () => call(none, 'POST', '/reminders/dismiss'),
     /** Fields left out stay; null turns quiet hours or the daily summary off. */
     setReminderSettings: (r: Partial<ReminderSettings>) => call(ReminderSettings, 'PUT', '/reminders/settings', r),

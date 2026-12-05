@@ -25,10 +25,12 @@ import type {
 import type { HistoryEntry, ProductRating } from '../history.ts';
 import { collator } from '../listLook.ts';
 import { openedUseBy, useBy } from '../opened.ts';
+import type { Reminder, ReminderSettings } from '../reminders.ts';
 import { offDetails, type OpenPrice, type Price, type ProductPrices } from '../types.ts';
 import type { ActionData, ActionType } from './actions.ts';
 import { randomUid, type SyncEngine, type SyncStorage } from './engine.ts';
 import { estimates, listTotal, storeMatch, typePrices, type Estimates } from './prices.ts';
+import { notifyFrom, openReminders, settingsOf, type OpenReminder, type ShownState } from './reminding.ts';
 import { averageStars, buyAgain, historyOfProduct, historyRows, ratingsOf, similarInHistory } from './history.ts';
 import type { AisleRow, BrandRow, CategoryRow, ChainRow, EntryRow, HistoryRow, ListRow, PlaceRow, PlacementRow, PriceRow, ProductRow, RuleRow, StockRow, StoreRow, TableName, Tables, TypeRow } from './rows.ts';
 import { sortEntries, storeAisles } from './sorting.ts';
@@ -82,6 +84,8 @@ export type OfflineOptions = {
 };
 
 const OPEN_PRICES_KEY = 'fooddex.openPrices.v1';
+/** Which reminders this phone has shown already (#260); the phone's own, never synced. */
+const SHOWN_KEY = 'fooddex.remindersShown.v1';
 /** Barcodes whose Open Prices answers are kept; the oldest asked go first. */
 const OPEN_PRICES_KEPT = 2000;
 
@@ -495,6 +499,37 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     discounted: p.discounted,
     source: p.source,
   });
+  // Reminders (#260): worked out from the copy; dismissals and switches are queued.
+  const reminderOut = (t: Tables, r: OpenReminder): Reminder => {
+    const { product_uid, type_uid, place_uid, ...rest } = r.detail as Record<string, unknown> & { product_uid?: string; type_uid?: string; place_uid?: string };
+    const id = <K extends TableName>(table: K, uid?: string) => (uid ? idOf(t[table][uid] as { uid: string; id?: number | null } | undefined) ?? undefined : undefined);
+    return {
+      id: idOf(r.row) ?? 0,
+      key: r.key,
+      kind: r.kind,
+      title: r.title,
+      detail: { ...rest, product_id: id('products', product_uid), type_id: id('types', type_uid), place_id: id('places', place_uid) },
+      created_at: r.row?.created_at ?? now().toISOString(),
+      notified: !!r.row?.notified_at,
+    };
+  };
+  const settingsOut = (t: Tables, me: number | null): ReminderSettings => {
+    const { kinds, expiring_days, quiet_from, quiet_until, digest_at } = settingsOf(t, me);
+    return { kinds, expiring_days, quiet_from, quiet_until, digest_at };
+  };
+  const dismissOne = async (me: number, r: Reminder) => {
+    const row = Object.values(engine.view.reminders).find((x) => x.user_id === me && x.key === r.key && !x.resolved_at);
+    await queue('reminder.dismiss', { key: r.key!, kind: r.kind, title: r.title, user_id: me }, row?.uid);
+  };
+  const shownState = async (): Promise<ShownState | null> => {
+    try {
+      const raw = await opts.keep?.get(SHOWN_KEY);
+      return raw ? (JSON.parse(raw) as ShownState) : null;
+    } catch {
+      return null;
+    }
+  };
+
   const pricesOut = (t: Tables, p: ProductRow, e: Estimates): ProductPrices => ({
     product_id: idOf(p)!,
     estimate: e.estimate,
@@ -877,6 +912,38 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       const v = engine.view;
       const product = v.products[engine.shownAs(p.uid)] ?? p;
       return pricesOut(v, product, estimates(v, product, openOf(await openLoaded())(product), now()));
+    },
+    reminders: async () => {
+      const me = (await whoAmI())?.id ?? null;
+      return local((t) => ({ reminders: openReminders(t, me, now()).map((r) => reminderOut(t, r)), settings: settingsOut(t, me) }), online.reminders);
+    },
+    /** What to show as notifications now, from the copy; which ones this phone showed stays on the phone. */
+    notifyReminders: async () => {
+      const t = await view();
+      if (!t) return online.notifyReminders();
+      const me = (await whoAmI())?.id ?? null;
+      const at = now();
+      const res = notifyFrom(openReminders(t, me, at), settingsOf(t, me), await shownState(), at);
+      await opts.keep?.set(SHOWN_KEY, JSON.stringify(res.state)).catch(() => undefined);
+      const out = (rs: OpenReminder[]) => rs.map((r) => reminderOut(t, r));
+      return { reminders: out(res.reminders), digest: res.digest && { ...res.digest, top: out(res.digest.top) } };
+    },
+    dismissReminder: async (r) => {
+      const me = (await whoAmI())?.id;
+      if (me == null || !r.key) return online.dismissReminder(r);
+      await dismissOne(me, r);
+    },
+    dismissAllReminders: async () => {
+      const me = (await whoAmI())?.id;
+      if (me == null) return online.dismissAllReminders();
+      const t = engine.view;
+      for (const r of openReminders(t, me, now())) await dismissOne(me, reminderOut(t, r));
+    },
+    setReminderSettings: async (x) => {
+      const me = (await whoAmI())?.id;
+      if (me == null) return online.setReminderSettings(x);
+      await queue('reminder.settings', { ...x, user_id: me }, settingsOf(engine.view, me).uid ?? undefined);
+      return after((v) => settingsOut(v, me));
     },
     addPrice: async (productId, x) => {
       const t = engine.view;

@@ -92,6 +92,23 @@ def test_sync_is_per_household(client, other, fridge):
     assert other.get(f"/api/sync/pull?since={before}").get_json()["cursor"] == before
 
 
+def test_reminder_job_counts_each_households_changes(app, client, other, fridge, milk):
+    """The job writes synced reminders for every household in one go (#260): each counter moves on its own."""
+    from datetime import UTC, datetime
+
+    from fooddex.reminders import make_reminders
+
+    other.post("/api/places", json={"name": "Shelf", "check_every_days": 7})
+    client.patch(f"/api/places/{fridge['id']}", json={"check_every_days": 7})
+    mine, theirs = (c.get("/api/sync/pull?since=0").get_json()["cursor"] for c in (client, other))
+    with app.extensions["fooddex_db"].session(None) as s:
+        make_reminders(s, datetime.now(UTC))
+    a = client.get(f"/api/sync/pull?since={mine}").get_json()
+    b = other.get(f"/api/sync/pull?since={theirs}").get_json()
+    assert [r["title"] for r in a["changes"]["reminders"]] == ["Fridge"] and a["cursor"] > mine
+    assert [r["title"] for r in b["changes"]["reminders"]] == ["Shelf"] and b["cursor"] > theirs
+
+
 def test_list_cannot_link_another_households_store(client, other):
     chain = other.post("/api/chains", json={"name": "Corner shop"}).get_json()
     store = other.post("/api/stores", json={"name": "Corner", "chain_id": chain["id"]}).get_json()

@@ -2,13 +2,16 @@ import { z } from 'zod';
 
 /**
  * Reminders (backend/fooddex/reminders.py): out of it, running low, use soon, gone off, a check due.
- * The server keeps them per member; the Android app shows them as device notifications.
+ * The server keeps them per member; the Android app works them out from its copy (sync/reminding.ts) and
+ * shows them as device notifications.
  */
 export const REMINDER_KINDS = ['expired', 'expiring', 'out', 'low', 'check'] as const;
 export type ReminderKind = (typeof REMINDER_KINDS)[number];
 
 export const Reminder = z.object({
   id: z.number(),
+  /** What it is about ("out:product:<uid>"); names it on the phone, which works reminders out itself (#260). */
+  key: z.string().optional(),
   kind: z.enum(REMINDER_KINDS),
   /** The product's, item's (German name) or place's name. */
   title: z.string(),

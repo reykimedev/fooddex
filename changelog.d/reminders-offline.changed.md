@@ -1,0 +1,1 @@
+Reminders are worked out on the phone: notifications for out of stock, running low, use soon, gone off and stock checks come without the server, also offline. Putting one away and changing the reminder switches work offline and reach your other devices.

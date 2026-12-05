@@ -16,7 +16,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from fooddex import availability, categories, history, live, services, stores, sync
+from fooddex import availability, categories, history, live, reminders, services, stores, sync
 from fooddex import schemas as sc
 from fooddex.api import api, body, db
 from fooddex.api.prices import new_price
@@ -101,6 +101,32 @@ def history_never_buy(s: Session, uid: str, data: dict) -> Result:
     p = _need(s, Product, uid)
     fields, result = _fresh(s, history.entry(s, p), {"never_buy": d.never_buy})
     history.never_buy(s, p, g.user["id"], d.never_buy, set(fields))
+    return result
+
+
+# Reminders (#260): the phones work them out themselves; the member's dismissals and switches come here.
+
+
+def reminder_dismiss(s: Session, uid: str, data: dict) -> Result:
+    """Only the sender's own. Two phones putting the same one away end up with one row."""
+    d = sc.SyncReminderDismiss.model_validate(data)
+    reason = reminders.Reason(d.key, d.kind, d.title, d.detail)
+    row = reminders.dismiss(s, g.user["id"], reason, datetime.now(UTC), uid)
+    if row.uid != uid:
+        sync.merged(s, uid, row)
+        return {"status": "merged", "into": row.uid}
+    return APPLIED
+
+
+def reminder_settings(s: Session, uid: str, data: dict) -> Result:
+    """The sender's own switches. Each member has one row: a phone that made its own is folded into it."""
+    d = sc.SyncReminderSettings.model_validate(data)
+    cfg = reminders.settings_of(s, g.user["id"])
+    fields, result = _fresh(s, cfg, d.model_dump(include=d.model_fields_set - {"user_id"}))
+    reminders.change_settings(cfg, fields, datetime.now(UTC))
+    if cfg.uid != uid:
+        sync.merged(s, uid, cfg)
+        return {"status": "merged", "into": cfg.uid} | ({"kept": result["kept"]} if "kept" in result else {})
     return result
 
 
@@ -768,6 +794,8 @@ HANDLERS: dict[str, Callable[[Session, str, dict], Result]] = {
     "list.stores": list_stores,
     "price.add": price_add,
     "price.delete": _delete(Price),
+    "reminder.dismiss": reminder_dismiss,
+    "reminder.settings": reminder_settings,
     "rule.create": rule_create,
     "rule.delete": rule_delete,
     "stock.update": stock_update,

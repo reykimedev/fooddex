@@ -101,6 +101,28 @@ export type PriceRow = Base & {
   discounted: boolean;
   source: 'manual' | 'receipt';
 };
+/** One member's reminder (fooddex.models.Reminder), by `key`; the phone needs its dismissals (#260). */
+export type ReminderRow = Base & {
+  user_id: number;
+  key: string;
+  kind: 'expired' | 'expiring' | 'out' | 'low' | 'check';
+  title: string;
+  detail: Record<string, unknown>;
+  created_at: string | null;
+  notified_at: string | null;
+  dismissed_at: string | null;
+  resolved_at: string | null;
+};
+/** One member's reminder switches (fooddex.models.ReminderSettings); no row is everything on. */
+export type ReminderSettingsRow = Base & {
+  user_id: number;
+  kinds: string[];
+  expiring_days: number;
+  quiet_from: string | null;
+  quiet_until: string | null;
+  digest_at: string | null;
+  last_digest_at?: string | null;
+};
 /** A brand on the pack (fooddex.models.Brand). Where it is sold is in its rules. */
 export type BrandRow = Base & { name: string; off_tag: string | null; builtin_key: string | null };
 /**
@@ -189,6 +211,8 @@ export type Tables = {
   history: Record<string, HistoryRow>;
   ratings: Record<string, RatingRow>;
   prices: Record<string, PriceRow>;
+  reminders: Record<string, ReminderRow>;
+  reminder_settings: Record<string, ReminderSettingsRow>;
   places: Record<string, PlaceRow>;
   stock: Record<string, StockRow>;
   types: Record<string, TypeRow>;
@@ -197,10 +221,10 @@ export type Tables = {
   categories: Record<string, CategoryRow>;
 };
 export type TableName = keyof Tables;
-export const tableNames: TableName[] = ['lists', 'entries', 'chains', 'stores', 'aisles', 'placements', 'products', 'history', 'ratings', 'prices', 'places', 'stock', 'types', 'brands', 'rules', 'categories'];
+export const tableNames: TableName[] = ['lists', 'entries', 'chains', 'stores', 'aisles', 'placements', 'products', 'history', 'ratings', 'prices', 'reminders', 'reminder_settings', 'places', 'stock', 'types', 'brands', 'rules', 'categories'];
 
 export function emptyTables(): Tables {
-  return { lists: {}, entries: {}, chains: {}, stores: {}, aisles: {}, placements: {}, products: {}, history: {}, ratings: {}, prices: {}, places: {}, stock: {}, types: {}, brands: {}, rules: {}, categories: {} };
+  return { lists: {}, entries: {}, chains: {}, stores: {}, aisles: {}, placements: {}, products: {}, history: {}, ratings: {}, prices: {}, reminders: {}, reminder_settings: {}, places: {}, stock: {}, types: {}, brands: {}, rules: {}, categories: {} };
 }
 
 export function cloneTables(t: Tables): Tables {

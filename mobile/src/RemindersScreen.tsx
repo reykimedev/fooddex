@@ -43,7 +43,7 @@ export function RemindersScreen() {
             {rows.map((r, n) => {
               const text = reminderText(r, (k, o) => t(k, { ...o }), i18n.language);
               return (
-                <View key={r.id} style={[s.row, { minHeight: 60, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
+                <View key={r.key ?? r.id} style={[s.row, { minHeight: 60, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
                   <Pressable onPress={() => open(r)} accessibilityRole="button" style={[s.row, { flex: 1 }]}>
                     <Glyph name="alert" size={20} color={colour[r.kind]} />
                     <View style={{ flex: 1, paddingVertical: 8 }}>
@@ -51,7 +51,7 @@ export function RemindersScreen() {
                       <Text style={s.muted}>{text.body}</Text>
                     </View>
                   </Pressable>
-                  <Pressable onPress={() => dismiss.mutate(r.id)} accessibilityRole="button" accessibilityLabel={t('reminders.dismiss')} hitSlop={8}
+                  <Pressable onPress={() => dismiss.mutate(r)} accessibilityRole="button" accessibilityLabel={t('reminders.dismiss')} hitSlop={8}
                     style={{ width: 40, height: 44, alignItems: 'center', justifyContent: 'center' }}>
                     <Glyph name="close" size={18} color={dark.muted} />
                   </Pressable>

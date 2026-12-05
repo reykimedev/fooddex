@@ -36,6 +36,8 @@ from fooddex.models import (
     Product,
     ProductHistory,
     ProductRating,
+    Reminder,
+    ReminderSettings,
     ShoppingList,
     StockItem,
     Store,
@@ -67,6 +69,8 @@ TABLES: dict[str, type[Synced]] = {
     "categories": Category,
     "brands": Brand,
     "rules": StoreRule,
+    "reminders": Reminder,
+    "reminder_settings": ReminderSettings,
 }
 NAMES = {model: name for name, model in TABLES.items()}
 _BY_TABLE = {model.__tablename__: model for model in TABLES.values()}  # type: ignore[attr-defined]
@@ -161,10 +165,14 @@ def _household(session: Session) -> int:
 
 
 def _next_rev(session: Session) -> int:
-    """One rev per transaction. The UPDATE locks the counter row until commit, so revs commit in order."""
-    if _REV_KEY in session.info:
-        return session.info[_REV_KEY]
+    """One rev per transaction and household. The UPDATE locks the counter row until commit, so revs commit in order.
+
+    A job (reminders) may write for several households in one transaction: each gets its own counter's rev.
+    """
     hid = _household(session)
+    revs = session.info.setdefault(_REV_KEY, {})
+    if hid in revs:
+        return revs[hid]
     with session.no_autoflush:
         rev = session.execute(
             update(SyncState)
@@ -175,7 +183,7 @@ def _next_rev(session: Session) -> int:
         if rev is None:
             session.execute(insert(SyncState).values(household_id=hid, rev=1, purged_rev=0))
             rev = 1
-    session.info[_REV_KEY] = rev
+    revs[hid] = rev
     return rev
 
 
@@ -197,9 +205,9 @@ def _stamp(session: Session, _ctx, _instances) -> None:
 
 @event.listens_for(Session, "after_commit")
 def _committed(session: Session) -> None:
-    rev = session.info.pop(_REV_KEY, None)
-    if rev is not None:
-        live.changes.changed(rev)
+    revs = session.info.pop(_REV_KEY, None)
+    if revs:
+        live.changes.changed(max(revs.values()))
 
 
 @event.listens_for(Session, "after_rollback")
@@ -217,7 +225,15 @@ def cursor(s: Session) -> tuple[int, int]:
 
 
 def _uid_maps(s: Session) -> dict[str, dict[int, str]]:
-    return {model.__tablename__: {i: u for i, u in s.execute(select(model.id, model.uid))} for model in TABLES.values()}  # type: ignore[attr-defined]
+    maps = {}
+    for model in TABLES.values():
+        maps[model.__tablename__] = {i: u for i, u in s.execute(select(_pk(model), model.uid))}  # type: ignore[attr-defined]
+    return maps
+
+
+def _pk(model: type[Synced]):
+    """The row's own key: `id`, or `user_id` for a member's reminder settings."""
+    return inspect(model).primary_key[0]
 
 
 def dump(obj: Synced, uids: dict[str, dict[int, str]]) -> dict:
@@ -254,7 +270,7 @@ def pull(s: Session, since: int) -> dict:
         q = select(model).where(model.rev <= rev)
         if not reset:
             q = q.where(model.rev > since)
-        changes[name] = [dump(o, uids) for o in s.scalars(q.order_by(model.rev, model.id))]  # type: ignore[attr-defined]
+        changes[name] = [dump(o, uids) for o in s.scalars(q.order_by(model.rev, _pk(model)))]
     deleted = []
     if not reset:
         q = select(SyncTombstone).where(SyncTombstone.rev > since, SyncTombstone.rev <= rev)

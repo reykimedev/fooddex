@@ -89,18 +89,8 @@ def get_reminder_settings():
 def put_reminder_settings():
     """Change the switches; fields left out stay. Quiet hours and the digest time take null to turn off."""
     data = body(ReminderSettingsIn)
-    sent = data.model_fields_set
     with db().session() as s:
         cfg = reminders.settings_of(s, g.user["id"])
-        if data.kinds is not None:
-            cfg.kinds = [k for k in reminders.KINDS if k in data.kinds]
-        if data.expiring_days is not None:
-            cfg.expiring_days = data.expiring_days
-        for f in ("quiet_from", "quiet_until", "digest_at"):
-            if f in sent:
-                setattr(cfg, f, getattr(data, f))
-        if "digest_at" in sent:
-            # The first summary comes at the next digest time, not at once.
-            cfg.last_digest_at = datetime.now(UTC)
+        reminders.change_settings(cfg, data.model_dump(include=data.model_fields_set), datetime.now(UTC))
         reminders.refresh(s, g.user["id"], datetime.now(UTC), _tz())
         return jsonify(reminders.serialize_settings(cfg))
