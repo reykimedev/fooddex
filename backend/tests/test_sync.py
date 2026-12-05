@@ -511,6 +511,26 @@ def test_brand_sold_only_at_some_chains_offline(client):
     assert all(x["id"] != b["id"] for x in client.get("/api/brands").get_json())
 
 
+def test_prices_offline(client, milk):
+    p = _product_uid(client, milk["id"])
+    chain, branch, price = uid(), uid(), uid()
+    push(client, act("chain.create", chain, name="Coop"), act("store.create", branch, name="Bern", chain_uid=chain))
+    results = push(
+        client,
+        act("price.add", price, product_uid=p, store_uid=branch, amount_cents=195, seen_on="2026-12-01", discounted=1),
+        act("price.add", price, product_uid=p, amount_cents=999),
+    )
+    assert [r["status"] for r in results] == ["applied", "applied"]
+    row = _row(client, "prices", uid=price)
+    # A branch's price is its chain's too.
+    assert (row["product_uid"], row["store_uid"], row["chain_uid"]) == (p, branch, chain)
+    assert (row["amount_cents"], row["seen_on"], row["discounted"]) == (195, "2026-12-01", True)
+    prices = client.get(f"/api/products/{milk['id']}/prices?refresh=0").get_json()
+    assert [x["amount_cents"] for x in prices["prices"]] == [195]
+    push(client, act("price.delete", price), act("price.delete", price))
+    assert client.get(f"/api/products/{milk['id']}/prices?refresh=0").get_json()["prices"] == []
+
+
 def test_types_come_with_the_pull(client):
     types = pull(client)["changes"]["types"]
     milk = next(t for t in types if t["key"] == "milk")

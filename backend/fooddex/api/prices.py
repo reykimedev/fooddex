@@ -167,6 +167,31 @@ def estimates(s, product: Product, today: date | None = None) -> dict:
     }
 
 
+def new_price(
+    product_id: int,
+    store: Store | None,
+    chain: StoreChain | None,
+    amount_cents: int,
+    seen_on: date | None,
+    discounted: bool,
+    source: str,
+    uid: str | None = None,
+) -> Price:
+    """A price at a branch (its chain comes along), at a chain in general, or at no known store."""
+    p = Price(
+        product_id=product_id,
+        store_id=store.id if store else None,
+        chain_id=store.chain_id if store else (chain.id if chain else None),
+        amount_cents=amount_cents,
+        seen_on=seen_on or date.today(),
+        discounted=discounted,
+        source=source,
+    )
+    if uid:
+        p.uid = uid
+    return p
+
+
 @api.get("/products/<int:pid>/prices")
 def product_prices(pid: int):
     with db().session() as s:
@@ -181,21 +206,9 @@ def add_price(pid: int):
     data = body(schemas.PriceIn)
     with db().session() as s:
         s.get(Product, pid) or _raise(not_found("Product"))
-        chain_id = data.chain_id
-        if data.store_id is not None:
-            store = s.get(Store, data.store_id) or _raise(not_found("Store"))
-            chain_id = store.chain_id
-        elif chain_id is not None:
-            s.get(StoreChain, chain_id) or _raise(not_found("Chain"))
-        p = Price(
-            product_id=pid,
-            store_id=data.store_id,
-            chain_id=chain_id,
-            amount_cents=data.amount_cents,
-            seen_on=data.seen_on or date.today(),
-            discounted=data.discounted,
-            source=data.source,
-        )
+        store = (s.get(Store, data.store_id) or _raise(not_found("Store"))) if data.store_id is not None else None
+        chain = (s.get(StoreChain, data.chain_id) or _raise(not_found("Chain"))) if data.chain_id is not None else None
+        p = new_price(pid, store, chain, data.amount_cents, data.seen_on, data.discounted, data.source)
         s.add(p)
         s.flush()
         return jsonify(_price(p)), 201

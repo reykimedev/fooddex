@@ -75,7 +75,10 @@ export const engine = new SyncEngine({
  */
 const client: Client = onWeb
   ? online
-  : createOfflineClient(online, engine, { me: async () => (await api.me()).user }); // remembered, so it works offline
+  : createOfflineClient(online, engine, {
+    me: async () => (await api.me()).user, // remembered, so it works offline
+    keep: syncStorage, // Open Prices answers, for prices offline (#259)
+  });
 
 /** A new name is kept at once too. */
 const keepsMe = <A extends unknown[], R extends Pick<SignedIn, 'user'>>(keep: typeof syncStorage, f: (...a: A) => Promise<R>) => async (...a: A) => {

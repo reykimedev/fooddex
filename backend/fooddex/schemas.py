@@ -346,6 +346,8 @@ ACTION_TYPES = (
     "brand.update",
     "brand.delete",
     "list.stores",
+    "price.add",
+    "price.delete",
     "rule.create",
     "rule.delete",
     "stock.update",
@@ -625,6 +627,18 @@ class SyncBrandUpdate(In):
 
 class SyncListStores(In):
     store_uids: list[Uid] = Field(max_length=50)
+
+
+class SyncPriceAdd(In):
+    """A price seen in a store, added offline (#259). The action's uid is the new price's."""
+
+    product_uid: Uid
+    store_uid: Uid | None = None
+    chain_uid: Uid | None = None
+    amount_cents: int = Field(gt=0, le=10_000_000)
+    seen_on: date | None = None
+    discounted: bool = False
+    source: Literal["manual", "receipt"] = "manual"
 
 
 class SyncHistoryRate(In):

@@ -128,6 +128,17 @@ export type ActionData = {
   'brand.delete': Record<string, never>;
   /** The stores a list is shopped at (the action's uid is the list's). */
   'list.stores': { store_uids: string[] };
+  /** A price seen in a store (#259); the action's uid is the new price's. */
+  'price.add': {
+    product_uid: string;
+    store_uid?: string | null;
+    chain_uid?: string | null;
+    amount_cents: number;
+    seen_on?: string;
+    discounted?: boolean;
+    source?: 'manual' | 'receipt';
+  };
+  'price.delete': Record<string, never>;
   'stock.merge': { from_uid: string; entry_uid?: string | null };
   'stock.update': { package_amount?: number | null; package_unit?: string | null; fill_percent?: number | null; opened_on?: string | null };
 };
@@ -949,6 +960,22 @@ function applyStores(t: Tables, a: Action, uid: string, ref: (u: string | null |
     }
     case 'brand.delete':
       removeRow(t, 'brands', uid);
+      return;
+    case 'price.add': {
+      const d = a.data as ActionData['price.add'];
+      const product = ref(d.product_uid);
+      if (t.prices[uid] || !product || !t.products[product]) return;
+      const store = ref(d.store_uid);
+      // A branch's price is its chain's too, as fooddex.api.prices.new_price.
+      const chain = store ? (t.stores[store]?.chain_uid ?? null) : ref(d.chain_uid);
+      t.prices[uid] = {
+        uid, product_uid: product, store_uid: store, chain_uid: chain, amount_cents: d.amount_cents, currency: 'CHF',
+        seen_on: d.seen_on ?? a.at.slice(0, 10), discounted: d.discounted ?? false, source: d.source ?? 'manual',
+      };
+      return;
+    }
+    case 'price.delete':
+      removeRow(t, 'prices', uid);
       return;
     case 'list.stores': {
       const d = a.data as ActionData['list.stores'];

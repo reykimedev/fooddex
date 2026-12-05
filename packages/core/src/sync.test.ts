@@ -345,6 +345,57 @@ test('the scanner finds codes on the phone first and does not wait for a server 
   assert.deepEqual(asked, []);
 });
 
+test('prices, list totals and store match work offline (#259)', async () => {
+  const { createOfflineClient } = await import('./sync/local.ts');
+  const server = fakeServer((t) => {
+    t.lists.l = { uid: 'l', id: 1, name: 'Groceries', position: 0, auto_store: true, store_uids: [] };
+    t.chains.c = { uid: 'c', id: 1, name: 'Coop', colour: 'mint' };
+    t.stores.s = { uid: 's', id: 1, chain_uid: 'c', name: 'Bern', own_aisles: false, latitude: null, longitude: null };
+    t.aisles.a = { uid: 'a', id: 1, chain_uid: 'c', store_uid: null, name: 'Dairy', position: 0, categories: ['Dairy'] };
+    t.products.m = { uid: 'm', id: 3, name: 'Milk 1 l', barcode: '7610000000000', brand: null, category: 'Dairy', icon: null, colour: null, min_stock: 0, list_uid: null, source: 'manual' };
+    t.products.y = { uid: 'y', id: 4, name: 'Yoghurt', barcode: null, brand: null, category: 'Dairy', icon: null, colour: null, min_stock: 0, list_uid: null, source: 'manual' };
+    t.prices.p1 = { uid: 'p1', id: 1, product_uid: 'm', store_uid: 's', chain_uid: 'c', amount_cents: 150, currency: 'CHF', seen_on: '2026-11-20', discounted: false, source: 'manual' };
+    t.history.h = { uid: 'h', id: 1, product_uid: 'y', first_seen_at: '2026-09-01T00:00:00Z', last_added_at: '2026-10-01T00:00:00Z', times_added: 3, last_bought_at: null, never_buy: false, never_buy_by: null, never_buy_at: null };
+    t.entries.e = { uid: 'e', id: 1, list_uid: 'l', product_uid: 'm', chain_uid: null, name: 'Milk 1 l', note: '', category: 'Dairy', done: false, reason: 'manual', amount: 2, unit: 'pcs' };
+  });
+  const engine = new SyncEngine({ storage: memoryStorage(), transport: server, newUid: uid });
+  const keep = memoryStorage();
+  let serverAnswers = true;
+  const online = new Proxy({}, {
+    get: (_t, key) => async () => {
+      if (key !== 'productPrices' || !serverAnswers) throw new TypeError('Network request failed');
+      return { open_prices: [{ id: 9, amount_cents: 210, currency: 'CHF', seen_on: '2026-11-01', discounted: false, shop: 'Migros', city: 'Bern' }] };
+    },
+  });
+  const api = createOfflineClient(online as never, engine, { today: () => new Date('2026-12-05T10:00:00Z'), keep });
+  await engine.sync();
+
+  // Online once: the Open Prices answer is kept on the phone.
+  let milk = await api.productPrices(3);
+  assert.deepEqual(milk.estimates.map((e) => [e.label, e.amount_cents, e.source]), [['Coop Bern', 150, 'own'], ['Migros', 210, 'open_prices']]);
+  assert.equal(milk.attribution, 'Open Prices, Open Food Facts (ODbL)');
+
+  // Offline: a new price on sale, and everything worked out on the phone.
+  serverAnswers = false;
+  server.setOffline(true);
+  await engine.sync();
+  const added = await api.addPrice(3, { amount_cents: 170, store_id: 1, seen_on: '2026-12-04', discounted: true });
+  assert.equal(added.chain_id, 1);
+  milk = await api.productPrices(3);
+  assert.equal(milk.estimates[0].amount_cents, 160); // median of 1.50 and 1.70
+  assert.equal(milk.open_prices.length, 1);
+  assert.deepEqual(await api.listTotal(1, 1), { list_id: 1, store_id: 1, currency: 'CHF', total_cents: 320, priced: 1, missing: 0 });
+  // Milk is on the list, so only the liked yoghurt in the walked Dairy aisle comes up.
+  assert.deepEqual((await api.storeMatch(1, 1)).map((m) => [m.product.name, m.reason, m.aisle]), [['Yoghurt', 'in_aisle', 'Dairy']]);
+  await api.deletePrice(added.id);
+  assert.equal((await api.productPrices(3)).prices.length, 1);
+
+  server.setOffline(false);
+  await engine.sync();
+  assert.equal(engine.status.pending, 0);
+  assert.deepEqual(Object.values(server.tables.prices).map((p) => p.amount_cents), [150]);
+});
+
 test('stores, aisles and brands are edited offline and reach the server (#258)', async () => {
   const { createOfflineClient } = await import('./sync/local.ts');
   const server = fakeServer((t) => {
