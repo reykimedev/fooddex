@@ -115,8 +115,8 @@ export type ActionData = {
   /** Own aisles for a branch, copied from its chain's; `aisle_uids` names the copies in walking order. */
   'store.customise': { aisle_uids: string[] };
   'store.inherit': Record<string, never>;
-  'aisle.create': { chain_uid?: string | null; store_uid?: string | null; name: string; categories?: string[] };
-  'aisle.update': { name?: string; categories?: string[] };
+  'aisle.create': { chain_uid?: string | null; store_uid?: string | null; name: string; categories?: string[]; tags?: string[] };
+  'aisle.update': { name?: string; categories?: string[]; tags?: string[] };
   'aisle.delete': Record<string, never>;
   /** The walking order of one chain or branch (the action's uid is the first aisle's). */
   'aisle.order': { aisle_uids: string[] };
@@ -804,6 +804,18 @@ function takeCategories(t: Tables, aisle: AisleRow, categories: string[]): Aisle
   return { ...aisle, categories: cats };
 }
 
+/** Like categories, a tag sits in one aisle per chain or branch (any case). */
+function takeTags(t: Tables, aisle: AisleRow, tags: string[]): AisleRow {
+  const kept: string[] = [];
+  const keys = new Set<string>();
+  for (const tag of tags.map((x) => x.trim())) if (tag && !keys.has(tag.toLowerCase())) { kept.push(tag); keys.add(tag.toLowerCase()); }
+  for (const other of Object.values(t.aisles)) {
+    if (other.uid === aisle.uid || other.chain_uid !== aisle.chain_uid || other.store_uid !== aisle.store_uid) continue;
+    if ((other.tags ?? []).some((x) => keys.has(x.toLowerCase()))) t.aisles[other.uid] = { ...other, tags: (other.tags ?? []).filter((x) => !keys.has(x.toLowerCase())) };
+  }
+  return { ...aisle, tags: kept };
+}
+
 /** The stores side of applyOne, as fooddex.stores and the sync handlers (#258). */
 function applyStores(t: Tables, a: Action, uid: string, ref: (u: string | null | undefined) => string | null, aliases: Record<string, string>): void {
   const sameName = (x: string, y: string) => x.trim().toLowerCase() === y.trim().toLowerCase();
@@ -844,7 +856,7 @@ function applyStores(t: Tables, a: Action, uid: string, ref: (u: string | null |
       const from = Object.values(t.aisles).filter((x) => x.chain_uid === st.chain_uid).sort((x, y) => x.position - y.position || (x.id ?? 1e12) - (y.id ?? 1e12));
       from.forEach((x, i) => {
         const u = d.aisle_uids[i];
-        if (u) t.aisles[u] = { uid: u, chain_uid: null, store_uid: uid, name: x.name, position: x.position, categories: [...x.categories] };
+        if (u) t.aisles[u] = { uid: u, chain_uid: null, store_uid: uid, name: x.name, position: x.position, categories: [...x.categories], tags: [...(x.tags ?? [])] };
       });
       t.stores[uid] = { ...st, own_aisles: true };
       return;
@@ -863,7 +875,8 @@ function applyStores(t: Tables, a: Action, uid: string, ref: (u: string | null |
       const store = ref(d.store_uid);
       if ((chain && !t.chains[chain]) || (store && !t.stores[store]) || !chain === !store) return;
       const last = Math.max(-1, ...Object.values(t.aisles).filter((x) => x.chain_uid === chain && x.store_uid === store).map((x) => x.position));
-      t.aisles[uid] = takeCategories(t, { uid, chain_uid: chain, store_uid: store, name: d.name, position: last + 1, categories: [] }, d.categories ?? []);
+      const made = takeCategories(t, { uid, chain_uid: chain, store_uid: store, name: d.name, position: last + 1, categories: [], tags: [] }, d.categories ?? []);
+      t.aisles[uid] = takeTags(t, made, d.tags ?? []);
       return;
     }
     case 'aisle.update': {
@@ -872,6 +885,7 @@ function applyStores(t: Tables, a: Action, uid: string, ref: (u: string | null |
       if (!x) return;
       let next = d.name !== undefined ? { ...x, name: d.name } : x;
       if (d.categories !== undefined) next = takeCategories(t, next, d.categories);
+      if (d.tags !== undefined) next = takeTags(t, next, d.tags);
       t.aisles[uid] = next;
       return;
     }

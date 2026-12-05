@@ -159,6 +159,7 @@ def aisle(a: Aisle) -> dict:
         "name": a.name,
         "position": a.position,
         "categories": list(a.categories or []),
+        "tags": list(a.tags or []),
     }
 
 

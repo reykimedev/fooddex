@@ -83,6 +83,44 @@ def test_category_moves_between_aisles(client, migros):
     assert after == {"Fruit and veg": ["Fruit and veg", "Bakery"], "Bakery": [], "Dairy": ["Dairy"]}
 
 
+def test_section_with_a_tag_takes_its_items(client, groceries, migros):
+    st = client.post("/api/stores", json={"name": "Altstadt", "chain_id": migros["id"]}).get_json()
+    sausage = client.post(f"/api/lists/{groceries}/entries", json={"name": "Cervelat", "category": "Dairy"}).get_json()
+    client.post(f"/api/lists/{groceries}/entries", json={"name": "Charcoal", "category": "Household"})
+    client.post(f"/api/lists/{groceries}/entries", json={"name": "Yoghurt", "category": "Dairy"})
+    for name in ("Cervelat", "Charcoal"):
+        tid = next(
+            e["type_id"]
+            for g in client.get(f"/api/lists/{groceries}").get_json()["groups"]
+            for e in g["entries"]
+            if e["name"] == name
+        )
+        assert client.patch(f"/api/types/{tid}", json={"tags": ["BBQ"]}).status_code == 200
+    grill = client.post("/api/aisles", json={"chain_id": migros["id"], "name": "Grill", "tags": ["bbq", "BBQ "]})
+    assert grill.status_code == 201 and grill.get_json()["tags"] == ["bbq"]
+    assert entries_of(client, groceries, st["id"]) == {"Dairy": ["Yoghurt"], "Grill": ["Cervelat", "Charcoal"]}
+    # The item's own placement still wins over the tag.
+    client.put("/api/placements", json={"chain_id": migros["id"], "item": "Cervelat", "aisle_name": "Bakery"})
+    assert entries_of(client, groceries, st["id"])["Bakery"] == ["Cervelat"]
+    assert sausage["category"] == "Dairy"
+
+
+def test_tag_moves_between_sections(client, migros):
+    aisles = client.get(f"/api/chains/{migros['id']}/aisles").get_json()["aisles"]
+    client.patch(f"/api/aisles/{aisles[0]['id']}", json={"tags": ["BBQ"]})
+    client.patch(f"/api/aisles/{aisles[1]['id']}", json={"tags": ["bbq", "Asian"]})
+    after = {a["name"]: a["tags"] for a in client.get(f"/api/chains/{migros['id']}/aisles").get_json()["aisles"]}
+    assert after == {"Fruit and veg": [], "Bakery": ["bbq", "Asian"], "Dairy": []}
+
+
+def test_customised_branch_keeps_section_tags(client, migros):
+    aisles = client.get(f"/api/chains/{migros['id']}/aisles").get_json()["aisles"]
+    client.patch(f"/api/aisles/{aisles[2]['id']}", json={"tags": ["Cheese"]})
+    b = client.post("/api/stores", json={"name": "Bahnhof", "chain_id": migros["id"]}).get_json()
+    own = client.post(f"/api/stores/{b['id']}/customise").get_json()["aisles"]
+    assert [a["tags"] for a in own] == [[], [], ["Cheese"]]
+
+
 def test_store_without_chain(client, groceries):
     st = client.post("/api/stores", json={"name": "Bakery round the corner"}).get_json()
     client.post("/api/aisles", json={"store_id": st["id"], "name": "Counter", "categories": ["Bakery"]})

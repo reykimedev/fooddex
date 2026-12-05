@@ -1,15 +1,16 @@
-import { accents, dark, filterChains, filterStores, radii, type Aisle, type Position, type StoreShow, type Brand, type Chain, type ChainKind, type Placement, type StoreRule } from '@fooddex/core';
+import { accents, dark, filterChains, filterStores, radii, tidyTags, type Aisle, type Position, type StoreShow, type Brand, type Chain, type ChainKind, type Placement, type StoreRule } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Location from 'expo-location';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PanResponder, Pressable, ScrollView, View } from 'react-native';
 import { api } from './api';
+import { ToggleChip } from './CatalogFilters';
 import { CatalogPicker } from './CatalogPicker';
 import { dropIndex, moveTo, type RowBox } from './dragOrder';
 import { useNav } from './nav';
 import { SwipeRow, swipeColours } from './SwipeRow';
-import { BackHeader, Button, Card, Check, Choice, Empty, Field, Glyph, IconButton, Note, s, SectionTitle, Sheet, Text } from './ui';
+import { BackHeader, Button, Card, Check, Choice, Empty, Field, Glyph, IconButton, Note, s, SectionTitle, Segmented, Sheet, Text } from './ui';
 
 /** All chains with their branches, and stores without a chain. */
 export function StoresScreen() {
@@ -154,24 +155,59 @@ function AddRow({ placeholder, onAdd }: { placeholder: string; onAdd: (name: str
   );
 }
 
-/** One aisle in the editor: its number, name and categories, and the up and down arrows. */
-function AisleRow({ aisle: a, n, onOpen, onUp, onDown, onHold, lifted }: {
-  aisle: Aisle; n: number; onOpen?: () => void; onUp?: () => void; onDown?: () => void; onHold?: () => void; lifted?: boolean;
+/** One aisle in the editor: its number, name and categories, and the handle to drag it by. */
+function AisleRow({ aisle: a, n, onOpen, onUp, onDown, onHold, grip, lifted }: {
+  aisle: Aisle; n: number; onOpen?: () => void; onUp?: () => void; onDown?: () => void; onHold?: () => void; grip?: Grip; lifted?: boolean;
 }) {
   const { t } = useTranslation();
   return (
     <View style={[s.row, { minHeight: 56, borderTopWidth: n && !lifted ? 1 : 0, borderColor: dark.line }]}>
       <Text style={{ color: dark.faint, width: 22 }}>{n + 1}</Text>
-      <Pressable onPress={onOpen} onLongPress={onHold} delayLongPress={350} style={{ flex: 1 }} accessibilityRole="button"
-        accessibilityHint={onHold ? t('stores.holdToDrag') : undefined}>
+      <Pressable onPress={onOpen} onLongPress={onHold} delayLongPress={350} style={{ flex: 1 }} accessibilityRole="button">
         <Text style={s.text}>{a.name}</Text>
-        <Text style={s.muted} numberOfLines={1}>{a.categories.length ? a.categories.join(', ') : t('stores.tapToAdd')}</Text>
+        <Text style={s.muted} numberOfLines={1}>{[...a.categories, ...(a.tags ?? []).map((x) => `#${x}`)].join(', ') || t('stores.tapToAdd')}</Text>
       </Pressable>
-      <IconButton glyph="up" label={t('stores.up')} size={36} onPress={onUp} />
-      <IconButton glyph="down" label={t('stores.down')} size={36} onPress={onDown} />
+      <DragHandle label={t('stores.dragHandle', { name: a.name })} lifted={lifted} grip={grip} onUp={onUp} onDown={onDown} />
     </View>
   );
 }
+
+/**
+ * The grip on the right of a section (#269): press it and drag at once, no hold needed. Up and down stay
+ * as accessibility actions, for TalkBack and the keyboard.
+ */
+function DragHandle({ label, lifted, grip, onUp, onDown }: {
+  label: string; lifted?: boolean; grip?: Grip; onUp?: () => void; onDown?: () => void;
+}) {
+  const { t } = useTranslation();
+  const latest = useRef(grip);
+  useEffect(() => { latest.current = grip; });
+  // The handle answers the touch itself, so the drag starts on the first move; finger and mouse alike.
+  // eslint-disable-next-line react-hooks/refs -- the handlers read the ref only during a gesture, never while rendering
+  const [pan] = useState(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => !!latest.current,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderGrant: () => latest.current?.start(),
+    onPanResponderMove: (_e, g) => latest.current?.move(g.dy),
+    onPanResponderRelease: (_e, g) => latest.current?.end(g.dy),
+    onPanResponderTerminate: () => latest.current?.cancel(),
+  }));
+  const dot = { width: 4, height: 4, borderRadius: 2, backgroundColor: lifted ? accents.mint : dark.muted };
+  return (
+    <View {...(grip ? pan.panHandlers : {})} accessible accessibilityRole="adjustable" accessibilityLabel={label}
+      accessibilityActions={[{ name: 'increment', label: t('stores.up') }, { name: 'decrement', label: t('stores.down') }]}
+      onAccessibilityAction={(e) => (e.nativeEvent.actionName === 'increment' ? onUp?.() : onDown?.())}
+      style={{ width: 44, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: radii.button,
+        backgroundColor: lifted ? dark.ground : 'transparent', cursor: 'grab', userSelect: 'none', touchAction: 'none' } as object}>
+      <View style={{ flexDirection: 'row', gap: 4 }}>
+        {[0, 1].map((c) => <View key={c} style={{ gap: 4 }}>{[0, 1, 2].map((r) => <View key={r} style={dot} />)}</View>)}
+      </View>
+    </View>
+  );
+}
+
+/** What a handle tells the list while it is dragged. */
+type Grip = { start: () => void; move: (dy: number) => void; end: (dy: number) => void; cancel: () => void };
 
 /** The held aisle, drawn over the list where the finger has it, and a line where it will land. */
 function DragGhost({ aisles, drag, box }: { aisles: Aisle[]; drag: { from: number; dy: number }; box: (i: number) => RowBox | undefined }) {
@@ -192,28 +228,64 @@ function DragGhost({ aisles, drag, box }: { aisles: Aisle[]; drag: { from: numbe
   );
 }
 
+/** The parts of a chain's or branch's page, one tab each (#271), so nothing hides at the bottom of a long page. */
+type StoreTab = 'sections' | 'items' | 'sold' | 'settings';
+
+function StoreTabs({ tab, onChange, items }: { tab: StoreTab; onChange: (t: StoreTab) => void; items: number }) {
+  const { t } = useTranslation();
+  return (
+    <Segmented value={tab} onChange={onChange} style={{ marginTop: 12 }}
+      options={[['sections', t('stores.tabSections')], ['items', t('stores.tabItems'), items || undefined], ['sold', t('stores.tabSold')], ['settings', t('stores.tabSettings')]]} />
+  );
+}
+
 /** A chain's aisles, which every branch follows unless it has its own. */
 export function ChainScreen({ id }: { id: number }) {
   const { t } = useTranslation();
+  const nav = useNav();
   const chains = useQuery({ queryKey: ['chains'], queryFn: api.chains });
   const aisles = useQuery({ queryKey: ['chain-aisles', id], queryFn: () => api.chainAisles(id) });
   const chain = chains.data?.chains.find((c) => c.id === id);
+  const [tab, setTab] = useState<StoreTab>('sections');
   const [dragging, setDragging] = useState(false); // the page holds still while an aisle is dragged
   return (
     <View style={s.screen}>
-      <BackHeader title={chain?.name ?? '…'} kicker={t('stores.chainKicker')} />
+      <BackHeader title={chain?.name ?? '…'} kicker={t('stores.chainKicker')}>
+        <StoreTabs tab={tab} onChange={setTab} items={aisles.data?.placements.length ?? 0} />
+      </BackHeader>
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" scrollEnabled={!dragging}>
-        <Text style={s.muted}>{t('stores.chainHint')}</Text>
-        {aisles.data && <AislesEditor owner={{ chain_id: id }} aisles={aisles.data.aisles} onDragging={setDragging} />}
-        {aisles.data && <Placements owner={{ chain_id: id }} aisles={aisles.data.aisles} placements={aisles.data.placements} inherited={[]} />}
-        {chain && <OnlyHereCard chainId={id} />}
-        {chain && <ChainSettings chain={chain} />}
+        {tab === 'sections' && (
+          <>
+            <Text style={s.muted}>{t('stores.chainHint')}</Text>
+            {aisles.data && <AislesEditor owner={{ chain_id: id }} aisles={aisles.data.aisles} onDragging={setDragging} />}
+          </>
+        )}
+        {tab === 'items' && aisles.data && <Placements owner={{ chain_id: id }} aisles={aisles.data.aisles} placements={aisles.data.placements} inherited={[]} />}
+        {tab === 'sold' && chain && (
+          <>
+            <OnlyHereCard chainId={id} />
+            <NotSold chain={chain} />
+          </>
+        )}
+        {tab === 'settings' && chain && (
+          <>
+            <SectionTitle>{t('stores.branches')}</SectionTitle>
+            <Card style={{ gap: 0, paddingVertical: 4 }}>
+              {chain.stores.map((st, n) => (
+                <Row key={st.id} title={st.name} first={n === 0} pin={st.latitude != null}
+                  sub={st.own_aisles ? t('stores.ownAisles') : t('stores.followsChain', { chain: chain.name })} onPress={() => nav.go({ name: 'store', id: st.id })} />
+              ))}
+              {!chain.stores.length && <Text style={[s.muted, { paddingVertical: 12 }]}>{t('stores.noBranches')}</Text>}
+            </Card>
+            <ChainWebsite chain={chain} />
+          </>
+        )}
       </ScrollView>
     </View>
   );
 }
 
-/** One branch (mockup "Sort"): its walking order, location, and items in other aisles. */
+/** One branch (mockup "Sort"): its walking order, items in other sections, where things are sold, and its place. */
 export function StoreScreen({ id }: { id: number }) {
   const { t } = useTranslation();
   const nav = useNav();
@@ -240,15 +312,24 @@ export function StoreScreen({ id }: { id: number }) {
   const remove = useMutation({ mutationFn: () => api.deleteStore(id), onSuccess: () => { refresh(); nav.back(); } });
   const st = store.data;
   const own = st?.aisles_from === 'store';
+  const [tab, setTab] = useState<StoreTab>('sections');
   const [dragging, setDragging] = useState(false); // the page holds still while an aisle is dragged
 
   return (
     <View style={s.screen}>
-      <BackHeader title={st?.label ?? '…'} kicker={st ? (own ? t('stores.ownAisles') : t('stores.followsChain', { chain: st.chain_name })) : undefined} />
+      <BackHeader title={st?.label ?? '…'} kicker={st ? (own ? t('stores.ownAisles') : t('stores.followsChain', { chain: st.chain_name })) : undefined}>
+        <StoreTabs tab={tab} onChange={setTab} items={st?.placements.length ?? 0} />
+      </BackHeader>
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" scrollEnabled={!dragging}>
-        {st && (
+        {st && tab === 'sections' && (
           <>
-            <Text style={s.muted}>{t('stores.orderIntro')}</Text>
+            {st.chain_id ? (
+              <Card style={{ gap: 8 }}>
+                <Text style={s.muted}>{own ? t('stores.ownHint', { chain: st.chain_name }) : t('stores.followHint', { chain: st.chain_name })}</Text>
+                {!own && <Button kind="outline" small label={t('stores.editChain', { chain: st.chain_name })} onPress={() => nav.go({ name: 'chain', id: st.chain_id! })} />}
+                <Button kind="outline" small label={own ? t('stores.inherit') : t('stores.customise')} onPress={() => (own ? inherit.mutate() : customise.mutate())} />
+              </Card>
+            ) : <Text style={s.muted}>{t('stores.orderIntro')}</Text>}
             {own ? <AislesEditor owner={{ store_id: id }} aisles={st.aisles} onDragging={setDragging} /> : (
               <Card style={{ gap: 0, paddingVertical: 4 }}>
                 {st.aisles.map((a, n) => (
@@ -263,25 +344,26 @@ export function StoreScreen({ id }: { id: number }) {
                 {st.aisles.length === 0 && <Text style={[s.muted, { paddingVertical: 12 }]}>{t('stores.noAisles')}</Text>}
               </Card>
             )}
+          </>
+        )}
+        {st && tab === 'items' && (
+          <Placements owner={{ store_id: id }} aisles={st.aisles} placements={st.placements} inherited={st.chain_placements} chainName={st.chain_name} />
+        )}
+        {st && tab === 'sold' && (
+          <>
+            <OnlyHereCard storeId={id} chainName={st.chain_name} />
+            <BranchRules storeId={id} chainName={st.chain_name} />
+          </>
+        )}
+        {st && tab === 'settings' && (
+          <>
             <Card style={{ gap: 0, paddingVertical: 4 }}>
               <Check label={t('stores.pickHere')} value={st.latitude != null}
                 sub={locating === 'failed' ? t('stores.locationFailed') : st.latitude != null ? t('stores.locationSet') : t('stores.noLocation')}
                 onChange={(v) => (v ? locate() : clearLocation.mutate())} />
-              {st.chain_id && (
-                <>
-                  <View style={s.divider} />
-                  <Pressable onPress={() => (own ? inherit.mutate() : customise.mutate())} style={[s.row, { minHeight: 52, justifyContent: 'space-between' }]}>
-                    <Text style={{ fontSize: 15, fontWeight: '500' }}>{own ? t('stores.inherit') : t('stores.customise')}</Text>
-                    <Text style={{ color: dark.muted }}>{st.chain_name}</Text>
-                  </Pressable>
-                </>
-              )}
             </Card>
             {locating === 'busy' && <Note>{t('stores.locating')}</Note>}
             <AddressSearch storeId={id} address={st.address ?? null} />
-            <Placements owner={{ store_id: id }} aisles={st.aisles} placements={st.placements} inherited={st.chain_placements} chainName={st.chain_name} />
-            <OnlyHereCard storeId={id} chainName={st.chain_name} />
-            <BranchRules storeId={id} chainName={st.chain_name} />
             <Button kind="danger" icon="trash" label={t('stores.delete')} onPress={() => remove.mutate()} />
           </>
         )}
@@ -292,42 +374,50 @@ export function StoreScreen({ id }: { id: number }) {
 
 type Owner = { chain_id: number } | { store_id: number };
 
+/** The small heading over each part of a section's sheet. */
+const small = { fontSize: 12, fontWeight: '700' as const, letterSpacing: 1, color: dark.muted };
+
 /**
- * Long-press an aisle and drag it up or down to put it in a new place (the arrows still work, and are
- * what a browser mouse and TalkBack use). The page stops scrolling while a row is held.
+ * Press an aisle's handle (or hold its row) and drag it up or down to put it in a new place; TalkBack moves
+ * it with the handle's up and down actions. The page stops scrolling while a row is held.
  */
 function useAisleDrag(count: number, onDrop: (from: number, to: number) => void, onDragging?: (on: boolean) => void) {
   const boxes = useRef<(RowBox | undefined)[]>([]);
   const [drag, setDrag] = useState<{ from: number; dy: number } | null>(null);
-  const dragRef = useRef<{ from: number; moved: boolean } | null>(null);
+  const dragRef = useRef<{ from: number; moved: boolean; by: 'row' | 'handle' } | null>(null);
   const latest = useRef({ onDrop, onDragging, count });
   useEffect(() => { latest.current = { onDrop, onDragging, count }; });
   const stop = () => { dragRef.current = null; setDrag(null); latest.current.onDragging?.(false); };
+  const follow = (dy: number) => { const d = dragRef.current; if (d) setDrag({ from: d.from, dy }); };
+  const drop = (dy: number) => {
+    const d = dragRef.current;
+    if (d) {
+      const to = dropIndex(boxes.current.slice(0, latest.current.count), d.from, dy);
+      if (to !== d.from) latest.current.onDrop(d.from, to);
+    }
+    stop();
+  };
+  const hold = (i: number, by: 'row' | 'handle') => { dragRef.current = { from: i, moved: false, by }; setDrag({ from: i, dy: 0 }); latest.current.onDragging?.(true); };
   // eslint-disable-next-line react-hooks/refs -- the handlers read the refs only during a gesture, never while rendering
   const [pan] = useState(() => PanResponder.create({
     // Once a row is held, the card takes the moves before the row, its swipe or the page can.
-    onMoveShouldSetPanResponderCapture: () => dragRef.current !== null,
+    // A handle keeps its own drag (Grip), so the card leaves that one alone.
+    onMoveShouldSetPanResponderCapture: () => dragRef.current?.by === 'row',
     onPanResponderTerminationRequest: () => false,
     onPanResponderGrant: () => { if (dragRef.current) dragRef.current.moved = true; },
-    onPanResponderMove: (_e, g) => { const d = dragRef.current; if (d) setDrag({ from: d.from, dy: g.dy }); },
-    onPanResponderRelease: (_e, g) => {
-      const d = dragRef.current;
-      if (d) {
-        const to = dropIndex(boxes.current.slice(0, latest.current.count), d.from, g.dy);
-        if (to !== d.from) latest.current.onDrop(d.from, to);
-      }
-      stop();
-    },
+    onPanResponderMove: (_e, g) => follow(g.dy),
+    onPanResponderRelease: (_e, g) => drop(g.dy),
     onPanResponderTerminate: stop,
   }));
   // Let go without moving: the row goes back to normal. The touch end reaches the card whoever holds the touch.
-  const letGo = () => { if (dragRef.current && !dragRef.current.moved) stop(); };
+  const letGo = () => { const d = dragRef.current; if (d && d.by === 'row' && !d.moved) stop(); };
   return {
     drag,
     card: { ...pan.panHandlers, onTouchEnd: letGo, onTouchCancel: letGo },
     measure: (i: number) => (e: { nativeEvent: { layout: RowBox } }) => { boxes.current[i] = { y: e.nativeEvent.layout.y, height: e.nativeEvent.layout.height }; },
     box: (i: number) => boxes.current[i],
-    hold: (i: number) => { dragRef.current = { from: i, moved: false }; setDrag({ from: i, dy: 0 }); latest.current.onDragging?.(true); },
+    hold: (i: number) => hold(i, 'row'),
+    grip: (i: number): Grip => ({ start: () => hold(i, 'handle'), move: follow, end: drop, cancel: stop }),
   };
 }
 
@@ -348,7 +438,11 @@ function AislesEditor({ owner, aisles: given, onDragging }: { owner: Owner; aisl
     order.mutate(ids);
   }, onDragging);
   const create = useMutation({ mutationFn: () => api.createAisle({ ...owner, name: name.trim() }), onSuccess: () => { setName(''); refresh(); } });
-  const update = useMutation({ mutationFn: (a: { id: number; categories: string[] }) => api.updateAisle(a.id, { categories: a.categories }), onSuccess: (a) => { setOpen(a); refresh(); } });
+  const update = useMutation({ mutationFn: ({ id, ...a }: { id: number; categories?: string[]; tags?: string[] }) => api.updateAisle(id, a), onSuccess: (a) => { setOpen(a); refresh(); } });
+  // The household's item tags (#270): a section can hold them as well as categories.
+  const types = useQuery({ queryKey: ['types', ''], queryFn: () => api.types('') });
+  const allTags = tidyTags([...(types.data ?? []).flatMap((x) => x.tags ?? []), ...aisles.flatMap((a) => a.tags ?? [])]).sort((a, b) => a.localeCompare(b));
+  const tagsUsed = new Set(aisles.flatMap((a) => (a.tags ?? []).map((x) => x.toLowerCase())));
   const remove = useMutation({ mutationFn: (aid: number) => api.deleteAisle(aid), onSuccess: () => { setOpen(null); refresh(); } });
   const move = (i: number, d: -1 | 1) => {
     const ids = aisles.map((a) => a.id);
@@ -367,7 +461,7 @@ function AislesEditor({ owner, aisles: given, onDragging }: { owner: Owner; aisl
             <View key={a.id} onLayout={drag.measure(i)} style={{ opacity: drag.drag?.from === i ? 0.3 : 1 }}>
               <SwipeRow left={{ label: t('stores.deleteAisle'), glyph: 'trash', colour: swipeColours.remove, run: () => setOpen(a) }}>
                 <AisleRow aisle={a} n={i} onOpen={() => setOpen(a)} onUp={() => move(i, -1)} onDown={() => move(i, 1)}
-                  onHold={() => drag.hold(i)} />
+                  onHold={() => drag.hold(i)} grip={drag.grip(i)} />
               </SwipeRow>
             </View>
           ))}
@@ -383,6 +477,7 @@ function AislesEditor({ owner, aisles: given, onDragging }: { owner: Owner; aisl
         {open && (
           <>
             <Text style={s.h2}>{open.name}</Text>
+            <Text style={small}>{t('stores.sectionCategories').toUpperCase()}</Text>
             <Text style={s.muted}>{t('stores.categoriesHint')}</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
               {(cats.data ?? []).map((c) => {
@@ -394,6 +489,21 @@ function AislesEditor({ owner, aisles: given, onDragging }: { owner: Owner; aisl
                     style={{ height: 34, paddingHorizontal: 10, borderRadius: radii.chip, justifyContent: 'center', backgroundColor: sel ? accents.mint : dark.ground, borderWidth: 1, borderColor: sel ? accents.mint : dark.lineStrong, opacity: elsewhere ? 0.55 : 1 }}>
                     <Text style={{ color: sel ? dark.ink : dark.text, fontWeight: '600', fontSize: 13 }}>{c}</Text>
                   </Pressable>
+                );
+              })}
+            </View>
+            <Text style={small}>{t('stores.sectionTags').toUpperCase()}</Text>
+            <Text style={s.muted}>{allTags.length ? t('stores.tagsHint') : t('stores.noTags')}</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {allTags.map((tag) => {
+                const have = open.tags ?? [];
+                const sel = have.some((x) => x.toLowerCase() === tag.toLowerCase());
+                const elsewhere = !sel && tagsUsed.has(tag.toLowerCase());
+                return (
+                  <View key={tag} style={{ opacity: elsewhere ? 0.55 : 1 }}>
+                    <ToggleChip label={tag} on={sel} tone={accents.lilac}
+                      onPress={() => update.mutate({ id: open.id, tags: sel ? have.filter((x) => x.toLowerCase() !== tag.toLowerCase()) : [...have, tag] })} />
+                  </View>
                 );
               })}
             </View>
@@ -529,14 +639,13 @@ function BrandHereRow({ chainId }: { chainId: number }) {
 }
 
 /** The chain's website and the categories it doesn't sell; every branch follows them. */
-function ChainSettings({ chain }: { chain: Chain }) {
+/** Categories a chain doesn't sell (alcohol at Migros); every branch follows. */
+function NotSold({ chain }: { chain: Chain }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const tag = useTagName();
-  const [website, setWebsite] = useState(chain.website ?? '');
   const rules = useQuery({ queryKey: ['rules', 'chain', chain.id], queryFn: () => api.rules({ chain_id: chain.id }) });
   const refresh = () => qc.invalidateQueries();
-  const save = useMutation({ mutationFn: () => api.updateChain(chain.id, { website: website.trim() || null }), onSuccess: refresh });
   const drop = useMutation({ mutationFn: (rid: number) => api.deleteRule(rid), onSuccess: refresh });
   const noAlcohol = useMutation({
     mutationFn: async () => {
@@ -546,7 +655,6 @@ function ChainSettings({ chain }: { chain: Chain }) {
   });
   const never = (rules.data ?? []).filter((r) => r.kind === 'never');
   const hasAlcohol = never.some((r) => r.off_tag && ALCOHOL.includes(r.off_tag));
-  const valid = !website.trim() || website.trim().startsWith('https://');
   return (
     <>
       <SectionTitle>{t('stores.notSold')}</SectionTitle>
@@ -566,6 +674,19 @@ function ChainSettings({ chain }: { chain: Chain }) {
           </Pressable>
         )}
       </Card>
+    </>
+  );
+}
+
+/** The chain's shop on the web, for the list's link-out. */
+function ChainWebsite({ chain }: { chain: Chain }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [website, setWebsite] = useState(chain.website ?? '');
+  const save = useMutation({ mutationFn: () => api.updateChain(chain.id, { website: website.trim() || null }), onSuccess: () => qc.invalidateQueries() });
+  const valid = !website.trim() || website.trim().startsWith('https://');
+  return (
+    <>
       <SectionTitle>{t('stores.website')}</SectionTitle>
       <Field value={website} onChange={setWebsite} placeholder="https://" keyboard="url" hint={t('stores.websiteHint')} />
       <Button kind="outline" label={t('common.save')} disabled={!valid || website.trim() === (chain.website ?? '')} onPress={() => save.mutate()} />

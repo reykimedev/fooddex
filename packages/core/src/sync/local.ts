@@ -384,6 +384,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     name: a.name,
     position: a.position,
     categories: a.categories,
+    tags: a.tags ?? [],
   });
   const placementOut = (t: Tables, p: PlacementRow): Placement => ({
     id: idOf(p)!,
@@ -854,6 +855,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
         store_uid: x.store_id != null ? uidFor(t, 'stores', x.store_id) : null,
         name: x.name,
         categories: x.categories ?? [],
+        tags: x.tags ?? [],
       });
       return after((v) => aisleOut(v, v.aisles[uid]));
     },

@@ -466,6 +466,19 @@ def test_stores_and_aisles_offline(client, groceries):
     assert not [c for c in pull(client)["changes"]["chains"] if c["uid"] == chain]
 
 
+def test_aisle_tags_offline(client):
+    chain, a1, a2 = uid(), uid(), uid()
+    push(
+        client,
+        act("chain.create", chain, name="Aldi"),
+        act("aisle.create", a1, chain_uid=chain, name="Drinks", tags=["Rivella"]),
+        act("aisle.create", a2, chain_uid=chain, name="Snacks"),
+        act("aisle.update", a2, tags=["rivella", "Chips"]),
+    )
+    assert _row(client, "aisles", uid=a1)["tags"] == []
+    assert _row(client, "aisles", uid=a2)["tags"] == ["rivella", "Chips"]
+
+
 def test_a_branch_using_its_chains_aisles_takes_no_own_aisle(client):
     chain, branch = uid(), uid()
     push(client, act("chain.create", chain, name="Spar"), act("store.create", branch, name="Thun", chain_uid=chain))

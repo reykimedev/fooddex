@@ -331,7 +331,7 @@ class ListStore(Base):
 
 
 class Aisle(Synced, Base):
-    """An aisle in walking order, owned by a chain or by one branch, with the categories found there."""
+    """An aisle in walking order, owned by a chain or by one branch, with the categories and tags found there."""
 
     __tablename__ = "aisles"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -340,6 +340,8 @@ class Aisle(Synced, Base):
     name: Mapped[str] = mapped_column(String(60))
     position: Mapped[int] = mapped_column(Integer, default=0)
     categories: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # The household's item tags found here ("BBQ", "Asian"): an item with one goes here before its category does.
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
 
 
 class ItemPlacement(Synced, Base):

@@ -154,7 +154,7 @@ def create_aisle():
     data = body(schemas.AisleIn)
     with db().session() as s:
         chain_id, store_id = _owner(s, data.chain_id, data.store_id)
-        a = stores.add_aisle(s, chain_id, store_id, data.name, data.categories)
+        a = stores.add_aisle(s, chain_id, store_id, data.name, data.categories, tags=data.tags)
         return jsonify(serialize.aisle(a)), 201
 
 
@@ -167,6 +167,8 @@ def update_aisle(aid: int):
             a.name = data.name
         if data.categories is not None:
             stores.take_categories(s, a, data.categories)
+        if data.tags is not None:
+            stores.take_tags(s, a, data.tags)
         return jsonify(serialize.aisle(a))
 
 

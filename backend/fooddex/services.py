@@ -584,6 +584,39 @@ def item_key(name: str) -> str:
     return " ".join(name.lower().split())
 
 
+def tag_index(aisles: list[Aisle]) -> dict[str, Aisle]:
+    """Tag (any case) -> the aisle holding it, the first in walking order."""
+    out: dict[str, Aisle] = {}
+    for a in aisles:
+        for t in a.tags or []:
+            out.setdefault(t.casefold(), a)
+    return out
+
+
+def aisle_for(
+    name: str,
+    category: str,
+    form: str | None,
+    tags: list[str] | None,
+    by_name: dict[str, Aisle],
+    by_category: dict[str, Aisle],
+    by_tag: dict[str, Aisle],
+    placements: dict[str, str],
+) -> Aisle | None:
+    """Where an item sits at a store: its own placement, then the frozen or tinned aisle, then an aisle holding
+    one of its item's tags (#270), then its category's aisle. The phone sorts the same way (sync/sorting.ts)."""
+    placed = placements.get(item_key(name))
+    if placed and (a := by_name.get(placed.lower())):
+        return a
+    kept = FORM_CATEGORY.get(form or "")
+    if kept and (a := by_category.get(kept)):
+        return a
+    for t in tags or []:
+        if a := by_tag.get(t.casefold()):
+            return a
+    return by_category.get(kept or category)
+
+
 def sorted_entries(s: Session, entries: list[ListEntry], store: Store | None) -> list[dict]:
     """Group entries by aisle in the store's walking order.
 
@@ -600,6 +633,7 @@ def sorted_entries(s: Session, entries: list[ListEntry], store: Store | None) ->
     placements = store_placements(s, store) if store else {}
     by_name = {a.name.lower(): a for a in aisles}
     by_category = {c: a for a in aisles for c in a.categories}
+    by_tag = tag_index(aisles)
     groups: dict[tuple[int, str], dict] = {}
     order: dict[str, int] = {k: p for k, p in s.execute(select(Category.key, Category.position))}
     away_titles = {"never_here": "Not at this branch", "out_today": "Out of stock today"}
@@ -624,11 +658,10 @@ def sorted_entries(s: Session, entries: list[ListEntry], store: Store | None) ->
             )
             g["entries"].append(e)
             continue
-        placed = placements.get(item_key(e.name))
-        aisle = by_name.get(placed.lower()) if placed else None
         # Frozen spinach goes to Frozen, tinned to Tins and jars; fresh, chilled and dried follow the category.
         category = FORM_CATEGORY.get(e.form or "", e.category)
-        aisle = aisle or by_category.get(category)
+        tags = e.type.tags if e.type else None
+        aisle = aisle_for(e.name, e.category, e.form, tags, by_name, by_category, by_tag, placements)
         if aisle:
             key = (aisle.position, aisle.name)
             g = groups.setdefault(

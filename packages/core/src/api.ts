@@ -4,7 +4,7 @@ import type { PullResponse } from './sync/engine.ts';
 import {
   Aisle, ApiErrorBody, Chain, MergeResult, ListDetail, Placement, SignedIn, StoreDetail, User, ListEntry, Overview, Place, Product, ShoppingList, StockItem, Store, UseResult,
 } from './types.ts';
-import { Device, ItemType, ItemTypeDetail } from './types.ts';
+import { Device, Household, ItemType, ItemTypeDetail } from './types.ts';
 import { Price, ProductPrices, type PriceInput } from './types.ts';
 import { TypePrices } from './types.ts';
 import { ListTotal } from './types.ts';
@@ -133,8 +133,12 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
   const none = z.undefined();
 
   return {
-    authStatus: () => call(z.object({ setup_needed: z.boolean() }), 'GET', '/auth/status'),
+    /** `signup_open`: anyone may make a new household here (older servers don't say: false). */
+    authStatus: () => call(z.object({ setup_needed: z.boolean(), signup_open: z.boolean().default(false) }), 'GET', '/auth/status'),
     setup: (a: { username: string; display_name: string; password: string; client?: 'web' | 'app' }) => call(SignedIn, 'POST', '/auth/setup', a),
+    /** A new household with you as its owner, on a server whose `signup_open` is true. */
+    signup: (a: { username: string; display_name: string; password: string; household_name: string; client?: 'web' | 'app' }) =>
+      call(SignedIn, 'POST', '/auth/signup', a),
     login: (a: { username: string; password: string; client?: 'web' | 'app' }) => call(SignedIn, 'POST', '/auth/login', a),
     logout: () => call(z.object({ ok: z.boolean() }), 'POST', '/auth/logout'),
     me: () => call(z.object({ user: User }), 'GET', '/auth/me'),
@@ -146,6 +150,8 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
       call(z.object({ signed_out: z.number() }), 'POST', '/auth/password', a),
     devices: () => call(z.array(Device), 'GET', '/auth/sessions'),
     revokeDevice: (id: number) => call(none, 'DELETE', `/auth/sessions/${id}`),
+    household: () => call(Household, 'GET', '/auth/household'),
+    renameHousehold: (name: string) => call(Household, 'PATCH', '/auth/household', { name }),
     members: () => call(z.array(User), 'GET', '/auth/members'),
     removeMember: (id: number) => call(none, 'DELETE', `/auth/members/${id}`),
 
@@ -254,8 +260,8 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     deleteStore: (id: number) => call(none, 'DELETE', `/stores/${id}`),
     customiseStore: (id: number) => call(StoreDetail, 'POST', `/stores/${id}/customise`),
     inheritStore: (id: number) => call(StoreDetail, 'POST', `/stores/${id}/inherit`),
-    createAisle: (a: { chain_id?: number; store_id?: number; name: string; categories?: string[] }) => call(Aisle, 'POST', '/aisles', a),
-    updateAisle: (id: number, a: { name?: string; categories?: string[] }) => call(Aisle, 'PATCH', `/aisles/${id}`, a),
+    createAisle: (a: { chain_id?: number; store_id?: number; name: string; categories?: string[]; tags?: string[] }) => call(Aisle, 'POST', '/aisles', a),
+    updateAisle: (id: number, a: { name?: string; categories?: string[]; tags?: string[] }) => call(Aisle, 'PATCH', `/aisles/${id}`, a),
     deleteAisle: (id: number) => call(none, 'DELETE', `/aisles/${id}`),
     orderAisles: (ids: number[]) => call(z.array(Aisle), 'PUT', '/aisles/order', { aisle_ids: ids }),
     placeItem: (p: { chain_id?: number; store_id?: number; item: string; aisle_name: string }) => call(Placement, 'PUT', '/placements', p),

@@ -32,7 +32,7 @@ export type StoreRow = Base & {
   longitude: number | null;
   address?: string | null;
 };
-export type AisleRow = Base & { chain_uid: string | null; store_uid: string | null; name: string; position: number; categories: string[] };
+export type AisleRow = Base & { chain_uid: string | null; store_uid: string | null; name: string; position: number; categories: string[]; tags?: string[] };
 export type PlacementRow = Base & { chain_uid: string | null; store_uid: string | null; item: string; aisle_name: string };
 export type ProductRow = Base & {
   name: string;

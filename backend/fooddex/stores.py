@@ -34,8 +34,31 @@ def take_categories(s: Session, aisle: Aisle, categories: list[str]) -> None:
     aisle.categories = cats
 
 
+def take_tags(s: Session, aisle: Aisle, tags: list[str]) -> None:
+    """Like categories, a tag sits in one aisle per store (any case): moving it here removes it from the others."""
+    kept: list[str] = []
+    keys: set[str] = set()
+    for t in (t.strip() for t in tags):
+        if t and t.casefold() not in keys:
+            kept.append(t)
+            keys.add(t.casefold())
+    others = select(Aisle).where(owner_filter(Aisle, aisle.chain_id, aisle.store_id))
+    if aisle.id is not None:
+        others = others.where(Aisle.id != aisle.id)
+    for other in s.scalars(others):
+        if other is not aisle and any(t.casefold() in keys for t in other.tags or []):
+            other.tags = [t for t in other.tags if t.casefold() not in keys]
+    aisle.tags = kept
+
+
 def add_aisle(
-    s: Session, chain_id: int | None, store_id: int | None, name: str, categories: list[str], uid: str | None = None
+    s: Session,
+    chain_id: int | None,
+    store_id: int | None,
+    name: str,
+    categories: list[str],
+    uid: str | None = None,
+    tags: list[str] | None = None,
 ) -> Aisle:
     """A new aisle at the end of the walk."""
     last = s.scalars(select(Aisle.position).where(owner_filter(Aisle, chain_id, store_id))).all()
@@ -45,6 +68,7 @@ def add_aisle(
     s.add(a)
     s.flush()
     take_categories(s, a, categories)
+    take_tags(s, a, tags or [])
     return a
 
 
@@ -62,7 +86,13 @@ def customise(s: Session, st: Store, uids: list[str] | None = None) -> None:
     if st.own_aisles or st.chain_id is None:
         return
     for i, a in enumerate(services.store_aisles(s, st)):
-        copy = Aisle(store_id=st.id, name=a.name, position=a.position, categories=list(a.categories or []))
+        copy = Aisle(
+            store_id=st.id,
+            name=a.name,
+            position=a.position,
+            categories=list(a.categories or []),
+            tags=list(a.tags or []),
+        )
         if uids and i < len(uids):
             copy.uid = uids[i]
         s.add(copy)

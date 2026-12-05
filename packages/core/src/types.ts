@@ -133,6 +133,8 @@ export const Aisle = z.object({
   name: z.string(),
   position: z.number(),
   categories: z.array(z.string()),
+  /** The household's item tags found in this section ("BBQ"); a server from before has none. */
+  tags: z.array(z.string()).default([]),
 });
 export type Aisle = z.infer<typeof Aisle>;
 
@@ -247,6 +249,10 @@ export const User = z.object({
   role: z.enum(['owner', 'member']),
 });
 export type User = z.infer<typeof User>;
+
+/** The household a member belongs to; one server can hold many. */
+export const Household = z.object({ id: z.number(), name: z.string() });
+export type Household = z.infer<typeof Household>;
 
 export const SignedIn = z.object({ user: User, token: z.string().nullable() });
 export type SignedIn = z.infer<typeof SignedIn>;

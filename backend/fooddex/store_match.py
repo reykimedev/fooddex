@@ -21,7 +21,6 @@ from sqlalchemy.orm import Session, selectinload
 from fooddex import availability as av
 from fooddex import history, services
 from fooddex.models import Aisle, ListEntry, Price, Product, ProductHistory, StockItem, Store
-from fooddex.off import FORM_CATEGORY
 
 SALE_DAYS = 14
 LIMIT = 8
@@ -35,10 +34,18 @@ class Match:
     price: Price | None
 
 
-def aisle_of(name: str, category: str, form: str | None, by_name: dict, by_category: dict, placements: dict):
+def aisle_of(
+    name: str,
+    category: str,
+    form: str | None,
+    by_name: dict,
+    by_category: dict,
+    placements: dict,
+    tags: list[str] | None = None,
+    by_tag: dict | None = None,
+):
     """The aisle a product sits in at a store, the way the list sorts it (fooddex.services.sorted_entries)."""
-    placed = placements.get(services.item_key(name))
-    return (by_name.get(placed.lower()) if placed else None) or by_category.get(FORM_CATEGORY.get(form or "", category))
+    return services.aisle_for(name, category, form, tags, by_name, by_category, by_tag or {}, placements)
 
 
 def latest_prices(s: Session, store: Store, since: date) -> dict[int, Price]:
@@ -66,6 +73,7 @@ def matches(s: Session, store: Store, list_id: int | None = None, today: date | 
     aisles = services.store_aisles(s, store)
     by_name = {a.name.lower(): a for a in aisles}
     by_category = {c: a for a in aisles for c in a.categories}
+    by_tag = services.tag_index(aisles)
     placements = services.store_placements(s, store)
     # The aisles the list walks: where its open entries are, at this store.
     walked = {g["aisle_id"] for g in services.sorted_entries(s, _open_entries(s, list_id), store) if g["aisle_id"]}
@@ -84,7 +92,9 @@ def matches(s: Session, store: Store, list_id: int | None = None, today: date | 
         if p.id in listed_products or (p.type_id and p.type_id in listed_types):
             continue
         price = prices.get(p.id)
-        aisle = aisle_of(p.name, p.category, p.form, by_name, by_category, placements)
+        aisle = aisle_of(
+            p.name, p.category, p.form, by_name, by_category, placements, p.type.tags if p.type else None, by_tag
+        )
         if price is not None and price.discounted:
             sale.append(Match(p, "on_sale", aisle, price))
             continue

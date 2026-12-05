@@ -179,7 +179,7 @@ def aisle_create(s: Session, uid: str, data: dict) -> Result:
     chain = _need(s, StoreChain, d.chain_uid) if d.chain_uid else None
     store = _need(s, Store, d.store_uid) if d.store_uid else None
     stores.check_owner(chain, store)
-    stores.add_aisle(s, chain.id if chain else None, store.id if store else None, d.name, d.categories, uid)
+    stores.add_aisle(s, chain.id if chain else None, store.id if store else None, d.name, d.categories, uid, d.tags)
     return APPLIED
 
 
@@ -191,6 +191,8 @@ def aisle_update(s: Session, uid: str, data: dict) -> Result:
         a.name = fields["name"]
     if "categories" in fields:
         stores.take_categories(s, a, fields["categories"])
+    if "tags" in fields:
+        stores.take_tags(s, a, fields["tags"])
     return result
 
 

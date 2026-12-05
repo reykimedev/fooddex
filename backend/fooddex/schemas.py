@@ -244,11 +244,13 @@ class AisleIn(In):
     store_id: int | None = None
     name: str = Field(min_length=1, max_length=60)
     categories: list[str] = Field(default_factory=list, max_length=50)
+    tags: list[str] = Field(default_factory=list, max_length=50)
 
 
 class AislePatch(In):
     name: str | None = Field(default=None, min_length=1, max_length=60)
     categories: list[str] | None = Field(default=None, max_length=50)
+    tags: list[str] | None = Field(default=None, max_length=50)
 
 
 class AisleOrder(In):
@@ -601,6 +603,7 @@ class SyncAisleCreate(In):
     store_uid: Uid | None = None
     name: str = Field(min_length=1, max_length=60)
     categories: list[str] = Field(default_factory=list, max_length=50)
+    tags: list[str] = Field(default_factory=list, max_length=50)
 
 
 class SyncAisleOrder(In):
