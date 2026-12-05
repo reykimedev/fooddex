@@ -7,7 +7,7 @@ import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'ex
 import * as Location from 'expo-location';
 import { createContext, useContext, useDeferredValue, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Animated, Easing, Keyboard, PanResponder, Platform, Pressable, RefreshControl, ScrollView, Share, TextInput, View } from 'react-native';
+import { Animated, Easing, Keyboard, PanResponder, PixelRatio, Platform, Pressable, RefreshControl, ScrollView, Share, TextInput, View } from 'react-native';
 import { api, onWeb } from './api';
 import { storage } from './storage';
 import { useManualRefresh } from './refresh';
@@ -471,12 +471,16 @@ function HeaderButton({ glyph, label: name, onPress }: { glyph: Glyph; label: st
 function Grid({ children }: { children: ReactNode }) {
   const [width, setWidth] = useState(0);
   const cols = Math.max(3, Math.floor((width + GAP) / (LIST_TILE + GAP)));
-  const size = width ? (width - GAP * (cols - 1)) / cols : 0;
+  // Rounded down to whole screen pixels: a row of tiles that comes out a fraction wider than the
+  // grid (it depends on the phone's width and pixel density) wraps its last tile onto a new row (#286).
+  // The tile at the end of a full row takes up the pixel or so that is left over.
+  const ratio = PixelRatio.get();
+  const size = width ? Math.floor(((width - GAP * (cols - 1)) / cols) * ratio - 0.01) / ratio : 0;
   const items = (Array.isArray(children) ? children : [children]).flat();
   return (
     <View onLayout={(ev) => setWidth(ev.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: GAP }}>
       {!!size && items.map((c, i) => (
-        <View key={(c as { key?: string })?.key ?? i} style={{ width: size, minHeight: Math.round(size * 0.85) }}>
+        <View key={(c as { key?: string })?.key ?? i} style={{ width: size, minHeight: Math.round(size * 0.85), flexGrow: i % cols === cols - 1 ? 1 : 0 }}>
           <Corners.Provider value={{ first: i % cols === 0, last: i % cols === cols - 1 || i === items.length - 1 }}>{c}</Corners.Provider>
         </View>
       ))}
