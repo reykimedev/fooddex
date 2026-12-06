@@ -14,7 +14,7 @@ import { Category } from './types.ts';
 import { HistoryEntry, StoreMatch } from './history.ts';
 import { NotifyResult, Reminder, ReminderSettings } from './reminders.ts';
 import { type CardFields, LoyaltyCard } from './cards.ts';
-import { OffShareFields, OffSharePreview, OffShareResult } from './offShare.ts';
+import { OffAccount, OffShareFields, OffSharePreview, OffShareResult } from './offShare.ts';
 
 /** What the item screen can change on a product (everything Open Food Facts filled in is editable). */
 type ProductPatch = Partial<
@@ -185,6 +185,10 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     /** Send it: only with the member's confirm and the exact fields they saw (else 409 `changed`). */
     offShare: (id: number, fields: OffShareFields, lang: string) =>
       call(OffShareResult, 'POST', `/products/${id}/off-share`, { confirm: true, fields, lang }),
+    /** The member's own Open Food Facts login for sharing. The server keeps the password sealed and never returns it. */
+    offAccount: () => call(OffAccount, 'GET', '/off-share/account'),
+    connectOffAccount: (username: string, password: string) => call(OffAccount, 'PUT', '/off-share/account', { username, password }),
+    disconnectOffAccount: () => call(OffAccount, 'DELETE', '/off-share/account'),
     // Product history: what the household has had, ratings, taste notes, never-buy. Online only.
     history: (q = '', o: { never_buy?: boolean } = {}) =>
       call(z.array(HistoryEntry), 'GET', `/history?q=${encodeURIComponent(q)}${o.never_buy ? '&never_buy=1' : ''}`),

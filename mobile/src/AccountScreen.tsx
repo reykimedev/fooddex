@@ -8,6 +8,7 @@ import { version } from '../package.json';
 import { api, engine, loadLanguage, onWeb, saveLanguage, saveSession, serverUrl, type Language } from './api';
 import { Avatar } from './Avatar';
 import { useNav } from './nav';
+import { OffAccountCard } from './ShareOff';
 import { useSyncStatus } from './SyncBar';
 import { Button, Card, Check, Field, Glyph, Header, Note, Segmented, Sheet, s, SectionTitle, Text, type Glyph as G } from './ui';
 
@@ -89,6 +90,7 @@ export function AccountScreen({ onSignedOut }: { onSignedOut: () => void }) {
                 run: async () => { await api.revokeDevice(d.id); await qc.invalidateQueries({ queryKey: ['devices'] }); } })} />
           ))}
         </Card>
+        <OffAccountCard />
 
         {/* Household */}
         <SectionTitle>{t('settings.household')}</SectionTitle>

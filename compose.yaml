@@ -10,11 +10,13 @@ services:
     environment:
       FOODDEX_OFF_ENABLED: "true"
       # Let members share products made by hand with Open Food Facts (opt-in, after a preview and confirm).
-      # Posts go under this Open Food Facts account; DRY_RUN sends nothing.
+      # Each member connects their own Open Food Facts account in Settings; DRY_RUN sends nothing.
       # FOODDEX_OFF_SHARE_ENABLED: "true"
-      # FOODDEX_OFF_SHARE_USER: "your-off-login"
-      # FOODDEX_OFF_SHARE_PASSWORD: "..."
       # FOODDEX_OFF_SHARE_DRY_RUN: "true"
+      # Seals those Open Food Facts passwords in the database. Unset, the server keeps a key in /data/secret.key;
+      # set your own (python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
+      # to keep it apart from the data volume and its backups.
+      # FOODDEX_SECRET_KEY: "..."
       FOODDEX_OPEN_PRICES_ENABLED: "true"
     restart: unless-stopped
 

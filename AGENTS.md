@@ -32,7 +32,9 @@ react-native-web), and `packages/core/` shared with it (types, API client, token
 - Open Food Facts, Bring and store offers are outside services: read-only, off by switch, failing quietly (decision 0021).
   One exception: a member may share a product made by hand back to Open Food Facts. That share is opt-in
   (server switch off by default), shows exactly what is sent and its licences first, and sends nothing
-  until the member confirms (`backend/fooddex/off_share.py`). Tests use a mock, never the real service.
+  until the member confirms (`backend/fooddex/off_share.py`). It goes out under the member's own Open
+  Food Facts account, whose password is sealed with the server key (`backend/fooddex/vault.py`) and never
+  returned to an app. Tests use a mock, never the real service.
 - Sample data only in code and screenshots: no real names, addresses or receipts.
 
 ## Working in parallel without conflicts

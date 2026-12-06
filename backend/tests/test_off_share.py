@@ -1,12 +1,15 @@
 """Opt-in share to Open Food Facts. Nothing here reaches Open Food Facts: the HTTP calls go to a mock."""
 
 import io
+import os
 
 import httpx
 import pytest
+from sqlalchemy import select
 
 from fooddex import off_share
 from fooddex.config import Settings
+from fooddex.models import OffAccount
 
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
 
@@ -25,15 +28,22 @@ def app(tmp_path):
             photo_dir=str(tmp_path / "photos"),
             off_share_enabled=True,
             off_share_base_url="https://off.test",
-            off_share_user="fooddex-app",
-            off_share_password="secret",
+            secret_key_file=str(tmp_path / "keys" / "secret.key"),
         ),
         create_tables=True,
     )
 
 
 @pytest.fixture()
-def made(client):
+def connected(client):
+    """The owner connected their own Open Food Facts account."""
+    r = client.put("/api/off-share/account", json={"username": "kitchen-owner", "password": "owner-secret"})
+    assert r.status_code == 200, r.get_json()
+    return r.get_json()
+
+
+@pytest.fixture()
+def made(client, connected):
     """A product made by hand in the scanner, with brand, size and a photo."""
     p = client.post(
         "/api/products",
@@ -99,8 +109,8 @@ def test_share_sends_fields_and_photo_once(client, made, off):
     form = dict(httpx.QueryParams(fields.content.decode()))
     assert form == {
         "code": "7612345678901",
-        "user_id": "fooddex-app",
-        "password": "secret",
+        "user_id": "kitchen-owner",
+        "password": "owner-secret",
         "lang": "de",
         "product_name": "Hafer Drink",
         "brands": "Bio Farm",
@@ -151,9 +161,11 @@ def test_unreachable_open_food_facts_records_nothing(client, made, monkeypatch):
     assert client.get(f"/api/products/{made['id']}/off-share").get_json()["shared_at"] is None
 
 
-def test_dry_run_sends_nothing(app, client, made, off):
+def test_dry_run_sends_nothing_and_needs_no_account(app, client, made, off):
     cfg = app.extensions["fooddex_settings"]
-    cfg.off_share_dry_run, cfg.off_share_user, cfg.off_share_password = True, None, None
+    cfg.off_share_dry_run = True
+    client.delete("/api/off-share/account")
+    assert client.get(f"/api/products/{made['id']}/off-share").get_json()["ready"] is True
     r = client.post(f"/api/products/{made['id']}/off-share", json={"confirm": True, "fields": EXPECTED})
     assert r.status_code == 200
     assert r.get_json()["dry_run"] is True and r.get_json()["sent"] == {**EXPECTED, "lang": "de"}
@@ -164,8 +176,9 @@ def test_dry_run_sends_nothing(app, client, made, off):
 def test_off_by_default_and_needs_an_account(app, client, made, off):
     assert Settings().off_share_enabled is False
     cfg = app.extensions["fooddex_settings"]
-    cfg.off_share_password = None
-    assert client.get(f"/api/products/{made['id']}/off-share").get_json()["ready"] is False
+    assert client.delete("/api/off-share/account").get_json()["connected"] is False
+    preview = client.get(f"/api/products/{made['id']}/off-share").get_json()
+    assert preview["ready"] is False and preview["account"] is False
     r = client.post(f"/api/products/{made['id']}/off-share", json={"confirm": True, "fields": EXPECTED})
     assert r.get_json()["error"]["code"] == "off_share_not_set_up"
     cfg.off_share_enabled = False
@@ -181,3 +194,53 @@ def test_only_hand_made_products_with_a_barcode(client, off):
     fields = {"barcode": None, "name": "Apples", "brand": None, "quantity": None}
     r = client.post(f"/api/products/{loose['id']}/off-share", json={"confirm": True, "fields": fields})
     assert r.status_code == 409 and off == []
+
+
+def test_account_password_is_sealed_and_never_returned(app, client, connected):
+    assert connected == {**connected, "enabled": True, "connected": True, "username": "kitchen-owner"}
+    assert "password" not in str(connected) and "secret" not in str(connected)
+    got = client.get("/api/off-share/account").get_json()
+    assert got["username"] == "kitchen-owner" and "owner-secret" not in str(got)
+    with app.extensions["fooddex_db"].session() as s:
+        stored = s.scalar(select(OffAccount))
+        assert "owner-secret" not in stored.password_sealed and stored.username == "kitchen-owner"
+    key = app.extensions["fooddex_settings"].secret_key_file
+    assert os.stat(key).st_mode & 0o077 == 0  # only the server may read the key
+
+
+def test_account_needs_the_user_name_and_sharing_switched_on(app, client):
+    r = client.put("/api/off-share/account", json={"username": "me@example.org", "password": "x"})
+    assert r.status_code == 422 and r.get_json()["error"]["code"] == "off_username"
+    app.extensions["fooddex_settings"].off_share_enabled = False
+    r = client.put("/api/off-share/account", json={"username": "kitchen-owner", "password": "x"})
+    assert r.status_code == 409 and r.get_json()["error"]["code"] == "off_share_off"
+    assert client.get("/api/off-share/account").get_json()["connected"] is False
+
+
+def test_each_member_shares_under_their_own_account(app, client, made, off):
+    token = client.post("/api/auth/invites").get_json()["token"]
+    guest = app.test_client()
+    guest.environ_base["HTTP_X_FOODDEX"] = "1"
+    joined = guest.post(
+        "/api/auth/accept",
+        json={"token": token, "username": "sam", "display_name": "Sam", "password": "sam-password-123"},
+    )
+    assert joined.status_code == 201, joined.get_json()
+    # Sam sees the owner's product but has no account of their own yet: nothing goes out.
+    assert guest.get("/api/off-share/account").get_json()["connected"] is False
+    assert guest.get(f"/api/products/{made['id']}/off-share").get_json()["ready"] is False
+    r = guest.post(f"/api/products/{made['id']}/off-share", json={"confirm": True, "fields": EXPECTED})
+    assert r.get_json()["error"]["code"] == "off_share_not_set_up" and off == []
+    guest.put("/api/off-share/account", json={"username": "sam-off", "password": "sam-secret"})
+    r = guest.post(f"/api/products/{made['id']}/off-share", json={"confirm": True, "fields": EXPECTED})
+    assert r.status_code == 200, r.get_json()
+    form = dict(httpx.QueryParams(off[1].content.decode()))
+    assert form["user_id"] == "sam-off" and form["password"] == "sam-secret"
+    assert client.get("/api/off-share/account").get_json()["username"] == "kitchen-owner"
+
+
+def test_a_lost_server_key_asks_to_connect_again(app, client, made, off):
+    os.remove(app.extensions["fooddex_settings"].secret_key_file)
+    r = client.post(f"/api/products/{made['id']}/off-share", json={"confirm": True, "fields": EXPECTED})
+    assert r.status_code == 409 and r.get_json()["error"]["code"] == "off_account_unreadable"
+    assert off == []

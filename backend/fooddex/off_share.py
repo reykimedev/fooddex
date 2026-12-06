@@ -5,8 +5,8 @@ switch is on and a member taps Share and confirms. What is sent is exactly `fiel
 photo the household took, nothing else (no stock, prices, places, ratings or who we are).
 
 Uses the Open Food Facts write API (cgi/product_jqm2.pl for the fields, cgi/product_image_upload.pl
-for the photo) with the account set on the server. A product Open Food Facts already has is never
-overwritten.
+for the photo) with the sending member's own Open Food Facts account. A product Open Food Facts already
+has is never overwritten.
 """
 
 import logging
@@ -84,7 +84,9 @@ def send(
         r = c.post(f"{base_url}/cgi/product_jqm2.pl", data=form)
         r.raise_for_status()
         if r.json().get("status") != 1:
-            raise ShareError("off_refused", "Open Food Facts did not take the product")
+            raise ShareError(
+                "off_refused", "Open Food Facts did not take the product. Check your Open Food Facts login in Settings."
+            )
     except (httpx.HTTPError, ValueError) as e:
         log.warning("open food facts share failed", extra={"barcode": code, "error": str(e)})
         raise ShareError("off_unreachable", "Open Food Facts could not be reached") from e
