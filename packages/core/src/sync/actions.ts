@@ -514,6 +514,9 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
       if ('list_uid' in d) d.list_uid = ref(d.list_uid);
       let next = setFields(p, d) as ProductRow;
       if (typeUid !== undefined) next = handToType(next, ref(typeUid) ?? null, d);
+      // One category per item: a product in an item takes the item's (as services.follow_type_category).
+      const type = next.type_uid ? t.types[next.type_uid] : undefined;
+      if (type && d.category === undefined) next = { ...next, category: type.category };
       t.products[uid] = next;
       return;
     }

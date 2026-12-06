@@ -506,6 +506,55 @@ test('a photo taken offline is kept and shown, kept photos replace their address
   assert.equal((await api.product(4)).image_url, 'file:///photos/y.jpg');
 });
 
+test('labels, item suggestions, grouping and the item export work offline (#263)', async () => {
+  const { createOfflineClient } = await import('./sync/local.ts');
+  const product = (u: string, id: number, name: string, extra: Partial<Tables['products'][string]> = {}) => ({
+    uid: u, id, name, barcode: null, brand: null, category: 'Other', icon: null, colour: null, min_stock: 0, list_uid: null, source: 'manual', ...extra,
+  });
+  const type = (u: string, id: number, name_de: string, name_en: string, extra: Partial<Tables['types'][string]> = {}) => ({
+    uid: u, id, key: null, name_de, name_en, category: 'Dairy', icon: null, colour: null, off_tags: [], form: null, min_stock: 0,
+    auto_list: true, list_uid: null, preferred_product_uid: null, hidden: false, ...extra,
+  });
+  const server = fakeServer((t) => {
+    t.places.f = { uid: 'f', id: 1, name: 'Fridge', kind: 'place', parent_uid: null, icon: 'fridge', colour: 'mint', label_code: 'abcd2345', check_every_days: null, last_checked_at: null, position: 0 };
+    t.places.b = { uid: 'b', id: 2, name: 'Box 1', kind: 'box', parent_uid: 'f', icon: 'jar', colour: 'mint', label_code: null, check_every_days: null, last_checked_at: null, position: 0 };
+    t.types.milk = type('milk', 1, 'Milch', 'Milk', { key: 'milk', off_tags: ['en:dairies', 'en:milks'] });
+    t.types.uht = { ...type('uht', 2, 'UHT-Milch', 'UHT milk'), times_listed: 4 } as Tables['types'][string];
+    t.types.mayo = { ...type('mayo', 3, 'Mayonnaise', 'Mayonnaise', { category: 'Sauces' }), times_listed: 1 } as Tables['types'][string];
+    t.products.u = product('u', 10, 'Long life milk', { type_uid: 'uht', category: 'Dairy', off_categories: ['en:dairies', 'en:milks', 'en:uht-milks'] });
+    t.products.a = product('a', 11, 'Drink UHT 1 l', { off_categories: ['en:dairies', 'en:milks', 'en:uht-milks'] });
+    t.products.w = product('w', 12, 'Whole milk', { off_categories: ['en:dairies', 'en:milks'] });
+    t.products.t = product('t', 13, 'Thomy Mayonnaise');
+    t.products.x = product('x', 14, 'Batteries');
+  });
+  const engine = new SyncEngine({ storage: memoryStorage(), transport: server, newUid: uid });
+  const unreachable = new Proxy({}, { get: () => () => Promise.reject(new TypeError('Network request failed')) });
+  const api = createOfflineClient(unreachable as never, engine);
+  await engine.sync();
+  server.setOffline(true);
+
+  // The deepest shared category wins, at the same depth what the household did (UHT milk) before the catalog
+  // (Milk); else an item name in the product name.
+  const suggested = await api.typeSuggestions();
+  assert.deepEqual(suggested.map((r) => [r.product.name, r.type.name_en]), [['Drink UHT 1 l', 'UHT milk'], ['Thomy Mayonnaise', 'Mayonnaise'], ['Whole milk', 'UHT milk']]);
+  const grouped = await api.assignTypes([{ product_id: 11, type_id: 2 }, { product_id: 13, type_id: 3 }]);
+  assert.deepEqual(grouped.map((p) => [p.type_id, p.category]), [[2, 'Dairy'], [3, 'Sauces']]);
+  assert.deepEqual((await api.typeSuggestions()).map((r) => r.product.name), ['Whole milk']);
+
+  const labels = await api.makeLabels([1, 2]);
+  assert.equal(labels[0].label_code, 'abcd2345'); // keeps its code
+  assert.match(labels[1].label_code ?? '', /^[2-9a-hjkmnp-z]{8}$/);
+
+  const exported = (await api.exportCustomTypes()).items;
+  assert.deepEqual(exported.map((x) => [x.key, x.product_count, x.seen_off_categories]), [['uht_milk', 2, ['en:uht-milks']], ['mayonnaise', 1, []]]);
+
+  server.setOffline(false);
+  await engine.sync();
+  assert.equal(engine.status.pending, 0);
+  assert.equal(server.tables.places.b.label_code, labels[1].label_code);
+  assert.equal(server.tables.products.a.type_uid, 'uht');
+});
+
 test('stores, aisles and brands are edited offline and reach the server (#258)', async () => {
   const { createOfflineClient } = await import('./sync/local.ts');
   const server = fakeServer((t) => {

@@ -31,6 +31,7 @@ import { offDetails, type OpenPrice, type Price, type ProductPrices } from '../t
 import type { ActionData, ActionType } from './actions.ts';
 import { randomUid, type SyncEngine, type SyncStorage } from './engine.ts';
 import { estimates, listTotal, storeMatch, typePrices, type Estimates } from './prices.ts';
+import { customTypes, newLabelCode, typeSuggestions } from './grouping.ts';
 import { notifyFrom, openReminders, settingsOf, type OpenReminder, type ShownState } from './reminding.ts';
 import { averageStars, buyAgain, historyOfProduct, historyRows, ratingsOf, similarInHistory } from './history.ts';
 import type { AisleRow, BrandRow, CardRow, CategoryRow, ChainRow, EntryRow, HistoryRow, ListRow, PlaceRow, PlacementRow, PriceRow, ProductRow, RuleRow, StockRow, StoreRow, TableName, Tables, TypeRow } from './rows.ts';
@@ -633,6 +634,14 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     },
     deletePlace: async (id) => {
       await queue('place.delete', {}, uidFor(engine.view, 'places', id));
+    },
+    /** Places and boxes to print labels for (#263): the ones without a code get a new one, queued. */
+    makeLabels: async (placeIds) => {
+      const uids = placeIds.map((id) => uidFor(engine.view, 'places', id));
+      for (const uid of uids) {
+        if (!engine.view.places[uid].label_code) await queue('place.update', { label_code: newLabelCode(engine.view) }, uid);
+      }
+      return after((v) => uids.map((u) => placeOut(v, v.places[u])));
     },
     markChecked: async (id) => {
       const uid = await queue('place.checked', {}, uidFor(engine.view, 'places', id));
@@ -1248,8 +1257,17 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       ),
     untypedProducts: () =>
       local((t) => Object.values(t.products).filter((p) => !p.type_uid).sort(byName).map((p) => productOut(t, p)), online.untypedProducts),
-    typeSuggestions: online.typeSuggestions,
-    assignTypes: thenSync(online.assignTypes),
+    // Grouping products into items (#263): suggested from the copy, assigned as queued product changes.
+    typeSuggestions: () => local((t) => typeSuggestions(t).map((r) => ({ product: productOut(t, r.product), type: typeOut(t, r.type) })), online.typeSuggestions),
+    /** The household's own items for the starter catalog (owners only: the screen shows it to them). */
+    exportCustomTypes: () => local((t) => ({ items: customTypes(t) }), online.exportCustomTypes),
+    assignTypes: async (assignments) => {
+      const t = engine.view;
+      const uids = assignments.map((a) => uidFor(t, 'products', a.product_id));
+      const types = assignments.map((a) => (a.type_id != null ? uidFor(t, 'types', a.type_id) : null));
+      for (const [i, uid] of uids.entries()) await queue('product.update', { type_uid: types[i] }, uid);
+      return after((v) => uids.map((u) => productOut(v, v.products[engine.shownAs(u)])));
+    },
 
     // Categories: read and changed offline, like item types.
     categoryRows: (withHidden = false) =>
