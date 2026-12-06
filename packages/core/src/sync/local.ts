@@ -82,6 +82,13 @@ export type OfflineOptions = {
   me?: () => Promise<{ id: number; display_name: string } | null>;
   /** Where the phone keeps Open Prices answers the server gave (#259); without it they are kept in memory only. */
   keep?: SyncStorage;
+  /** Where the phone keeps product photos (#262). Without it, photos are shown from their addresses and sent at once. */
+  photos?: {
+    /** The kept file for a photo's address, or a photo taken on the phone still to be sent (by product uid). */
+    uri: (url: string | null, productUid: string) => string | null;
+    /** Keeps a photo taken for a product, to be sent when the server is reachable; false when it can't. */
+    keep: (productUid: string, form: FormData) => Promise<boolean>;
+  };
 };
 
 const OPEN_PRICES_KEY = 'fooddex.openPrices.v1';
@@ -178,6 +185,14 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     }));
     return [...types, ...products].sort((a, b) => compare(a.name_en.toLowerCase(), b.name_en.toLowerCase()));
   };
+  const photo = (url: string | null, productUid: string) => (opts.photos ? opts.photos.uri(url, productUid) : url);
+  /** Open Food Facts' pictures of the pack, from where the phone keeps them. */
+  const photoDetails = <D extends { image_front?: string | null; image_ingredients?: string | null; image_nutrition?: string | null }>(d: D): D => ({
+    ...d,
+    image_front: d.image_front ? photo(d.image_front, '') : d.image_front,
+    image_ingredients: d.image_ingredients ? photo(d.image_ingredients, '') : d.image_ingredients,
+    image_nutrition: d.image_nutrition ? photo(d.image_nutrition, '') : d.image_nutrition,
+  });
   const inStock = (t: Tables, uid: string) =>
     Object.values(t.stock).filter((s) => s.product_uid === uid).reduce((n, s) => n + s.quantity, 0);
   const productOut = (t: Tables, p: ProductRow): Product => ({
@@ -188,7 +203,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     category: p.category,
     icon: p.icon,
     colour: p.colour as Product['colour'],
-    image_url: p.image_url ?? null,
+    image_url: photo(p.image_url ?? null, p.uid),
     min_stock: p.min_stock,
     min_fill: p.min_fill ?? 0,
     list_id: idOf(p.list_uid ? t.lists[p.list_uid] : null),
@@ -215,7 +230,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     brand_id: idOf(p.brand_uid ? t.brands[p.brand_uid] : null),
     sold_anywhere: p.sold_anywhere ?? false,
     favourite: p.favourite ?? false,
-    details: offDetails(p.off_data),
+    details: photoDetails(offDetails(p.off_data)),
   });
   const ruleOut = (t: Tables, r: RuleRow): StoreRule => ({
     id: idOf(r) ?? -1,
@@ -997,6 +1012,12 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       if (me == null) return online.setReminderSettings(x);
       await queue('reminder.settings', { ...x, user_id: me }, settingsOf(engine.view, me).uid ?? undefined);
       return after((v) => settingsOut(v, me));
+    },
+    /** Kept on the phone and sent when the server is reachable (#262); straight to the server without a place to keep it. */
+    uploadPhoto: async (id, form) => {
+      const uid = uidFor(engine.view, 'products', id);
+      if (opts.photos && (await opts.photos.keep(uid, form))) return after((v) => productOut(v, v.products[engine.shownAs(uid)]));
+      return thenSync(online.uploadPhoto)(id, form);
     },
     addPrice: async (productId, x) => {
       const t = engine.view;

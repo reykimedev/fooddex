@@ -1,6 +1,10 @@
 import * as ImagePicker from 'expo-image-picker';
 import { Platform } from 'react-native';
 
+/** The picked file behind a form, so the phone can keep it and send it later (#262, photos.ts). */
+const files = new WeakMap<FormData, { uri: string; name: string; type: string }>();
+export const photoFile = (form: FormData) => files.get(form);
+
 /** A picked photo: `uri` to show it, `form` to upload it (api.uploadPhoto). */
 export type Photo = { uri: string; form: FormData };
 
@@ -22,6 +26,9 @@ export async function pickPhoto(source: 'camera' | 'library'): Promise<Photo | n
   const form = new FormData();
   // In a browser the picker gives a blob or data URL; on the phone a file URI the native fetch reads.
   if (Platform.OS === 'web') form.append('photo', await (await fetch(a.uri)).blob(), name);
-  else form.append('photo', { uri: a.uri, name, type } as unknown as Blob);
+  else {
+    form.append('photo', { uri: a.uri, name, type } as unknown as Blob);
+    files.set(form, { uri: a.uri, name, type });
+  }
   return { uri: a.uri, form };
 }
