@@ -17,9 +17,10 @@ with server time. A stamp more than SKEW_MS ahead of the server is cut back, so 
 fast can't win every clash.
 """
 
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import delete, event, func, insert, inspect, select, update
+from sqlalchemy import ColumnElement, delete, event, func, insert, inspect, or_, select, update
 from sqlalchemy.orm import Session, object_session
 
 from fooddex import categories, live
@@ -31,6 +32,7 @@ from fooddex.models import (
     ItemPlacement,
     ItemType,
     ListEntry,
+    LoyaltyCard,
     Place,
     Price,
     Product,
@@ -71,6 +73,12 @@ TABLES: dict[str, type[Synced]] = {
     "rules": StoreRule,
     "reminders": Reminder,
     "reminder_settings": ReminderSettings,
+    "cards": LoyaltyCard,
+}
+
+# Rows only some members may see: each one's phones get those, and the rest as deleted (a card made private).
+PRIVATE: dict[type[Synced], Callable[[int], ColumnElement[bool]]] = {
+    LoyaltyCard: lambda me: or_(LoyaltyCard.user_id == me, LoyaltyCard.shared.is_(True)),
 }
 NAMES = {model: name for name, model in TABLES.items()}
 _BY_TABLE = {model.__tablename__: model for model in TABLES.values()}  # type: ignore[attr-defined]
@@ -260,21 +268,29 @@ def dump(obj: Synced, uids: dict[str, dict[int, str]]) -> dict:
     return out
 
 
-def pull(s: Session, since: int) -> dict:
-    """What changed after `since`. A first sync, or one older than the kept tombstones, gets everything."""
+def pull(s: Session, since: int, me: int | None = None) -> dict:
+    """What changed after `since`, as `me` may see it. A first sync, or one older than the kept tombstones,
+    gets everything."""
     rev, purged = cursor(s)
     reset = since <= 0 or since < purged or since > rev
     uids = _uid_maps(s)
     changes: dict[str, list[dict]] = {}
+    hidden: list[dict] = []
     for name, model in TABLES.items():
         q = select(model).where(model.rev <= rev)
         if not reset:
             q = q.where(model.rev > since)
-        changes[name] = [dump(o, uids) for o in s.scalars(q.order_by(model.rev, _pk(model)))]
+        rows = list(s.scalars(q.order_by(model.rev, _pk(model))))
+        if model in PRIVATE:
+            visible = PRIVATE[model](me or 0)
+            seen = set(s.scalars(select(model.uid).where(model.uid.in_([o.uid for o in rows]), visible)))
+            hidden += [{"table": name, "uid": o.uid} for o in rows if o.uid not in seen]
+            rows = [o for o in rows if o.uid in seen]
+        changes[name] = [dump(o, uids) for o in rows]
     deleted = []
     if not reset:
         q = select(SyncTombstone).where(SyncTombstone.rev > since, SyncTombstone.rev <= rev)
-        deleted = [{"table": t.kind, "uid": t.uid} for t in s.scalars(q.order_by(SyncTombstone.rev))]
+        deleted = [{"table": t.kind, "uid": t.uid} for t in s.scalars(q.order_by(SyncTombstone.rev))] + hidden
     return {"cursor": rev, "reset": reset, "changes": changes, "deleted": deleted, "clock": clock()}
 
 

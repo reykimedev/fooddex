@@ -470,11 +470,12 @@ class ReminderSettings(Synced, Base):
     last_digest_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class LoyaltyCard(Owned, Base):
+class LoyaltyCard(Synced, Base):
     """A store card (Cumulus, Supercard, IKEA Family) shown as its barcode at the till (#55).
 
     The member's own, or shared with the household. The number is personal data: it stays on the server
-    and the member's phones, never sent anywhere else.
+    and the member's phones, never sent anywhere else. Synced (#261), but only to who may see it
+    (fooddex.sync.PRIVATE): a card that stops being shared leaves the other members' phones.
     """
 
     __tablename__ = "loyalty_cards"

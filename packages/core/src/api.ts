@@ -215,7 +215,7 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     dismissAllReminders: () => call(none, 'POST', '/reminders/dismiss'),
     /** Fields left out stay; null turns quiet hours or the daily summary off. */
     setReminderSettings: (r: Partial<ReminderSettings>) => call(ReminderSettings, 'PUT', '/reminders/settings', r),
-    // Loyalty cards (#55): own ones and the household's shared ones. Online; the app keeps a copy for the till.
+    // Loyalty cards (#55): own ones and the household's shared ones. On the phone, from its copy (#261).
     cards: () => call(z.array(LoyaltyCard), 'GET', '/cards'),
     createCard: (c: CardFields) => call(LoyaltyCard, 'POST', '/cards', c),
     updateCard: (id: number, c: Partial<CardFields>) => call(LoyaltyCard, 'PATCH', `/cards/${id}`, c),
