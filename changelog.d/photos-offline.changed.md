@@ -1,0 +1,1 @@
+Product photos work without a connection: a photo you take is kept on the phone and sent once the server is reachable, and the photos of your products (your own and Open Food Facts' pictures) are kept on the phone, up to 1 GB, so they show offline too.

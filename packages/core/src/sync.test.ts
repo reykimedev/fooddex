@@ -481,6 +481,31 @@ test('store cards are added, edited and removed offline (#261)', async () => {
   assert.deepEqual(Object.values(server.tables.cards).map((c) => c.name), ['Home card']);
 });
 
+test('a photo taken offline is kept and shown, kept photos replace their addresses (#262)', async () => {
+  const { createOfflineClient } = await import('./sync/local.ts');
+  const server = fakeServer((t) => {
+    t.products.m = { uid: 'm', id: 3, name: 'Milk', barcode: null, brand: null, category: 'Dairy', icon: null, colour: null, min_stock: 0, list_uid: null, source: 'manual', image_url: 'https://home.example/api/photos/a.jpg' };
+    t.products.y = { uid: 'y', id: 4, name: 'Yoghurt', barcode: null, brand: null, category: 'Dairy', icon: null, colour: null, min_stock: 0, list_uid: null, source: 'manual' };
+  });
+  const engine = new SyncEngine({ storage: memoryStorage(), transport: server, newUid: uid });
+  const unreachable = new Proxy({}, { get: () => () => Promise.reject(new TypeError('Network request failed')) });
+  const waiting: Record<string, string> = {};
+  const photos = {
+    uri: (url: string | null, productUid: string) => waiting[productUid] ?? (url === 'https://home.example/api/photos/a.jpg' ? 'file:///photos/a.jpg' : url),
+    keep: async (productUid: string) => {
+      waiting[productUid] = `file:///photos/${productUid}.jpg`;
+      return true;
+    },
+  };
+  const api = createOfflineClient(unreachable as never, engine, { photos });
+  await engine.sync();
+  server.setOffline(true);
+  assert.equal((await api.product(3)).image_url, 'file:///photos/a.jpg');
+  const p = await api.uploadPhoto(4, new FormData());
+  assert.equal(p.image_url, 'file:///photos/y.jpg');
+  assert.equal((await api.product(4)).image_url, 'file:///photos/y.jpg');
+});
+
 test('stores, aisles and brands are edited offline and reach the server (#258)', async () => {
   const { createOfflineClient } = await import('./sync/local.ts');
   const server = fakeServer((t) => {

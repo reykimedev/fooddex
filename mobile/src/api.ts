@@ -1,6 +1,7 @@
 import { createClient, createOfflineClient, SyncEngine, type Client, type SignedIn } from '@fooddex/core';
 import i18n from 'i18next';
 import { Platform } from 'react-native';
+import { createPhotoKeeper } from './photos';
 import { forgetRemembered, keepAnswer, remembered } from './remember';
 import { storage } from './storage';
 import { syncStorage } from './syncStorage';
@@ -23,6 +24,7 @@ export async function loadSession(): Promise<boolean> {
   state.serverUrl = (await storage.get('server')) ?? state.serverUrl;
   state.token = await storage.get('token');
   await (copyLoaded ??= engine.load());
+  await photos.load();
   return !!state.token;
 }
 
@@ -49,6 +51,7 @@ export async function saveSession(serverUrl: string, token: string | null, user?
     await storage.remove('token');
     // Signed out: the household's copy, any waiting changes and who was signed in leave the phone too.
     await engine.clear();
+    await photos.clear();
     await forgetRemembered(syncStorage);
   }
 }
@@ -72,6 +75,20 @@ export const engine = new SyncEngine({
   transport: { pull: (since) => syncClient().syncPull(since), push: (actions) => syncClient().syncPush(actions) },
 });
 
+/** Product photos kept on the phone and sent when the server is reachable (#262). */
+const photos = createPhotoKeeper(syncStorage);
+if (!onWeb) {
+  // After each sync that reached the server: send waiting photos, download new ones.
+  let synced: string | null = null;
+  engine.subscribe(() => {
+    const st = engine.status;
+    if (st.online && !st.syncing && st.lastSync && st.lastSync !== synced) {
+      synced = st.lastSync;
+      void photos.afterSync(engine, online);
+    }
+  });
+}
+
 /**
  * What the screens use. On the phone: answered from the copy, changes queued and sent when the server
  * is reachable. In a browser the web is online only, so it talks to the server directly.
@@ -81,6 +98,7 @@ const client: Client = onWeb
   : createOfflineClient(online, engine, {
     me: async () => (await api.me()).user, // remembered, so it works offline
     keep: syncStorage, // Open Prices answers, for prices offline (#259)
+    photos: { uri: photos.uri, keep: photos.keep },
   });
 
 /** A new name is kept at once too. */
