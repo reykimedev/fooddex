@@ -1,0 +1,1 @@
+Sharing a product with Open Food Facts now goes out under your own Open Food Facts account, which you connect in Settings. The server keeps your password encrypted and never shows it again; server owners no longer set one shared account.

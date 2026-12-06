@@ -5,6 +5,7 @@ __pycache__/
 *.db
 *.db-wal
 *.db-shm
+secret.key
 .expo/
 mobile/android/
 mobile/ios/

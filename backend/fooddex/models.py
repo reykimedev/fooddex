@@ -272,6 +272,18 @@ class OffShare(Owned, Base):
     photo_sent: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
+class OffAccount(Owned, Base):
+    """A member's own Open Food Facts login, for sharing products under their name. Server only: the
+    password is sealed with the server key (fooddex.vault) and never sent back to an app."""
+
+    __tablename__ = "off_accounts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
+    username: Mapped[str] = mapped_column(String(100))
+    password_sealed: Mapped[str] = mapped_column(Text)
+    connected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class ShoppingList(Synced, Base):
     """Groceries, Hardware, IKEA: each list has the stores it is shopped at."""
 

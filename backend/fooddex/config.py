@@ -15,12 +15,15 @@ class Settings(BaseSettings):
     # The Swiss Open Food Facts products shipped with Fooddex answer scans first, without the network.
     off_builtin: bool = True
     # Sharing a hand-made product back to Open Food Facts: off unless switched on, and only when a member
-    # taps Share and confirms. Posts go under this Open Food Facts account. Dry run sends nothing.
+    # taps Share and confirms. Each member connects their own Open Food Facts account in Settings and posts
+    # go under it. Dry run sends nothing and needs no account.
     off_share_enabled: bool = False
     off_share_base_url: str = "https://world.openfoodfacts.org"
-    off_share_user: str | None = None
-    off_share_password: str | None = None
     off_share_dry_run: bool = False
+    # Key that seals members' Open Food Facts passwords in the database (fooddex.vault). Without
+    # FOODDEX_SECRET_KEY the server makes one in this file on first use; keep it out of database backups.
+    secret_key: str | None = None
+    secret_key_file: str = "secret.key"
     # Products the household keeps on hand are flagged "use soon" this many days before expiry.
     use_soon_days: int = 3
     # Scheduled jobs (backups, reminders, clean-up) run in a background thread of the server (fooddex.jobs).
