@@ -1,0 +1,1 @@
+More categories with one kind each: Wine, Beer, Water, Juice, Condiments (mustard, ketchup, mayonnaise), Fresh meat, Fresh fish, Asian, Mexican, Oriental, International, Chocolate, Ice cream and Children, with new items such as fajita kit, baklava and colouring books. Your items move over by themselves.

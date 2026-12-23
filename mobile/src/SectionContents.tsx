@@ -65,7 +65,7 @@ export function SectionContents({ value, others, placements, onToggle, busy }: {
       </View>
     );
   };
-  const catIcon = (c: string) => <Icon name={categoryIcon(c)} size={18} color={accents[categoryColour(c)]} />;
+  const catIcon = (c: string) => <Icon name={categoryIcon(c)} size={22} color={accents[categoryColour(c)]} />;
 
   const needle = fold(q.trim());
   const has = (...texts: string[]) => texts.some((x) => fold(x).includes(needle));
@@ -74,7 +74,7 @@ export function SectionContents({ value, others, placements, onToggle, busy }: {
     ...cats.rows.flatMap((c) => c.subs.filter((x) => has(x.name_de, x.name_en)).map((x) => line('categories', x.key, cats.name(x.key), { icon: catIcon(c.key), hint: cats.name(c.key) }))),
     ...names.tags.filter((x) => has(x)).map((x) => line('tags', x, x, { icon: <Text style={{ width: 18, textAlign: 'center', fontWeight: '700', color: accents.lilac }}>#</Text>, hint: t('stores.kindTag') })),
     ...rankSearch(types.data ?? [], q, (x) => typeLook(x, typeName(x, lang)), 12).map((x) => (
-      line('items', x.name_de, typeName(x, lang), { icon: <Icon name={x.icon} size={18} color={accents[x.colour ?? categoryColour(x.category)]} />, hint: t('stores.kindItem') }))),
+      line('items', x.name_de, typeName(x, lang), { icon: <Icon name={x.icon} size={22} color={accents[x.colour ?? categoryColour(x.category)]} />, hint: t('stores.kindItem') }))),
   ];
   const browse = cats.rows.flatMap((c) => {
     const open = opened === c.key;

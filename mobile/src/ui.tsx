@@ -26,10 +26,10 @@ export function Text({ style, ...rest }: TextProps) {
 }
 
 /** Item icons (line art from the shared icon set). */
-export function Icon({ name, size = 22, color = dark.text, stroke = 1.7 }: { name: string | null | undefined; size?: number; color?: string; stroke?: number }) {
+export function Icon({ name, size = 26, color = dark.text, stroke = 1.9 }: { name: string | null | undefined; size?: number; color?: string; stroke?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round">
-      <Path d={iconPath(name)} />
+      <Path d={iconPath(name)} fill={color} fillOpacity={0.2} />
     </Svg>
   );
 }
@@ -429,7 +429,7 @@ export function AboveKeyboard({ children, off }: { children: ReactNode; off?: bo
 export function IconBox({ icon, colour = dark.text, size = 40, filled }: { icon: string | null | undefined; colour?: string; size?: number; filled?: boolean }) {
   return (
     <View style={{ width: size, height: size, borderRadius: radii.button, borderWidth: filled ? 0 : 1.5, borderColor: colour, backgroundColor: filled ? brand.green : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
-      <Icon name={icon} color={filled ? accents.mint : colour} size={size * 0.55} />
+      <Icon name={icon} color={filled ? accents.mint : colour} size={size * 0.65} />
     </View>
   );
 }

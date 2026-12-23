@@ -20,6 +20,13 @@ export const accents: Record<Colour, string> = {
   sky: '#9AD0F5',
   rose: '#F5A3B5',
   aqua: '#7FDCD0',
+  red: '#F2817C',
+  pink: '#F5A6E1',
+  lime: '#CBE86B',
+  brown: '#D3AE86',
+  blue: '#86A9F7',
+  violet: '#B58CF0',
+  olive: '#B4B86A',
   green: '#116315',
   grey: '#A9A89F',
 };
@@ -35,6 +42,13 @@ export const accentsDeep: Record<Colour, string> = {
   sky: '#14385E',
   rose: '#6A1A2E',
   aqua: '#08494A',
+  red: '#5E1210',
+  pink: '#611A50',
+  lime: '#374A08',
+  brown: '#462C12',
+  blue: '#152A66',
+  violet: '#341263',
+  olive: '#35380C',
   green: '#C3E4C6',
   grey: '#3A3B36',
 };
@@ -47,12 +61,12 @@ function mixHex(a: string, b: string, t: number): string {
 }
 
 /**
- * A shopping-list tile filled with its section colour (70% colour on the dark surface), with a deep
+ * A shopping-list tile filled with its section colour (85% colour on the dark surface), with a deep
  * shade of that colour for the icon and the name. Takes the accent's hex, as the list passes it.
  */
 export function tileFill(colour: string): { fill: string; icon: string; text: string } {
   const key = (Object.keys(accents) as Colour[]).find((k) => accents[k].toLowerCase() === colour.toLowerCase());
-  const fill = mixHex(dark.surface, colour, 0.7);
+  const fill = mixHex(dark.surface, colour, 0.85);
   // The name takes the icon's deep shade too. A colour without one gets a darker mix of itself.
   const deep = key ? accentsDeep[key] : mixHex(colour, dark.ink, 0.6);
   return { fill, icon: deep, text: deep };
@@ -97,17 +111,20 @@ export function expiryColour(daysLeft: number | null): Colour {
   return 'mint';
 }
 
-// As the starter categories (backend/fooddex/categories.json).
+// The starter categories (backend/fooddex/categories.json has none, so it is decided here); neighbours in a shop differ.
 const categoryColours: Record<string, Colour> = {
-  Fruit: 'mint', Vegetables: 'mint', Bread: 'butter', Pastries: 'butter', Dairy: 'sky', Eggs: 'butter',
-  Cheese: 'butter', Meat: 'rose', Fish: 'aqua', 'Meat alternatives': 'mint', Frozen: 'lilac', 'Ready meals': 'rose',
-  Soups: 'butter', Stock: 'butter', Pasta: 'butter', Rice: 'butter', Grains: 'butter', Pulses: 'mint', Sauces: 'rose',
-  Oil: 'butter', Vinegar: 'butter', Spices: 'mint', Tins: 'rose', Jars: 'rose', Baking: 'butter', Cereals: 'butter',
-  Jam: 'rose', Honey: 'butter', Spreads: 'rose', Drinks: 'aqua', Coffee: 'butter', Tea: 'mint', Cocoa: 'butter',
-  Alcohol: 'rose', Sweets: 'lilac', 'Savoury snacks': 'butter', Nuts: 'butter', Seeds: 'mint', 'Dried fruit': 'rose',
-  Cleaning: 'sky', Laundry: 'sky', Paper: 'grey', Foil: 'grey', Bags: 'grey', Household: 'sky', Kitchenware: 'grey',
-  Tools: 'butter', Garden: 'mint', Stationery: 'lilac', 'Body care': 'aqua', Pharmacy: 'rose', Baby: 'lilac',
-  Pets: 'mint', Clothes: 'rose', Sport: 'aqua', Tech: 'sky', Furniture: 'butter', Hobby: 'lilac', 'Free time': 'mint',
+  Fruit: 'red', Vegetables: 'mint', Bread: 'brown', Pastries: 'butter', Dairy: 'sky', Eggs: 'butter', Cheese: 'lime',
+  'Fresh meat': 'red', Meat: 'rose', 'Fresh fish': 'blue', Fish: 'aqua', 'Meat alternatives': 'olive',
+  Frozen: 'lilac', 'Ice cream': 'pink', 'Ready meals': 'violet', Soups: 'olive', Stock: 'brown', Pasta: 'butter',
+  Rice: 'lilac', Grains: 'brown', Pulses: 'mint', Sauces: 'red', Condiments: 'butter', Oil: 'lime', Vinegar: 'violet',
+  Spices: 'olive', Tins: 'blue', Jars: 'aqua', Asian: 'red', Mexican: 'lime', Oriental: 'violet',
+  International: 'blue', Baking: 'pink', Cereals: 'butter', Jam: 'red', Honey: 'olive', Spreads: 'brown',
+  Drinks: 'aqua', Water: 'sky', Juice: 'lime', Coffee: 'brown', Tea: 'mint', Cocoa: 'rose', Wine: 'violet',
+  Beer: 'butter', Alcohol: 'blue', Sweets: 'pink', Chocolate: 'brown', 'Savoury snacks': 'lime', Nuts: 'brown',
+  Seeds: 'olive', 'Dried fruit': 'violet', Cleaning: 'sky', Laundry: 'blue', Paper: 'lilac', Foil: 'grey',
+  Bags: 'olive', Household: 'butter', Kitchenware: 'violet', Tools: 'brown', Garden: 'mint', Stationery: 'lilac',
+  'Body care': 'pink', Pharmacy: 'red', Baby: 'sky', Children: 'butter', Pets: 'lime', Clothes: 'rose', Sport: 'aqua',
+  Tech: 'blue', Furniture: 'brown', Hobby: 'violet', 'Free time': 'mint',
   // The broader ones from before; a household may still have things of its own in them.
   'Fruit and veg': 'mint', 'Meat and fish': 'rose', 'Bathroom and pharmacy': 'aqua', Breakfast: 'butter',
   'Pasta and rice': 'butter', 'Pets and baby': 'lilac', Snacks: 'lilac', 'Spices and sauces': 'mint',

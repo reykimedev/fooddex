@@ -30,7 +30,7 @@ def test_starter_categories_come_in_shop_order(client):
     assert rows[0]["key"] == "Fruit" and rows[0]["name_de"] == "Früchte"
     assert rows[-1]["key"] == "Other"
     dairy = cat(client, "Dairy")
-    assert dairy["starter"] and dairy["icon"] == "milk" and dairy["colour"] == "sky"
+    assert dairy["starter"] and dairy["icon"] == "milk" and dairy["colour"] is None  # the app has the colour
     assert dairy["item_count"] > 5
     assert client.get("/api/categories").get_json() == [c["key"] for c in rows]
 
@@ -87,8 +87,8 @@ def test_one_category_per_item(client):
     mayo = next(t for t in client.get("/api/types?q=mayonnaise").get_json() if t["key"] == "mayonnaise")
     moved = client.patch(f"/api/products/{b['id']}", json={"type_id": mayo["id"]}).get_json()
     assert moved["category"] == mayo["category"]
-    loose = client.post("/api/products", json={"name": "Thing", "category": "Snacks", "type_id": None}).get_json()
-    assert loose["category"] == "Snacks"
+    loose = client.post("/api/products", json={"name": "Thing", "category": "Sweets", "type_id": None}).get_json()
+    assert loose["category"] == "Sweets"
 
 
 def test_places_show_the_category_set_on_the_item(client, fridge, milk):

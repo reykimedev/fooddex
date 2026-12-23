@@ -117,11 +117,11 @@ def test_section_holds_a_sub_category_or_a_starter_tag(client, groceries, migros
     ]:
         body = {"chain_id": migros["id"], "name": name, "categories": cats, "tags": tags}
         assert client.post("/api/aisles", json=body).get_json()["categories"] == cats
-    for name in ("Spaghetti", "Pasta sauce", "Ketchup", "Tuna", "Chickpeas", "Raclette"):
+    for name in ("Spaghetti", "Pasta sauce", "Gravy", "Tuna", "Chickpeas", "Raclette"):
         client.post(f"/api/lists/{groceries}/entries", json={"name": name})
     assert entries_of(client, groceries, st["id"]) == {
         "Pasta": ["Spaghetti", "Pasta sauce"],
-        "Sauces": ["Ketchup"],
+        "Sauces": ["Gravy"],
         "Tins": ["Chickpeas"],
         "Fish tins": ["Tuna"],
         "Fondue corner": ["Raclette"],

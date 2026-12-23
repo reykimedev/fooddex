@@ -68,7 +68,7 @@ export function LookPicker({ name, icon, colour, auto, onIcon, onColour }: {
           {listed.map((ic) => (
             <Pressable key={ic} onPress={() => onIcon(ic)} accessibilityRole="radio" accessibilityState={{ selected: ic === icon }} accessibilityLabel={iconName(ic, i18n.language)}
               style={{ width: 44, height: 44, borderRadius: radii.button, borderWidth: 1.5, borderColor: ic === icon ? shown : dark.line, alignItems: 'center', justifyContent: 'center' }}>
-              <Icon name={ic} size={22} color={ic === icon ? shown : dark.muted} />
+              <Icon name={ic} size={26} color={ic === icon ? shown : dark.muted} />
             </Pressable>
           ))}
           {!more && !searching && (
@@ -87,7 +87,7 @@ export function LookPicker({ name, icon, colour, auto, onIcon, onColour }: {
 export function LookTile({ icon, colour, size = 40, onPress, label }: { icon: string; colour: string; size?: number; onPress?: () => void; label?: string }) {
   const inner = (
     <View style={{ width: size, height: size, borderRadius: size > 60 ? radii.card : radii.button, borderWidth: 1.5, borderColor: colour, backgroundColor: dark.surface, alignItems: 'center', justifyContent: 'center' }}>
-      <Icon name={icon} size={size * 0.55} color={colour} />
+      <Icon name={icon} size={size * 0.65} color={colour} />
     </View>
   );
   return onPress ? <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={4}>{inner}</Pressable> : inner;
@@ -196,7 +196,7 @@ export function CatalogScreen() {
             accessibilityRole="button" accessibilityLabel={typeName(x, i18n.language)}
             style={({ pressed }) => ({ width: tile, aspectRatio: 1, borderRadius: radii.button, borderWidth: 1.5, borderColor: c, backgroundColor: dark.surface,
               alignItems: 'center', justifyContent: 'center', gap: 3, padding: 4, opacity: pressed ? 0.8 : 1 })}>
-            <Icon name={typeIcon(x)} size={22} color={c} />
+            <Icon name={typeIcon(x)} size={36} color={c} />
             <Text numberOfLines={2} style={{ fontSize: 11, fontWeight: '600', textAlign: 'center' }}>{typeName(x, i18n.language)}</Text>
             {x.in_stock > 0 && <Text style={{ fontSize: 10, color: dark.muted }}>{t('catalog.atHome', { n: x.in_stock })}</Text>}
           </Pressable>

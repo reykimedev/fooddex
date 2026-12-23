@@ -271,7 +271,7 @@ function ItemForm({ product, onDone }: { product: Product; onDone: () => void })
     <SheetScroll style={{ maxHeight: 560 }} contentContainerStyle={{ gap: 14 }} keyboardShouldPersistTaps="handled">
       <View style={[s.row, { gap: 12 }]}>
         <View style={{ width: 52, height: 52, borderRadius: radii.button, borderWidth: 1.5, borderColor: shown, alignItems: 'center', justifyContent: 'center' }}>
-          <Icon name={icon} size={28} color={shown} />
+          <Icon name={icon} size={32} color={shown} />
         </View>
         <Field value={name} onChange={setName} placeholder={t('item.name')} />
       </View>

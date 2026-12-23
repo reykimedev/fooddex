@@ -20,7 +20,7 @@ export function ItemIdentity({ product: p, onEditLook }: { product: Product; onE
       <Pressable onPress={onEditLook} accessibilityRole="button" accessibilityLabel={t('item.editLook')}
         style={({ pressed }) => [s.row, { minHeight: 60, gap: 12, opacity: pressed ? 0.7 : 1 }]}>
         <View style={{ width: 40, height: 40, borderRadius: 10, borderWidth: 1.5, borderColor: colour, alignItems: 'center', justifyContent: 'center' }}>
-          <Icon name={itemIcon(p.icon, p.name, p.category)} size={22} color={colour} />
+          <Icon name={itemIcon(p.icon, p.name, p.category)} size={26} color={colour} />
         </View>
         <View style={{ flex: 1 }}>
           <Text style={{ fontSize: 15, fontWeight: '500' }}>{t('item.look')}</Text>

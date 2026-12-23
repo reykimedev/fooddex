@@ -252,9 +252,13 @@ SHOWN_LABELS = {
 }
 
 
+# What keeps its own category although its form has one: jars and coconut milk are "tinned" too.
+FORM_STAYS = {"tinned": {"Jars", "Asian", "Mexican", "Oriental", "International"}, "frozen": {"Ice cream"}}
+
+
 def form_category(form: str | None, category: str) -> str | None:
-    """Where a form keeps an item, whatever its category: frozen peas in Frozen. Jars are "tinned" too, but stay."""
-    return None if form == "tinned" and category == "Jars" else FORM_CATEGORY.get(form or "")
+    """Where a form keeps an item, whatever its category: frozen peas in Frozen."""
+    return None if category in FORM_STAYS.get(form or "", ()) else FORM_CATEGORY.get(form or "")
 
 
 def form_from_tags(tags: list[str]) -> str | None:
@@ -278,7 +282,7 @@ CATEGORY_TAGS = [
     ("en:plant-based-milk-alternatives", "Dairy"),
     ("en:cheeses", "Cheese"),
     ("en:eggs", "Eggs"),
-    ("en:ice-creams-and-sorbets", "Frozen"),
+    ("en:ice-creams-and-sorbets", "Ice cream"),
     ("en:frozen-foods", "Frozen"),
     ("en:dairies", "Dairy"),
     ("en:breads", "Bread"),
@@ -291,9 +295,13 @@ CATEGORY_TAGS = [
     ("en:meats", "Meat"),
     ("en:dried-fruits", "Dried fruit"),
     ("en:nuts", "Nuts"),
+    ("en:wines", "Wine"),
+    ("en:beers", "Beer"),
     ("en:alcoholic-beverages", "Alcohol"),
     ("en:coffees", "Coffee"),
     ("en:teas", "Tea"),
+    ("en:waters", "Water"),
+    ("en:fruit-juices", "Juice"),
     ("en:beverages", "Drinks"),
     ("en:breakfast-cereals", "Cereals"),
     ("en:honeys", "Honey"),
@@ -302,6 +310,7 @@ CATEGORY_TAGS = [
     ("en:crisps", "Savoury snacks"),
     ("en:crackers", "Savoury snacks"),
     ("en:salty-snacks", "Savoury snacks"),
+    ("en:chocolates", "Chocolate"),
     ("en:sweet-snacks", "Sweets"),
     ("en:confectioneries", "Sweets"),
     ("en:snacks", "Savoury snacks"),
@@ -314,6 +323,9 @@ CATEGORY_TAGS = [
     ("en:vinegars", "Vinegar"),
     ("en:vegetable-oils", "Oil"),
     ("en:spices", "Spices"),
+    ("en:mustards", "Condiments"),
+    ("en:ketchup", "Condiments"),
+    ("en:mayonnaises", "Condiments"),
     ("en:sauces", "Sauces"),
     ("en:condiments", "Sauces"),
     ("en:flours", "Baking"),

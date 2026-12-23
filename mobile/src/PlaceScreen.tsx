@@ -148,7 +148,7 @@ export function PlaceScreen({ id }: { id: number }) {
           <View style={{ width: 24, height: 24, borderRadius: 5, backgroundColor: on ? accents.mint : 'transparent', borderWidth: on ? 0 : 1.5, borderColor: dark.lineStrong, alignItems: 'center', justifyContent: 'center' }}>
             {on && <Glyph name="check" size={16} color={dark.ink} stroke={3} />}
           </View>
-          <Icon name={itemIcon(i.icon, i.product_name, i.category)} size={22} color={own} />
+          <Icon name={itemIcon(i.icon, i.product_name, i.category)} size={26} color={own} />
           <Text style={[s.text, { flex: 1 }]} numberOfLines={1}>{i.product_name}</Text>
           <Text style={s.muted}>{`${i.quantity}${i.unit !== 'pcs' ? ` ${i.unit}` : ''}`}</Text>
         </Pressable>
@@ -165,7 +165,7 @@ export function PlaceScreen({ id }: { id: number }) {
         <Pressable onPress={() => setLook(i.product_id)} accessibilityRole="button" accessibilityLabel={t('item.editLook')} hitSlop={4}
           style={{ width: 40, height: 40, borderRadius: radii.button, borderWidth: 1.5, borderColor: own, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
           <FillBehind percent={i.fill_percent} colour={own} />
-          <Icon name={itemIcon(i.icon, i.product_name, i.category)} size={22} color={own} />
+          <Icon name={itemIcon(i.icon, i.product_name, i.category)} size={26} color={own} />
         </Pressable>
         <Pressable onPress={() => nav.go({ name: 'item', id: i.product_id })} onLongPress={() => setPicked(new Set([i.id]))} delayLongPress={350}
           style={[s.row, { flex: 1 }]} accessibilityRole="button">
@@ -241,7 +241,7 @@ export function PlaceScreen({ id }: { id: number }) {
             <View key={cat} style={{ gap: 8 }}>
               <Pressable onPress={() => toggleCat(cat)} hitSlop={6} accessibilityRole="button" accessibilityState={{ expanded: !closed.has(cat) || !!needle }}
                 style={[s.row, { gap: 8, minHeight: 28 }]}>
-                <Icon name={categoryIcon(cat)} size={16} color={cc} />
+                <Icon name={categoryIcon(cat)} size={20} color={cc} />
                 <Text style={{ flex: 1, fontSize: 12, fontWeight: '700', letterSpacing: 1, color: dark.muted }}>{catNames.name(cat).toUpperCase()}</Text>
                 <Text style={{ fontSize: 12, color: dark.faint }}>{items.length}</Text>
                 <Glyph name={closed.has(cat) && !needle ? 'down' : 'up'} size={14} color={dark.faint} />
@@ -369,7 +369,7 @@ export function MoveForm({ from, stockIds, onDone }: { from: { id: number; name:
           return (
             <Pressable key={x.id} disabled={here || busy} onPress={() => move.mutate(x.id)} accessibilityRole="button"
               style={[s.row, { minHeight: 48, gap: 10, paddingLeft: x.parent_id ? 28 : 0, borderTopWidth: n ? 1 : 0, borderColor: dark.line, opacity: here ? 0.45 : 1 }]}>
-              <Icon name={x.icon} size={20} color={accents[x.colour]} />
+              <Icon name={x.icon} size={24} color={accents[x.colour]} />
               <Text style={[s.text, { flex: 1 }]}>{x.name}</Text>
               {here ? <Text style={s.muted}>{t('place.here')}</Text> : <Glyph name="next" size={16} color={dark.muted} />}
             </Pressable>

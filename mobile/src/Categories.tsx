@@ -61,7 +61,7 @@ export function CategorySelect({ label, value, onChange, sub, onSub, all }: {
     return !needle || has(c) || subs.length ? [{ c, subs }] : [];
   });
   const text = value == null ? all ?? '' : sub ? `${cats.name(value)} · ${cats.name(sub)}` : cats.name(value);
-  const dot = (c: string) => <Icon name={categoryIcon(c)} size={18} color={accents[categoryColour(c)]} />;
+  const dot = (c: string) => <Icon name={categoryIcon(c)} size={22} color={accents[categoryColour(c)]} />;
   const canAdd = !!onSub && !!value && !!needle && !known.find((c) => c.key === value)?.subs.some((x) => [x.name_de, x.name_en].some((n) => fold(n) === needle));
   return (
     <View style={{ gap: 6 }}>

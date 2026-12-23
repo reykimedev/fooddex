@@ -13,8 +13,7 @@ def test_every_item_has_a_starter_category_and_names():
     keys = {c["key"]: c for c in STARTER}
     for item in ITEMS:
         assert item["category"] in keys, item["key"]
-        if item["category"] != "Other":  # "Other" is grey, its items keep a colour of their own
-            assert item["colour"] == keys[item["category"]]["colour"], item["key"]
+        assert "colour" not in item, item["key"]  # it shows its category's, which the app has
         if sub := item.get("subcategory"):
             parent, name = sub.split("/", 1)
             assert parent == item["category"], item["key"]

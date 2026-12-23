@@ -152,7 +152,7 @@ export function FillIcon({ item, size = 40 }: { item: StockItem; size?: number }
   return (
     <View style={{ width: size, height: size, borderRadius: radii.button, borderWidth: 1.5, borderColor: own, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
       <FillBehind percent={item.fill_percent} colour={own} />
-      <Icon name={itemIcon(item.icon, item.product_name, item.category)} size={Math.round(size * 0.55)} color={own} />
+      <Icon name={itemIcon(item.icon, item.product_name, item.category)} size={Math.round(size * 0.65)} color={own} />
     </View>
   );
 }

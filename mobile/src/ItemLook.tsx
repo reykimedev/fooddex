@@ -19,7 +19,7 @@ export function ItemLook({ item, size = 40, dim }: { item: Look; size?: number; 
   const c = dim ? dark.faint : lookColour(item);
   return (
     <View style={{ width: size, height: size, borderRadius: radii.button, borderWidth: 1.5, borderColor: c, alignItems: 'center', justifyContent: 'center' }}>
-      <Icon name={itemIcon(item.icon, item.name, item.category)} size={size * 0.55} color={c} />
+      <Icon name={itemIcon(item.icon, item.name, item.category)} size={size * 0.65} color={c} />
     </View>
   );
 }

@@ -1,0 +1,1 @@
+Icons on the shopping list, in the catalog and in rows are bigger, bolder and softly filled; meat, fish, pasta, carrots and others are redrawn, and there are new ones such as taco, noodle box, chilli and teddy.
