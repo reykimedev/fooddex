@@ -88,7 +88,7 @@ def add_entry(lid: int):
         create = data.product_id is None  # an exact product is not a new item; it may have its own type
         if t := services.entry_type(s, data.name, data.type_id, data.category, create):
             fields["type_id"] = t.id
-            if "category" not in data.model_fields_set:
+            if "category" not in data.model_fields_set or data.category == "Other":
                 fields["category"] = t.category
             fields["form"] = data.form or t.form
             # "Mayo" typed or tapped is the household's usual mayo when the item has one ("Any brand" clears it).

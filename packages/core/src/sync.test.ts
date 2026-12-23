@@ -845,6 +845,14 @@ test('own items: created, merged by name, hidden or deleted', () => {
   assert.equal(t.products.whole.type_uid, null);
 });
 
+test('an own item without a category starts where the item it is most like is', () => {
+  const t = kitchen();
+  applyLocal(t, action('type.create', 'goat', { name_de: 'Ziegenmilch' }), {});
+  assert.equal(t.types.goat.category, t.types.milk.category);
+  applyLocal(t, action('type.create', 'soy', { name_de: 'Sojamilch', category: 'Other' }), {});
+  assert.equal(t.types.soy.category, 'Other');
+});
+
 test('sections hold sub-categories and starter tags, and keep the order of their items, as on the server', () => {
   const t = emptyTables();
   t.stores.alt = { uid: 'alt', chain_uid: null, name: 'Altstadt', own_aisles: true, latitude: null, longitude: null };

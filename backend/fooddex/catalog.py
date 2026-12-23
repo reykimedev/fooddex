@@ -52,7 +52,7 @@ def sync_catalog(s: Session) -> int:
     Starter items the household never edited (`customised`) also take the catalog's newer names, icons,
     categories and tags; edited ones keep the household's version. Starter tags and aliases follow on all.
     """
-    from fooddex import category_split
+    from fooddex import category_split, similar_item
     from fooddex.categories import sync_categories
     from fooddex.services import move_type
 
@@ -71,4 +71,5 @@ def sync_catalog(s: Session) -> int:
         added += 1
     s.flush()
     category_split.run(s, new_household=not have)
+    similar_item.place_all(s)  # after the split, so it goes by the categories of today
     return added

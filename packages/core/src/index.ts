@@ -19,6 +19,7 @@ export * from './itemOrder.ts';
 export * from './places.ts';
 export * from './history.ts';
 export * from './itemMatch.ts';
+export * from './similarItem.ts';
 export * from './offShare.ts';
 export * from './offLookup.ts';
 export * from './reminders.ts';

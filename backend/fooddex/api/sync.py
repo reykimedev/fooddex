@@ -16,7 +16,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from fooddex import availability, categories, history, live, reminders, services, stores, sync
+from fooddex import availability, categories, history, live, reminders, services, similar_item, stores, sync
 from fooddex import schemas as sc
 from fooddex.api import api, body, db
 from fooddex.api.cards import check_number
@@ -503,7 +503,7 @@ def entry_create(s: Session, uid: str, data: dict) -> Result:
         list_id=sl.id,
         name=d.name,
         note=d.note,
-        category=t.category if t and "category" not in d.model_fields_set else d.category,
+        category=t.category if t and ("category" not in d.model_fields_set or d.category == "Other") else d.category,
         product_id=product_id,
         type_id=t.id if t else None,
         chain_id=chain_id,
@@ -599,7 +599,11 @@ def type_create(s: Session, uid: str, data: dict) -> Result:
         sync.merged(s, uid, known)
         return {"status": "merged", "into": known.uid}
     fields = d.model_dump(exclude={"list_uid"}) | {"name_en": name_en}
-    s.add(ItemType(uid=uid, list_id=_opt_id(s, ShoppingList, d.list_uid), **fields))
+    t = ItemType(uid=uid, list_id=_opt_id(s, ShoppingList, d.list_uid), **fields)
+    s.add(t)
+    if "category" not in d.model_fields_set:
+        s.flush()
+        similar_item.place(s, t)
     return APPLIED
 
 

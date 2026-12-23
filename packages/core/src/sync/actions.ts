@@ -1,3 +1,4 @@
+import { similarItem } from '../similarItem.ts';
 import { removeRow, type AisleRow, type CategoryRow, type EntryRow, type HistoryRow, type CardRow, type ProductRow, type ReminderRow, type StockRow, type Tables, type TypeRow } from './rows.ts';
 import { itemKey } from './sorting.ts';
 import { shownLabels } from '../types.ts';
@@ -575,14 +576,17 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
         aliases[uid] = known.uid;
         return;
       }
+      // Nobody chose a category: the one of the item it is most like (as similar_item.place).
+      const own = Object.values(t.types);
+      const like = d.category === undefined ? similarItem(own, d.name_de) ?? similarItem(own, nameEn) : null;
       t.types[uid] = {
         uid,
         key: null,
         name_de: d.name_de,
         name_en: nameEn,
-        category: d.category ?? 'Other',
-        subcategory: d.subcategory ?? null,
-        icon: d.icon ?? null,
+        category: d.category ?? like?.category ?? 'Other',
+        subcategory: like ? like.subcategory ?? null : d.subcategory ?? null,
+        icon: d.icon ?? like?.icon ?? null,
         colour: d.colour ?? null,
         off_tags: d.off_tags ?? [],
         tags: tidyTags(d.tags ?? []),
