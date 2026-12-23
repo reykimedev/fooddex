@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { api } from './api';
+import { useCategories } from './Categories';
 import { useManualRefresh } from './refresh';
 import { SwipeRow, swipeColours } from './SwipeRow';
 import { checkDue } from './HomeScreen';
@@ -66,6 +67,7 @@ export function PlaceScreen({ id }: { id: number }) {
   const { t } = useTranslation();
   const nav = useNav();
   const qc = useQueryClient();
+  const catNames = useCategories();
   const place = useQuery({ queryKey: ['place', id], queryFn: () => api.place(id), enabled: id > 0 });
   const places = useQuery({ queryKey: ['places'], queryFn: api.places });
   const refresh = () => qc.invalidateQueries();
@@ -130,7 +132,7 @@ export function PlaceScreen({ id }: { id: number }) {
   const kicker = [p.label_code ? t('place.labelled') : null, parent?.name].filter(Boolean).join(' · ');
   const grouped = group === 'category';
   const needle = q.trim().toLowerCase();
-  const sorted = sortStock(stock, sort).filter((i) => !needle || `${i.product_name} ${i.category}`.toLowerCase().includes(needle));
+  const sorted = sortStock(stock, sort).filter((i) => !needle || `${i.product_name} ${i.category} ${catNames.name(i.category)}`.toLowerCase().includes(needle));
   const groups = new Map<string, StockItem[]>();
   for (const i of sorted) groups.set(i.category, [...(groups.get(i.category) ?? []), i]);
   const cats = [...groups].sort(([a], [b]) => a.localeCompare(b));
@@ -240,7 +242,7 @@ export function PlaceScreen({ id }: { id: number }) {
               <Pressable onPress={() => toggleCat(cat)} hitSlop={6} accessibilityRole="button" accessibilityState={{ expanded: !closed.has(cat) || !!needle }}
                 style={[s.row, { gap: 8, minHeight: 28 }]}>
                 <Icon name={categoryIcon(cat)} size={16} color={cc} />
-                <Text style={{ flex: 1, fontSize: 12, fontWeight: '700', letterSpacing: 1, color: dark.muted }}>{cat.toUpperCase()}</Text>
+                <Text style={{ flex: 1, fontSize: 12, fontWeight: '700', letterSpacing: 1, color: dark.muted }}>{catNames.name(cat).toUpperCase()}</Text>
                 <Text style={{ fontSize: 12, color: dark.faint }}>{items.length}</Text>
                 <Glyph name={closed.has(cat) && !needle ? 'down' : 'up'} size={14} color={dark.faint} />
               </Pressable>

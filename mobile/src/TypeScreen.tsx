@@ -1,5 +1,5 @@
 import {
-  accents, catalogTagName, categoryColour, categoryIcon, colourNames, dark, filterProducts, filterTypesByTag, formNames, householdTags, iconName, icons, parseQuery, productGroups, productLook, productTypeName, radii, rankSearch,
+  accents, catalogTagName, categoryColour, colourNames, dark, filterProducts, filterTypesByTag, formNames, groupItems, householdTags, iconName, icons, parseQuery, productGroups, productLook, productTypeName, radii, rankSearch,
   searchIcons, searchWords, shownLabels, sortBySearch, suggestIcon, tagChips, typeLook, typeName,
   type Colour, type ItemType, type Product, type ProductFilter,
 } from '@fooddex/core';
@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { memo, type ReactNode, startTransition, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Animated, FlatList, Image, Pressable, ScrollView, Share, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { CategorySelect, useCategories } from './Categories';
 import { api, onWeb } from './api';
 import { pickerListHeight } from './CatalogPicker';
 import { FavouriteStar } from './Favourites';
@@ -82,44 +83,6 @@ export function LookPicker({ name, icon, colour, auto, onIcon, onColour }: {
   );
 }
 
-/** A compact category field: shows the chosen one, opens a short searchable list under it. */
-export function CategorySelect({ label, value, onChange }: { label: string; value: string; onChange: (c: string) => void }) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const [q, setQ] = useState('');
-  const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories });
-  const all = [...new Set([...(cats.data ?? []), value])];
-  const shown = q ? all.filter((c) => c.toLowerCase().includes(q.toLowerCase())) : all;
-  const pick = (c: string) => { onChange(c); setOpen(false); setQ(''); };
-  const dot = (c: string) => <Icon name={categoryIcon(c)} size={18} color={accents[categoryColour(c)]} />;
-  return (
-    <View style={{ gap: 6 }}>
-      <Text style={{ fontSize: 12, color: dark.muted }}>{label}</Text>
-      <Pressable onPress={() => setOpen(!open)} accessibilityRole="combobox" accessibilityState={{ expanded: open }} accessibilityLabel={`${label}: ${value}`}
-        style={[s.row, { height: 48, paddingHorizontal: 14, gap: 10, borderRadius: radii.button, borderWidth: 1.5, borderColor: open ? dark.text : dark.lineStrong, backgroundColor: dark.ground }]}>
-        {dot(value)}
-        <Text style={[s.text, { flex: 1 }]} numberOfLines={1}>{value}</Text>
-        <Glyph name={open ? 'up' : 'down'} size={18} color={dark.muted} />
-      </Pressable>
-      {open && (
-        <View style={{ borderRadius: radii.button, borderWidth: 1, borderColor: dark.lineStrong, backgroundColor: dark.surface, overflow: 'hidden' }}>
-          {all.length > 8 && <View style={{ padding: 8 }}><Field value={q} onChange={setQ} placeholder={t('item.searchCategory')} /></View>}
-          <SheetScroll style={{ maxHeight: 264 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">
-            {shown.map((c) => (
-              <Pressable key={c} onPress={() => pick(c)} accessibilityRole="radio" accessibilityState={{ selected: c === value }}
-                style={({ pressed }) => [s.row, { minHeight: 44, paddingHorizontal: 14, gap: 10, backgroundColor: c === value || pressed ? dark.ground : 'transparent' }]}>
-                {dot(c)}
-                <Text style={[s.text, { flex: 1 }]}>{c}</Text>
-                {c === value && <Glyph name="check" size={16} color={accents.mint} />}
-              </Pressable>
-            ))}
-          </SheetScroll>
-        </View>
-      )}
-    </View>
-  );
-}
-
 /** Square tile with an item's icon in its colour (catalog, rows, headers). */
 export function LookTile({ icon, colour, size = 40, onPress, label }: { icon: string; colour: string; size?: number; onPress?: () => void; label?: string }) {
   const inner = (
@@ -148,7 +111,7 @@ const WhileShown = memo(({ children }: { shown: boolean; frozen?: boolean; child
 
 /** One row of a catalog pane; `top` is the space above it. */
 type PaneRow =
-  | { key: string; kind: 'heading'; title: string; colour: string; count: number; top: number }
+  | { key: string; kind: 'heading'; id: string; title: string; colour: string; count: number; top: number }
   | { key: string; kind: 'tiles'; list: ItemType[]; top: number }
   | { key: string; kind: 'export'; top: number }
   | { key: string; kind: 'product'; p: Product; first: boolean; last: boolean; top: number };
@@ -178,7 +141,7 @@ export function CatalogScreen() {
   const allTypes = useQuery({ queryKey: ['types', ''], queryFn: () => api.types('') });
   // Fetched right away, not on the first switch to Products, so that tab usually has its data ready.
   const allProducts = useQuery({ queryKey: ['products', ''], queryFn: () => api.products('') });
-  const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories });
+  const cats = useCategories();
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const share = useMutation({ mutationFn: () => api.exportCustomTypes().then(shareExport) });
   const productTags = householdTags(allTypes.data ?? []);
@@ -194,7 +157,7 @@ export function CatalogScreen() {
     const found = filterProducts(allProducts.data ?? [], { ...filter, q }, (id) => tagsById.get(id) ?? []);
     return sortBySearch(found, parseQuery(q).words.join(' '), (p) => ({ ...productLook(p), deep: [p.category, p.details.ingredients, ...(tagsById.get(p.type_id ?? -1) ?? [])] }));
   }, [allProducts.data, allTypes.data, filter, q]);
-  const pgroups = useMemo(() => productGroups(products, cats.data, searching), [products, cats.data, searching]);
+  const pgroups = useMemo(() => productGroups(products, cats.rows.map((c) => c.key), searching), [products, cats.rows, searching]);
   const filtering = !!q.trim() || !!filter.labels?.length || !!filter.without?.length || !!filter.tag;
   const shown = filterTypesByTag(types.data ?? [], tag);
   const own = shown.filter((x) => x.key === null);
@@ -242,55 +205,51 @@ export function CatalogScreen() {
     </View>
   );
   /** A category's heading, then its tiles in rows of `cols` (8 below the heading, 6 between rows, as before). */
-  const tileSection = (rows: PaneRow[], title: string, colour: string, list: ItemType[]) => {
-    rows.push({ key: `h:${title}`, kind: 'heading', title, colour, count: list.length, top: 14 });
-    if (!isOpen(title)) return;
-    for (let n = 0; n < list.length; n += cols) rows.push({ key: `t:${title}:${n}`, kind: 'tiles', list: list.slice(n, n + cols), top: n ? 6 : 8 });
+  const tileSection = (rows: PaneRow[], id: string, title: string, colour: string, list: ItemType[]) => {
+    rows.push({ key: `h:${id}`, kind: 'heading', id, title, colour, count: list.length, top: 14 });
+    if (!isOpen(id)) return;
+    for (let n = 0; n < list.length; n += cols) rows.push({ key: `t:${id}:${n}`, kind: 'tiles', list: list.slice(n, n + cols), top: n ? 6 : 8 });
   };
-  const heading = (title: string, colour: string, count?: number) => (
-    <Pressable onPress={() => toggle(title)} hitSlop={6} accessibilityRole="button" accessibilityState={{ expanded: isOpen(title) }}
+  const heading = (id: string, title: string, colour: string, count?: number) => (
+    <Pressable onPress={() => toggle(id)} hitSlop={6} accessibilityRole="button" accessibilityState={{ expanded: isOpen(id) }}
       style={[s.row, { gap: 8, minHeight: 28 }]}>
       <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: colour }} />
       <Text style={{ flex: 1, fontSize: 12, fontWeight: '700', letterSpacing: 1, color: dark.muted }}>{title.toUpperCase()}</Text>
       {count != null && <Text style={{ fontSize: 12, color: dark.faint }}>{count}</Text>}
-      <Glyph name={isOpen(title) ? 'up' : 'down'} size={14} color={dark.faint} />
+      <Glyph name={isOpen(id) ? 'up' : 'down'} size={14} color={dark.faint} />
     </Pressable>
   );
-  const shownCats = (cats: string[]) => (only ? cats.filter((c) => c === only) : cats);
-  const chipRow = (cats: string[]) => cats.length > 1 && (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }} style={{ flexGrow: 0 }}>
-      {[null, ...cats].map((c) => {
-        const on = only === c;
-        return (
-          <Pressable key={c ?? '*'} onPress={() => setOnly(c)} accessibilityRole="radio" accessibilityState={{ selected: on }}
-            style={{ height: 32, paddingHorizontal: 12, borderRadius: radii.chip, justifyContent: 'center', backgroundColor: on ? dark.text : dark.ground, borderWidth: 1, borderColor: on ? dark.text : dark.lineStrong }}>
-            <Text style={{ color: on ? dark.ink : dark.text, fontWeight: '600', fontSize: 13 }}>{c ?? t('catalog.allCategories')}</Text>
-          </Pressable>
-        );
-      })}
-    </ScrollView>
+  const shownCats = (keys: string[]) => (only ? keys.filter((c) => c === only) : keys);
+  const onlyPicker = (
+    <CategorySelect label={t('type.category')} value={only} onChange={setOnly} all={t('category.all')} />
   );
   // Both panes are flat lists of rows (headings, rows of tiles, product rows) so only what is near the
   // screen gets drawn; the filters and chips on top stay drawn, being the list's header.
   const itemRows: PaneRow[] = [];
   const ownSection = () => {
     if (own.length === 0 || only) return;
-    tileSection(itemRows, t('catalog.own'), accents.mint, own);
+    tileSection(itemRows, t('catalog.own'), t('catalog.own'), accents.mint, own);
     if (!q && isOpen(t('catalog.own')) && me.data?.user.role === 'owner') itemRows.push({ key: 'export', kind: 'export', top: 14 });
   };
   if (ownFirst) ownSection();
-  for (const cat of shownCats([...groups.keys()])) tileSection(itemRows, cat, accents[categoryColour(cat)], groups.get(cat)!);
+  for (const cat of shownCats([...groups.keys()])) {
+    const list = groups.get(cat)!;
+    // One category on its own is divided into its sub-categories.
+    const parts = only && !searching ? groupItems(list, (x) => x.subcategory, cat, new Map(cats.rows.find((c) => c.key === cat)?.subs.map((x, n) => [x.key, n]))) : [];
+    if (parts.length < 2) tileSection(itemRows, cat, cats.name(cat), accents[categoryColour(cat)], list);
+    else for (const g of parts) tileSection(itemRows, g.title, g.title === cat ? t('catalog.noSub') : cats.name(g.title), accents[categoryColour(cat)], g.items);
+  }
   if (!ownFirst) ownSection();
   const productRows: PaneRow[] = [];
   for (const g of pgroups) {
     if (only && g.category !== only) continue;
-    productRows.push({ key: `h:${g.category}`, kind: 'heading', title: g.category, colour: accents[categoryColour(g.category)], count: g.products.length, top: 14 });
+    productRows.push({ key: `h:${g.category}`, kind: 'heading', id: g.category, title: cats.name(g.category), colour: accents[categoryColour(g.category)], count: g.products.length, top: 14 });
     if (isOpen(g.category)) {
       g.products.forEach((p, n) => productRows.push({ key: `p:${p.id}`, kind: 'product', p, first: n === 0, last: n === g.products.length - 1, top: n ? 0 : 8 }));
     }
   }
   const renderRow = ({ item: r }: { item: PaneRow }) => {
-    if (r.kind === 'heading') return <View style={{ marginTop: r.top }}>{heading(r.title, r.colour, r.count)}</View>;
+    if (r.kind === 'heading') return <View style={{ marginTop: r.top }}>{heading(r.id, r.title, r.colour, r.count)}</View>;
     if (r.kind === 'tiles') return <View style={{ marginTop: r.top }}>{tileRow(r.list)}</View>;
     if (r.kind === 'export') {
       return (
@@ -340,7 +299,7 @@ export function CatalogScreen() {
             {types.isPending && loading}
             {types.data?.length === 0 && <Empty>{q ? t('catalog.none') : t('catalog.empty')}</Empty>}
             {!!types.data?.length && shown.length === 0 && <Empty>{t('filter.noItem')}</Empty>}
-            {chipRow([...groups.keys()])}
+            {onlyPicker}
           </View>
         )} />
       </WhileShown>
@@ -357,7 +316,7 @@ export function CatalogScreen() {
             {allProducts.isError && <Empty>{t('common.error')}</Empty>}
             {allProducts.data?.length === 0 && <Empty>{t('catalog.productsEmpty')}</Empty>}
             {!!allProducts.data?.length && products.length === 0 && <Empty>{filtering && !q ? t('filter.none') : t('catalog.noProductMatch')}</Empty>}
-            {chipRow(pgroups.map((g) => g.category))}
+            {onlyPicker}
           </View>
         )} />
       </WhileShown>
@@ -422,12 +381,13 @@ function TypeForm({ type, initialName, onDone }: { type: ItemType | null; initia
   const [nameDe, setNameDe] = useState(type?.name_de ?? (de ? initialName : ''));
   const [nameEn, setNameEn] = useState(type?.name_en ?? (de ? '' : initialName));
   const [category, setCategory] = useState(type?.category ?? 'Other');
+  const [sub, setSub] = useState<string | null>(type?.subcategory ?? null);
   const [icon, setIcon] = useState(type ? typeIcon(type) : suggestIcon(initialName));
   const [colour, setColour] = useState<Colour | null>(type?.colour ?? null);
   const [form, setForm] = useState<string | null>(type?.form ?? null);
   const [tags, setTags] = useState<string[]>(type?.tags ?? []);
   const known = householdTags(useQuery({ queryKey: ['types', ''], queryFn: () => api.types('') }).data ?? []);
-  const fields = () => ({ name_de: (nameDe || nameEn).trim(), name_en: (nameEn || nameDe).trim(), category, icon, colour, form, tags });
+  const fields = () => ({ name_de: (nameDe || nameEn).trim(), name_en: (nameEn || nameDe).trim(), category, subcategory: sub, icon, colour, form, tags });
   const save = useMutation({
     mutationFn: async () => (type ? api.updateType(type.id, fields()) : api.createType(fields())),
     onSuccess: (x) => { qc.invalidateQueries(); onDone(x.id); },
@@ -444,7 +404,7 @@ function TypeForm({ type, initialName, onDone }: { type: ItemType | null; initia
       </View>
       <Field label={t('type.nameDe')} value={nameDe} onChange={setNameDe} autoFocus={!type && de} />
       <Field label={t('type.nameEn')} value={nameEn} onChange={setNameEn} autoFocus={!type && !de} />
-      <CategorySelect label={t('type.category')} value={category} onChange={setCategory} />
+      <CategorySelect label={t('type.category')} value={category} onChange={(c) => setCategory(c ?? 'Other')} sub={sub} onSub={setSub} />
       <LookPicker name={`${nameEn} ${nameDe}`} icon={icon} colour={colour} auto={categoryColour(category)} onIcon={setIcon} onColour={setColour} />
       <Choice label={t('type.form')} value={form} onChange={setForm} options={[[null, t('form.none')], ...formNames.map((f) => [f, t(`form.${f}`)] as [string, string])]} />
       <TagEditor value={tags} onChange={setTags} known={known} />
@@ -459,6 +419,7 @@ export function TypeScreen({ id }: { id: number }) {
   const nav = useNav();
   const qc = useQueryClient();
   const type = useQuery({ queryKey: ['type', id], queryFn: () => api.itemType(id) });
+  const cats = useCategories();
   const [editing, setEditing] = useState(false);
   const [tab, setTab] = useState<'overview' | 'products'>('overview');
   const swipeTabs = useTabSwipe(['overview', 'products'] as const, tab, setTab);
@@ -476,7 +437,7 @@ export function TypeScreen({ id }: { id: number }) {
           <LookTile icon={typeIcon(x)} colour={c} size={88} onPress={() => setEditing(true)} label={t('item.editLook')} />
           <View style={{ flex: 1, gap: 4 }}>
             <Text style={{ fontSize: 22, fontWeight: '700', letterSpacing: -0.5 }}>{name}</Text>
-            <Text style={s.muted}>{[x.category, x.form ? t(`form.${x.form}`) : null].filter(Boolean).join(' · ')}</Text>
+            <Text style={s.muted}>{[cats.name(x.category), x.subcategory ? cats.name(x.subcategory) : null, x.form ? t(`form.${x.form}`) : null].filter(Boolean).join(' · ')}</Text>
             <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
               <Chip>{t('type.atHome', { count: x.in_stock })}</Chip>
               <Chip>{t('type.products', { count: x.product_count })}</Chip>
@@ -556,6 +517,7 @@ export function TypePicker({ open, onClose, onPick, initial = '' }: { open: bool
 
 function TypePickerBody({ initial, onPick }: { initial: string; onPick: (t: ItemType) => void }) {
   const { t, i18n } = useTranslation();
+  const cats = useCategories();
   const { height } = useWindowDimensions();
   const [q, setQ] = useState(initial);
   // All items loaded once and searched on the phone (#279): asking the server on every letter emptied the
@@ -577,7 +539,7 @@ function TypePickerBody({ initial, onPick }: { initial: string; onPick: (t: Item
             <LookTile icon={typeIcon(x)} colour={accents[typeColour(x)]} size={36} />
             <View style={{ flex: 1 }}>
               <Text style={s.text}>{typeName(x, i18n.language)}</Text>
-              <Text style={s.muted}>{x.category}</Text>
+              <Text style={s.muted}>{[cats.name(x.category), x.subcategory && cats.name(x.subcategory)].filter(Boolean).join(' · ')}</Text>
             </View>
           </Pressable>
         ))}

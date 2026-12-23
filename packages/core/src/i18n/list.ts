@@ -133,7 +133,6 @@ export const en = {
   'list.aisleName': 'Section name',
   'list.addAisle': 'Add section',
   'list.editAisle': 'Edit section',
-  'list.aisleCategories': 'Categories in this section',
   'list.newCategory': 'Other category',
   'list.takenFrom': 'from {{aisle}}',
   'list.changeAisle': 'Change',
@@ -144,9 +143,9 @@ export const en = {
   'list.suggestedChip': '{{section}} (suggested)',
   'list.groupBy': 'Group by',
   'list.group.sections': 'Section',
-  'list.group.tag': 'Main tag',
+  'list.group.tag': 'Sub-category',
   'list.group.category': 'Category',
-  'list.noTag': 'No tag',
+  'list.noSub': 'No sub-category',
   'list.sortOffline': 'Could not save the order: changing it needs a connection to the server.',
 };
 
@@ -284,7 +283,6 @@ export const de: Record<keyof typeof en, string> = {
   'list.aisleName': 'Name des Bereichs',
   'list.addAisle': 'Bereich hinzufügen',
   'list.editAisle': 'Bereich bearbeiten',
-  'list.aisleCategories': 'Kategorien in diesem Bereich',
   'list.newCategory': 'Andere Kategorie',
   'list.takenFrom': 'aus {{aisle}}',
   'list.changeAisle': 'Ändern',
@@ -295,8 +293,8 @@ export const de: Record<keyof typeof en, string> = {
   'list.suggestedChip': '{{section}} (Vorschlag)',
   'list.groupBy': 'Gruppieren nach',
   'list.group.sections': 'Bereich',
-  'list.group.tag': 'Haupt-Tag',
+  'list.group.tag': 'Unterkategorie',
   'list.group.category': 'Kategorie',
-  'list.noTag': 'Ohne Tag',
+  'list.noSub': 'Ohne Unterkategorie',
   'list.sortOffline': 'Reihenfolge nicht gespeichert: dafür braucht es eine Verbindung zum Server.',
 };

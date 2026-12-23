@@ -5,8 +5,9 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Image, Pressable, ScrollView, View } from 'react-native';
+import { Image, Pressable, View } from 'react-native';
 import { api } from './api';
+import { CategorySelect, useCategories } from './Categories';
 import { pickPhoto, type Photo } from './photo';
 import { Button, Choice, Field, Icon, Note, s, Text } from './ui';
 
@@ -76,7 +77,7 @@ export function NewProductForm({ barcode, submitLabel, onCreated, draft }: {
 }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
-  const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories });
+  const cats = useCategories();
   const types = useQuery({ queryKey: ['types', ''], queryFn: () => api.types('') });
   const [name, setName] = useState(draft?.name ?? '');
   const [brandName, setBrand] = useState(draft?.brand ?? '');
@@ -131,13 +132,11 @@ export function NewProductForm({ barcode, submitLabel, onCreated, draft }: {
         </View>
       </View>
       {item.kind === 'type' ? (
-        <Text style={s.muted}>{t('scan.newProduct.categoryFromItem', { category: item.type.category, item: typeName(item.type, i18n.language) })}</Text>
+        <Text style={s.muted}>{t('scan.newProduct.categoryFromItem', { category: cats.name(item.type.category), item: typeName(item.type, i18n.language) })}</Text>
       ) : (
         <View style={{ gap: 6 }}>
           <Text style={{ fontWeight: '600' }}>{t(item.kind === 'new' ? 'scan.newProduct.categoryNewItem' : 'scan.newProduct.category')}</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-            <Choice value={category} onChange={setCategory} options={(cats.data ?? ['Other']).map((c) => [c, c] as [string, string])} />
-          </ScrollView>
+            <CategorySelect label={t('type.category')} value={category} onChange={(c) => setCategory(c ?? 'Other')} />
         </View>
       )}
       <PhotoButtons photo={photo} onPhoto={setPhoto} />
@@ -157,6 +156,7 @@ function ItemField({ item, suggested, cleared, types, newName, onChange }: {
   item: ItemChoice; suggested: boolean; cleared: boolean; types: ItemType[]; newName: string; onChange: (c: ItemChoice) => void;
 }) {
   const { t, i18n } = useTranslation();
+  const cats = useCategories();
   const [q, setQ] = useState<string | null>(null);
   const pick = (c: ItemChoice) => { setQ(null); onChange(c); };
   const label = <Text style={{ fontWeight: '600' }}>{t('scan.newProduct.item')}</Text>;
@@ -174,7 +174,7 @@ function ItemField({ item, suggested, cleared, types, newName, onChange }: {
             style={({ pressed }) => [s.row, { gap: 12, minHeight: 44, paddingHorizontal: 8, borderRadius: radii.button, backgroundColor: pressed ? dark.ground : 'transparent' }]}>
             <Icon name={x.icon ?? categoryIcon(x.category)} size={22} color={accents[x.colour ?? categoryColour(x.category)]} />
             <Text style={[s.text, { flex: 1 }]} numberOfLines={1}>{typeName(x, i18n.language)}</Text>
-            <Text style={s.muted}>{x.category}</Text>
+            <Text style={s.muted}>{cats.name(x.category)}</Text>
           </Pressable>
         ))}
         {!!needle && !exact && (
