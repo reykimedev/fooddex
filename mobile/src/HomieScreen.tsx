@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, View } from 'react-native';
 import { api } from './api';
+import { useCategories } from './Categories';
 import { Star } from './CheckPanel';
 import { checkDue } from './HomeScreen';
 import { ItemLook } from './ItemLook';
@@ -118,6 +119,7 @@ function HistoryLine({ entry }: { entry?: HistoryEntry }) {
 
 export function SearchScreen() {
   const { t } = useTranslation();
+  const cats = useCategories();
   const nav = useNav();
   const [q, setQ] = useState('');
   const recent = useSearchHistory('search', q);
@@ -163,7 +165,7 @@ export function SearchScreen() {
             <ItemLook item={p} />
             <View style={{ flex: 1 }}>
               <Text style={s.text}>{p.name}</Text>
-              <Text style={s.muted}>{[p.brand, p.category].filter(Boolean).join(' · ')}</Text>
+              <Text style={s.muted}>{[p.brand, cats.name(p.category)].filter(Boolean).join(' · ')}</Text>
               <HistoryLine entry={histOf.get(p.id)} />
               {!!where.get(p.id)?.length && (
                 <View style={[s.row, { gap: 4 }]}>

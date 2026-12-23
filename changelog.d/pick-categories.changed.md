@@ -1,0 +1,1 @@
+Pick a category and its sub-category in one searchable field, in your language. The catalog has it too instead of the row of categories that scrolled sideways, and shows a chosen category by its sub-categories.

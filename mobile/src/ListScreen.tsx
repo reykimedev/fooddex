@@ -1,6 +1,6 @@
 import {
   accents, amountStep, ApiError, brand, browseByCategory, type Aisle, categoryColour, categoryLook, type CategoryLook, dark, entryLook, formatPrice, itemIcon, listText, matchLevel, nearbyStores, oneMore, productLook, radii, rankWithLevel, sameEntry, searchProducts, typeLook, typeNamed, suggestIcon, tileFill, type Colour, type ItemType, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
-  groupItems, groupTag, groupTagNames, LIST_GROUPINGS, type ListGrouping, type Placement, suggestSection,
+  groupItems, groupTagNames, LIST_GROUPINGS, type ListGrouping, type Placement, suggestSection,
 } from '@fooddex/core';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
@@ -8,6 +8,8 @@ import * as Location from 'expo-location';
 import { createContext, useContext, useDeferredValue, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Animated, Easing, Keyboard, PanResponder, PixelRatio, Platform, Pressable, RefreshControl, ScrollView, Share, TextInput, View } from 'react-native';
+import { CategorySelect, useCategories } from './Categories';
+import { type Contents, holds, itemsIn, SectionContents, without } from './SectionContents';
 import { api, onWeb } from './api';
 import { storage } from './storage';
 import { useManualRefresh } from './refresh';
@@ -82,8 +84,6 @@ let lastGrouping: ListGrouping = 'sections';
 
 /** Each list item's main tag, from its item type (by id, else by name), and the main-tag names of any item name. */
 function useMainTags(enabled: boolean) {
-  const { i18n } = useTranslation();
-  const lang = i18n.language;
   const types = useQuery({ queryKey: ['types', ''], queryFn: () => api.types(''), enabled });
   return useMemo(() => {
     const byId = new Map<number, ItemType>();
@@ -95,11 +95,10 @@ function useMainTags(enabled: boolean) {
     const typeOf = (e: { type_id?: number | null; name: string }) => (e.type_id != null ? byId.get(e.type_id) : undefined) ?? byName.get(itemKey(e.name));
     return {
       ready: !!types.data,
-      tagOf: (e: ListEntry) => groupTag(typeOf(e), lang),
       namesOf: (e: ListEntry) => groupTagNames(typeOf(e)),
       namesOfItem: (item: string) => groupTagNames(byName.get(itemKey(item))),
     };
-  }, [types.data, lang]);
+  }, [types.data]);
 }
 
 /**
@@ -109,14 +108,12 @@ function useMainTags(enabled: boolean) {
 function useSuggestedSection(entry: ListEntry | null, current: string | null, store: Store | null) {
   const detail = useQuery({ queryKey: ['store', store?.id], queryFn: () => api.store(store!.id), enabled: !!store && !!entry });
   const tags = useMainTags(!!store && !!entry);
-  if (!entry || !store || !detail.data || !tags.ready) return null;
+  // With a section already, the store's categories, sub-categories and tags put it there on purpose.
+  if (!entry || current || !store || !detail.data || !tags.ready) return null;
   const placements: Placement[] = [...detail.data.placements, ...detail.data.chain_placements];
   const key = itemKey(entry.name);
   if (placements.some((p) => itemKey(p.item) === key)) return null; // the store has its own spot for it
-  const found = suggestSection(tags.namesOf(entry), detail.data.aisles, placements, tags.namesOfItem, entry.name);
-  // With a section already, only one named after the tag is worth moving to.
-  if (!found || found.section.name === current || (current && found.why !== 'name')) return null;
-  return found;
+  return suggestSection(tags.namesOf(entry), detail.data.aisles, placements, tags.namesOfItem, entry.name);
 }
 
 export function ListScreen() {
@@ -147,8 +144,7 @@ export function ListScreen() {
   // Flat in the store's section order, or under headings by main tag or category.
   const [grouping, setGroupingState] = useState<ListGrouping>(lastGrouping);
   const setGrouping = (g: ListGrouping) => { lastGrouping = g; setGroupingState(g); };
-  const mainTags = useMainTags(grouping === 'tag');
-  const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories, enabled: grouping === 'category' });
+  const cats = useCategories();
 
   // Nearest of this list's stores; the position stays on the phone.
   useEffect(() => {
@@ -229,13 +225,15 @@ export function ListScreen() {
     </Grid>
   );
   // Under headings, each group keeps the store's walking order.
-  const order = new Map((cats.data ?? []).map((c, i) => [c, i]));
+  const order = new Map(cats.rows.flatMap((c, i): [string, number][] => [[c.key, i], ...c.subs.map((x, n): [string, number] => [x.key, i + (n + 1) / 1000])]));
+  const subs = new Map((allTypes.data ?? []).map((x) => [x.id, x.subcategory]));
+  const subOf = (e: ListEntry) => (e.type_id == null ? null : subs.get(e.type_id));
   const openGrid = grouping === 'sections' ? tiles(open) : (
     <View style={{ gap: 12 }}>
-      {groupItems(open, (o) => (grouping === 'tag' ? mainTags.tagOf(o.entry) : o.entry.category), grouping === 'tag' ? t('list.noTag') : 'Other', order)
+      {groupItems(open, (o) => (grouping === 'tag' ? subOf(o.entry) : o.entry.category), grouping === 'tag' ? '' : 'Other', order)
         .map((g) => (
           <View key={g.title} style={{ gap: 8 }}>
-            <Text style={label} accessibilityRole="header">{`${g.title} · ${g.items.length}`.toUpperCase()}</Text>
+            <Text style={label} accessibilityRole="header">{`${g.title ? cats.name(g.title) : t('list.noSub')} · ${g.items.length}`.toUpperCase()}</Text>
             {tiles(g.items)}
           </View>
         ))}
@@ -1230,6 +1228,7 @@ function SortPanel({ list, store, onMove, onEditAisle, onDone }: {
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
+  const cats = useCategories();
   const { detail, forChain, owner } = useStoreOrder(store);
   const [error, setError] = useState<string | null>(null);
   const aisles = detail.data?.aisles ?? [];
@@ -1254,7 +1253,7 @@ function SortPanel({ list, store, onMove, onEditAisle, onDone }: {
   // Categories no aisle covers yet become aisles, in the order they show now.
   const makeAisles = useMutation({
     mutationFn: async (names: string[]) => {
-      for (const name of names) await api.createAisle({ ...owner, name, categories: [name] });
+      for (const name of names) await api.createAisle({ ...owner, name: cats.name(name), categories: [name] });
     },
     onSuccess: () => qc.invalidateQueries(),
     onError: fail,
@@ -1287,7 +1286,7 @@ function SortPanel({ list, store, onMove, onEditAisle, onDone }: {
                   <Glyph name="edit" size={14} color={dark.muted} />
                 </Pressable>
               ) : (
-                <Text style={[label, { flex: 1 }]}>{t('list.noAisle', { category: g.title }).toUpperCase()}</Text>
+                <Text style={[label, { flex: 1 }]}>{t('list.noAisle', { category: cats.name(g.title) }).toUpperCase()}</Text>
               )}
               {g.aisle_id != null && (
                 <>
@@ -1375,18 +1374,25 @@ function MoveSheet({ entry, current, store, onClose }: { entry: ListEntry | null
   const qc = useQueryClient();
   const { detail, forChain, owner } = useStoreOrder(store);
   const [error, setError] = useState<string | null>(null);
-  const [whole, setWhole] = useState<boolean | null>(null);
+  const [picked, setScope] = useState<'category' | 'sub' | 'item' | null>(null);
   const suggested = useSuggestedSection(entry, current, store);
+  const cats = useCategories();
+  const types = useQuery({ queryKey: ['types', ''], queryFn: () => api.types('') });
   const key = entry ? itemKey(entry.name) : '';
-  // The item's own spot, at the branch or its chain; moving the whole category lets it follow again.
+  // The item's own spot, at the branch or its chain; moving its whole group lets it follow again.
   const own = [...(detail.data?.placements ?? []), ...(detail.data?.chain_placements ?? [])].filter((p) => itemKey(p.item) === key);
-  const all = whole ?? own.length === 0;
   const cat = entry?.category ?? '';
+  const sub = types.data?.find((x) => x.id === entry?.type_id)?.subcategory ?? null;
+  const scope = picked ?? (own.length ? 'item' : sub ? 'sub' : 'category');
   const move = useMutation({
     mutationFn: async (target: Aisle | string) => {
-      if (all) {
-        if (typeof target === 'string') await api.createAisle({ ...owner, name: target, categories: [cat] });
-        else await api.updateAisle(target.id, { categories: [...target.categories.filter((c) => c !== cat), cat] });
+      if (scope !== 'item') {
+        const group = scope === 'sub' ? sub! : cat;
+        if (typeof target === 'string') await api.createAisle({ ...owner, name: target, categories: [group] });
+        else await api.updateAisle(target.id, { categories: [...target.categories.filter((c) => c !== group), group] });
+        // The whole category: a section holding only this item's sub-category would keep it back.
+        const holder = scope === 'category' && sub ? detail.data?.aisles.find((a) => a.categories.includes(sub)) : undefined;
+        if (holder && (typeof target === 'string' || holder.id !== target.id)) await api.updateAisle(holder.id, { categories: holder.categories.filter((c) => c !== sub) });
         for (const p of own) await api.unplaceItem(p.id);
       } else {
         const name = typeof target === 'string' ? (await api.createAisle({ ...owner, name: target })).name : target.name;
@@ -1401,8 +1407,12 @@ function MoveSheet({ entry, current, store, onClose }: { entry: ListEntry | null
     <Sheet open={!!entry} onClose={onClose}>
       <Text style={[s.h2, { fontSize: 20 }]}>{t('list.moveTitle', { name: entry.name })}</Text>
       <Text style={s.muted}>{forChain ? t('list.savedForChain', { chain: store.chain_name ?? '' }) : t('list.savedForBranch')}</Text>
-      <Choice value={all ? 'all' : 'one'} onChange={(v) => setWhole(v === 'all')}
-        options={[['all', t('list.moveAll', { category: cat })], ['one', t('list.moveOnly', { name: entry.name })]]} />
+      <Choice value={scope} onChange={setScope}
+        options={[
+          ['category', t('list.moveAll', { category: cats.name(cat) })],
+          ...(sub ? [['sub', t('list.moveAll', { category: cats.name(sub) })] as ['sub', string]] : []),
+          ['item', t('list.moveOnly', { name: entry.name })],
+        ]} />
       <AisleChips aisles={detail.data?.aisles ?? []} current={current} suggested={suggested?.section.name} busy={move.isPending} onPick={(a) => move.mutate(a)} onNew={(n) => move.mutate(n)} />
       {!!error && <Text style={{ color: accents.rose }}>{error}</Text>}
       <Button kind="quiet" label={t('common.cancel')} onPress={onClose} />
@@ -1415,51 +1425,33 @@ function AisleSheet({ aisle, store, onClose }: { aisle: Aisle | 'new' | null; st
   const { t } = useTranslation();
   const qc = useQueryClient();
   const { detail, owner } = useStoreOrder(store);
-  const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories });
+  const placements = [...(detail.data?.placements ?? []), ...(detail.data?.chain_placements ?? [])];
   const editing = aisle && aisle !== 'new' ? aisle : null;
   const [name, setName] = useState(editing?.name ?? '');
-  const [picked, setPicked] = useState<string[]>(editing?.categories ?? []);
-  const [extra, setExtra] = useState('');
+  const before = { categories: editing?.categories ?? [], tags: editing?.tags ?? [], items: itemsIn(editing, placements) };
+  const [changed, setChanged] = useState<Contents | null>(null);
+  const picked = changed ?? before;
   const [error, setError] = useState<string | null>(null);
   const fail = (e: unknown) => setError(e instanceof ApiError ? e.message : t('list.sortOffline'));
   const done = () => { qc.invalidateQueries(); onClose(); };
   const save = useMutation({
-    mutationFn: () => editing
-      ? api.updateAisle(editing.id, { name: name.trim(), categories: picked })
-      : api.createAisle({ ...owner, name: name.trim(), categories: picked }),
+    mutationFn: async () => {
+      const what = { name: name.trim(), categories: picked.categories, tags: picked.tags };
+      const a = editing ? await api.updateAisle(editing.id, what) : await api.createAisle({ ...owner, ...what });
+      for (const item of picked.items) if (!holds(before.items, item) || a.name !== editing?.name) await api.placeItem({ ...owner, item, aisle_name: a.name });
+      for (const p of placements) if (holds(before.items, p.item) && !holds(picked.items, p.item)) await api.unplaceItem(p.id);
+    },
     onSuccess: done, onError: fail,
   });
   const remove = useMutation({ mutationFn: () => api.deleteAisle(editing!.id), onSuccess: done, onError: fail });
   if (!aisle) return null;
-  const aisles = detail.data?.aisles ?? [];
-  const holder = (c: string) => aisles.find((a) => a.id !== editing?.id && a.categories.includes(c))?.name;
-  const options = [...new Set([...picked, ...(cats.data ?? [])])];
-  const flip = (c: string) => setPicked((p) => (p.includes(c) ? p.filter((x) => x !== c) : [...p, c]));
-  const addExtra = () => { const c = extra.trim(); if (c) { setPicked((p) => (p.includes(c) ? p : [...p, c])); setExtra(''); } };
   return (
     <Sheet open onClose={onClose}>
       <Text style={[s.h2, { fontSize: 20 }]}>{editing ? t('list.editAisle') : t('list.addAisle')}</Text>
       <Field label={t('list.aisleName')} value={name} onChange={setName} autoFocus={!editing} />
-      <Text style={{ color: dark.muted, fontSize: 13 }}>{t('list.aisleCategories')}</Text>
-      <SheetScroll style={{ maxHeight: 260 }} contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }} keyboardShouldPersistTaps="handled">
-        {options.map((c) => {
-          const on = picked.includes(c);
-          const other = holder(c);
-          const col = accents[categoryColour(c)];
-          return (
-            <Pressable key={c} onPress={() => flip(c)} accessibilityRole="checkbox" accessibilityState={{ checked: on }}
-              style={{ height: 36, paddingHorizontal: 12, borderRadius: radii.chip, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1.5, borderColor: on ? col : dark.line, backgroundColor: on ? dark.surface : dark.ground }}>
-              {on && <Glyph name="check" size={14} color={col} />}
-              <Text style={{ fontWeight: '600' }}>{c}</Text>
-              {!!other && (on || other !== c) && <Text style={{ color: dark.muted, fontSize: 12 }}>{on ? t('list.takenFrom', { aisle: other }) : other}</Text>}
-            </Pressable>
-          );
-        })}
-      </SheetScroll>
-      <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-        <Field value={extra} onChange={setExtra} placeholder={t('list.newCategory')} style={{ flex: 1 }} onSubmit={addExtra} />
-        <Button small kind="outline" label={t('list.add')} disabled={!extra.trim()} onPress={addExtra} />
-      </View>
+      <Text style={{ color: dark.muted, fontSize: 13 }}>{t('stores.categoriesHint')}</Text>
+      <SectionContents value={picked} others={(detail.data?.aisles ?? []).filter((a) => a.id !== editing?.id)} placements={placements}
+        onToggle={(kind, what, on) => setChanged({ ...picked, [kind]: on ? [...picked[kind], what] : without(picked[kind], what) })} />
       {!!error && <Text style={{ color: accents.rose }}>{error}</Text>}
       <View style={{ flexDirection: 'row', gap: 8 }}>
         {editing && <Button kind="danger" icon="trash" label={t('common.delete')} style={{ flex: 1 }} disabled={remove.isPending} onPress={() => remove.mutate()} />}
@@ -1578,38 +1570,6 @@ function SuggestedSection({ entry, current, store }: { entry: ListEntry; current
   );
 }
 
-/** A field that opens into a list to pick one value from: for long lists, where chips would fill the sheet. */
-function Dropdown<T extends string | number>({ label, value, valueLabel, options, onChange }: {
-  label: string; value: T; valueLabel: string; options: [T, string][]; onChange: (v: T) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <View style={{ gap: 8 }}>
-      <Text style={{ color: dark.muted, fontSize: 13 }}>{label}</Text>
-      <Pressable onPress={() => setOpen(!open)} accessibilityRole="button" accessibilityState={{ expanded: open }}
-        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 12, borderRadius: radii.card,
-          backgroundColor: dark.ground, borderWidth: 1, borderColor: open ? accents.mint : dark.lineStrong, opacity: pressed ? 0.7 : 1 })}>
-        <Text style={{ flex: 1, fontSize: 15, fontWeight: '600' }} numberOfLines={1}>{valueLabel}</Text>
-        <Glyph name={open ? 'up' : 'down'} size={18} color={dark.muted} />
-      </Pressable>
-      {open && (
-        <SheetScroll style={{ maxHeight: 260, borderRadius: radii.card, backgroundColor: dark.ground }} contentContainerStyle={{ padding: 6 }} nestedScrollEnabled>
-          {options.map(([v, name]) => {
-            const on = v === value;
-            return (
-              <Pressable key={String(v)} onPress={() => { onChange(v); setOpen(false); }} accessibilityRole="radio" accessibilityState={{ selected: on }}
-                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingHorizontal: 8, borderRadius: radii.button, backgroundColor: pressed ? dark.surface : 'transparent' })}>
-                <Text style={{ flex: 1, fontSize: 15, fontWeight: on ? '700' : '500', color: on ? accents.mint : dark.text }}>{name}</Text>
-                {on && <Glyph name="check" size={18} color={accents.mint} />}
-              </Pressable>
-            );
-          })}
-        </SheetScroll>
-      )}
-    </View>
-  );
-}
-
 type OnlyScope = 'entry' | 'product' | 'type';
 
 /**
@@ -1705,13 +1665,16 @@ function DetailsSheet({ entry, aisle, store, onRemove, onClose, onMove }: {
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories });
+  const cats = useCategories();
   // Keyed by entry, so the form starts from the held entry each time.
   const [note, setNote] = useState(entry?.note ?? '');
   const [category, setCategory] = useState(entry?.category ?? 'Other');
   // How many: starts from the entry, else in the unit the item was last asked in.
   // The item also lists every product of it the household has had, to pick one or keep it generic.
   const type = useQuery({ queryKey: ['type', entry?.type_id], queryFn: () => api.itemType(entry!.type_id!), enabled: entry?.type_id != null });
+  const [pickedSub, setSub] = useState<string | null | undefined>(undefined);
+  // Another category drops the item's sub-category.
+  const sub = pickedSub !== undefined ? pickedSub : category === type.data?.category ? type.data.subcategory : null;
   const [amount, setAmount] = useState<number | null>(entry?.amount ?? null);
   const [pickedUnit, setUnit] = useState<string | null>(entry?.unit ?? null);
   const unit = pickedUnit ?? type.data?.unit ?? 'pcs';
@@ -1721,8 +1684,8 @@ function DetailsSheet({ entry, aisle, store, onRemove, onClose, onMove }: {
   const save = useMutation({
     mutationFn: async () => {
       // The category is the item's, so it is still there when the item is added again.
-      if (category !== entry!.category) {
-        if (entry!.type_id != null) await api.updateType(entry!.type_id, { category });
+      if (category !== entry!.category || pickedSub !== undefined) {
+        if (entry!.type_id != null) await api.updateType(entry!.type_id, { category, subcategory: sub });
         else if (entry!.product_id != null) await api.updateProduct(entry!.product_id, { category });
       }
       return api.updateEntry(entry!.id, { note: note.trim(), category, amount, unit: amount == null ? null : unit });
@@ -1756,7 +1719,7 @@ function DetailsSheet({ entry, aisle, store, onRemove, onClose, onMove }: {
         </View>
         <View style={{ flex: 1 }}>
           <Text style={[s.h2, { fontSize: 20 }]}>{entry.name}</Text>
-          <Text style={[s.muted, { color: c }]}>{category}{entry.reason !== 'manual' ? ` · ${t(`list.reason.${entry.reason}`)}` : ''}</Text>
+          <Text style={[s.muted, { color: c }]}>{sub ? `${cats.name(category)} · ${cats.name(sub)}` : cats.name(category)}{entry.reason !== 'manual' ? ` · ${t(`list.reason.${entry.reason}`)}` : ''}</Text>
         </View>
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: radii.card, backgroundColor: dark.ground }}>
@@ -1826,8 +1789,8 @@ function DetailsSheet({ entry, aisle, store, onRemove, onClose, onMove }: {
         </View>
       </View>
       <Field label={t('list.whatExactly')} value={note} onChange={setNote} placeholder={t('list.notePlaceholder')} />
-      <Dropdown label={t('list.category')} value={category} valueLabel={category} onChange={setCategory}
-        options={(cats.data ?? [entry.category]).map((x) => [x, x] as [string, string])} />
+      <CategorySelect label={t('list.category')} value={category} onChange={(c) => setCategory(c ?? 'Other')}
+        sub={sub} onSub={entry.type_id == null ? undefined : setSub} />
       <OnlyAtPicker key={`${entry.id}-${entry.chain_id}-${entry.product_id}`} entry={entry} productName={p ? [p.brand, p.name].filter(Boolean).join(' ') : null} />
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Button kind="danger" icon="trash" label={t('common.delete')} style={{ flex: 1 }} onPress={() => { onRemove(entry); onClose(); }} />

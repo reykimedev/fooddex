@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, View } from 'react-native';
 import Svg, { Rect } from 'react-native-svg';
+import { useCategories } from './Categories';
 import { Button, Card, Glyph, Icon, s, Text } from './ui';
 
 /**
@@ -12,6 +13,7 @@ import { Button, Card, Glyph, Icon, s, Text } from './ui';
  */
 export function ItemIdentity({ product: p, onEditLook }: { product: Product; onEditLook: () => void }) {
   const { t } = useTranslation();
+  const cats = useCategories();
   const colour = accents[p.colour ?? categoryColour(p.category)];
   return (
     <Card style={{ paddingVertical: 4, gap: 0 }}>
@@ -22,7 +24,7 @@ export function ItemIdentity({ product: p, onEditLook }: { product: Product; onE
         </View>
         <View style={{ flex: 1 }}>
           <Text style={{ fontSize: 15, fontWeight: '500' }}>{t('item.look')}</Text>
-          <Text style={s.muted}>{p.category}{p.icon ? '' : ` · ${t('item.lookAuto')}`}</Text>
+          <Text style={s.muted}>{cats.name(p.category)}{p.icon ? '' : ` · ${t('item.lookAuto')}`}</Text>
         </View>
         <Glyph name="edit" size={16} color={dark.muted} />
       </Pressable>

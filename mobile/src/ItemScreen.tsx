@@ -18,7 +18,8 @@ import { SwipeRow, swipeColours } from './SwipeRow';
 import { useTabSwipe } from './tabSwipe';
 import { putOnList } from './toList';
 import { BatchPackages, batchSize, FillBar, OpenTwice, StockSheet } from './StockSheet';
-import { CategorySelect, LookPicker, ProductDetails, TypePicker } from './TypeScreen';
+import { CategorySelect, useCategories } from './Categories';
+import { LookPicker, ProductDetails, TypePicker } from './TypeScreen';
 import {
   BackHeader, Button, Card, Check, Chip, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Segmented, Sheet, SheetScroll, Stepper, Text,
 } from './ui';
@@ -31,6 +32,7 @@ export function itemColour(p: { colour?: Colour | null; category: string }): Col
 /** One product: how many at home, the batches and where they are, and the restock rules. */
 export function ItemScreen({ id }: { id: number }) {
   const { t, i18n } = useTranslation();
+  const cats = useCategories();
   const nav = useNav();
   const qc = useQueryClient();
   const product = useQuery({ queryKey: ['product', id], queryFn: () => api.product(id) });
@@ -113,7 +115,7 @@ export function ItemScreen({ id }: { id: number }) {
           </Pressable>
           <View style={{ flex: 1, gap: 4 }}>
             <Text style={{ fontSize: 22, fontWeight: '700', letterSpacing: -0.5 }}>{p.name}</Text>
-            <Text style={s.muted}>{[p.brand, p.category].filter(Boolean).join(' · ')}</Text>
+            <Text style={s.muted}>{[p.brand, cats.name(p.category), itemType.data?.subcategory && cats.name(itemType.data.subcategory)].filter(Boolean).join(' · ')}</Text>
             <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
               {k && soonest && <Chip tone="mint">{`${soonest.quantity} · ${t(k.key, { count: k.count })}`}</Chip>}
               {p.min_stock > 0 && <Chip>{t('item.min', { n: p.min_stock })}</Chip>}
@@ -273,7 +275,7 @@ function ItemForm({ product, onDone }: { product: Product; onDone: () => void })
         </View>
         <Field value={name} onChange={setName} placeholder={t('item.name')} />
       </View>
-      <CategorySelect label={t('item.category')} value={category} onChange={setCategory} />
+      <CategorySelect label={t('item.category')} value={category} onChange={(c) => setCategory(c ?? 'Other')} />
       <LookPicker name={name} icon={icon} colour={colour} auto={categoryColour(category)} onIcon={setIcon} onColour={setColour} />
       <Button label={t('common.save')} disabled={!name.trim() || save.isPending} onPress={() => save.mutate()} />
       <Pressable onPress={() => { onDone(); nav.go({ name: 'catalog' }); }} hitSlop={8} style={[s.row, { justifyContent: 'center', gap: 6 }]}>

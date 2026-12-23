@@ -1,11 +1,12 @@
-import { accents, dark, filterChains, filterStores, radii, tidyTags, type Aisle, type Position, type StoreShow, type Brand, type Chain, type ChainKind, type Placement, type StoreRule } from '@fooddex/core';
+import { accents, dark, filterChains, filterStores, radii, type Aisle, type Position, type StoreShow, type Brand, type Chain, type ChainKind, type Placement, type StoreRule } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Location from 'expo-location';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PanResponder, Pressable, ScrollView, View } from 'react-native';
+import { useCategories } from './Categories';
+import { type Contents, itemsIn, SectionContents, without } from './SectionContents';
 import { api } from './api';
-import { ToggleChip } from './CatalogFilters';
 import { CatalogPicker } from './CatalogPicker';
 import { dropIndex, moveTo, type RowBox } from './dragOrder';
 import { useNav } from './nav';
@@ -160,12 +161,13 @@ function AisleRow({ aisle: a, n, onOpen, onUp, onDown, onHold, grip, lifted }: {
   aisle: Aisle; n: number; onOpen?: () => void; onUp?: () => void; onDown?: () => void; onHold?: () => void; grip?: Grip; lifted?: boolean;
 }) {
   const { t } = useTranslation();
+  const cats = useCategories();
   return (
     <View style={[s.row, { minHeight: 56, borderTopWidth: n && !lifted ? 1 : 0, borderColor: dark.line }]}>
       <Text style={{ color: dark.faint, width: 22 }}>{n + 1}</Text>
       <Pressable onPress={onOpen} onLongPress={onHold} delayLongPress={350} style={{ flex: 1 }} accessibilityRole="button">
         <Text style={s.text}>{a.name}</Text>
-        <Text style={s.muted} numberOfLines={1}>{[...a.categories, ...(a.tags ?? []).map((x) => `#${x}`)].join(', ') || t('stores.tapToAdd')}</Text>
+        <Text style={s.muted} numberOfLines={1}>{[...a.categories.map(cats.name), ...a.tags.map((x) => `#${x}`)].join(', ') || t('stores.tapToAdd')}</Text>
       </Pressable>
       <DragHandle label={t('stores.dragHandle', { name: a.name })} lifted={lifted} grip={grip} onUp={onUp} onDown={onDown} />
     </View>
@@ -256,8 +258,9 @@ export function ChainScreen({ id }: { id: number }) {
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" scrollEnabled={!dragging}>
         {tab === 'sections' && (
           <>
+            {chain && <NewLayoutOffer chain={chain} />}
             <Text style={s.muted}>{t('stores.chainHint')}</Text>
-            {aisles.data && <AislesEditor owner={{ chain_id: id }} aisles={aisles.data.aisles} onDragging={setDragging} />}
+            {aisles.data && <AislesEditor owner={{ chain_id: id }} aisles={aisles.data.aisles} placements={aisles.data.placements} onDragging={setDragging} />}
           </>
         )}
         {tab === 'items' && aisles.data && <Placements owner={{ chain_id: id }} aisles={aisles.data.aisles} placements={aisles.data.placements} inherited={[]} />}
@@ -291,6 +294,7 @@ export function StoreScreen({ id }: { id: number }) {
   const nav = useNav();
   const qc = useQueryClient();
   const store = useQuery({ queryKey: ['store', id], queryFn: () => api.store(id) });
+  const cats = useCategories();
   const refresh = () => qc.invalidateQueries();
   const customise = useMutation({ mutationFn: () => api.customiseStore(id), onSuccess: refresh });
   const inherit = useMutation({ mutationFn: () => api.inheritStore(id), onSuccess: refresh });
@@ -330,14 +334,14 @@ export function StoreScreen({ id }: { id: number }) {
                 <Button kind="outline" small label={own ? t('stores.inherit') : t('stores.customise')} onPress={() => (own ? inherit.mutate() : customise.mutate())} />
               </Card>
             ) : <Text style={s.muted}>{t('stores.orderIntro')}</Text>}
-            {own ? <AislesEditor owner={{ store_id: id }} aisles={st.aisles} onDragging={setDragging} /> : (
+            {own ? <AislesEditor owner={{ store_id: id }} aisles={st.aisles} placements={[...st.placements, ...st.chain_placements]} onDragging={setDragging} /> : (
               <Card style={{ gap: 0, paddingVertical: 4 }}>
                 {st.aisles.map((a, n) => (
                   <View key={a.id} style={[s.row, { minHeight: 52, borderTopWidth: n ? 1 : 0, borderColor: dark.line }]}>
                     <Text style={{ color: dark.faint, width: 22 }}>{n + 1}</Text>
                     <View style={{ flex: 1 }}>
                       <Text style={s.text}>{a.name}</Text>
-                      <Text style={s.muted} numberOfLines={1}>{a.categories.join(', ')}</Text>
+                      <Text style={s.muted} numberOfLines={1}>{a.categories.map(cats.name).join(', ')}</Text>
                     </View>
                   </View>
                 ))}
@@ -373,9 +377,6 @@ export function StoreScreen({ id }: { id: number }) {
 }
 
 type Owner = { chain_id: number } | { store_id: number };
-
-/** The small heading over each part of a section's sheet. */
-const small = { fontSize: 12, fontWeight: '700' as const, letterSpacing: 1, color: dark.muted };
 
 /**
  * Press an aisle's handle (or hold its row) and drag it up or down to put it in a new place; TalkBack moves
@@ -421,11 +422,29 @@ function useAisleDrag(count: number, onDrop: (from: number, to: number) => void,
   };
 }
 
-function AislesEditor({ owner, aisles: given, onDragging }: { owner: Owner; aisles: Aisle[]; onDragging?: (on: boolean) => void }) {
+/** Fooddex ships finer sections for this chain: take them, or keep the ones the household arranged. */
+function NewLayoutOffer({ chain }: { chain: Chain }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const answer = useMutation({ mutationFn: (use: boolean) => api.chainLayout(chain.id, use), onSuccess: () => qc.invalidateQueries() });
+  if (!chain.new_layout) return null;
+  return (
+    <Card style={{ gap: 10, borderColor: accents.mint }}>
+      <Text style={{ fontWeight: '700' }}>{t('stores.newLayout')}</Text>
+      <Text style={s.muted}>{t('stores.newLayoutHint', { chain: chain.name })}</Text>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Button small label={t('stores.newLayoutUse')} disabled={answer.isPending} onPress={() => answer.mutate(true)} />
+        <Button small kind="quiet" label={t('stores.newLayoutKeep')} disabled={answer.isPending} onPress={() => answer.mutate(false)} />
+      </View>
+      {answer.isError && <Text style={{ color: accents.rose }}>{t('stores.newLayoutFailed')}</Text>}
+    </Card>
+  );
+}
+
+function AislesEditor({ owner, aisles: given, placements, onDragging }: { owner: Owner; aisles: Aisle[]; placements: Placement[]; onDragging?: (on: boolean) => void }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const refresh = () => qc.invalidateQueries();
-  const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories });
   const [open, setOpen] = useState<Aisle | null>(null);
   const [name, setName] = useState('');
   // The new order shows at once, until the server's answer brings the aisles again.
@@ -439,10 +458,13 @@ function AislesEditor({ owner, aisles: given, onDragging }: { owner: Owner; aisl
   }, onDragging);
   const create = useMutation({ mutationFn: () => api.createAisle({ ...owner, name: name.trim() }), onSuccess: () => { setName(''); refresh(); } });
   const update = useMutation({ mutationFn: ({ id, ...a }: { id: number; categories?: string[]; tags?: string[] }) => api.updateAisle(id, a), onSuccess: (a) => { setOpen(a); refresh(); } });
-  // The household's item tags (#270): a section can hold them as well as categories.
-  const types = useQuery({ queryKey: ['types', ''], queryFn: () => api.types('') });
-  const allTags = tidyTags([...(types.data ?? []).flatMap((x) => x.tags ?? []), ...aisles.flatMap((a) => a.tags ?? [])]).sort((a, b) => a.localeCompare(b));
-  const tagsUsed = new Set(aisles.flatMap((a) => (a.tags ?? []).map((x) => x.toLowerCase())));
+  const place = useMutation({
+    mutationFn: async ({ item, on }: { item: string; on: boolean }) => {
+      if (on) return void (await api.placeItem({ ...owner, item, aisle_name: open!.name }));
+      for (const p of placements) if (p.item === item.toLowerCase()) await api.unplaceItem(p.id);
+    },
+    onSuccess: refresh,
+  });
   const remove = useMutation({ mutationFn: (aid: number) => api.deleteAisle(aid), onSuccess: () => { setOpen(null); refresh(); } });
   const move = (i: number, d: -1 | 1) => {
     const ids = aisles.map((a) => a.id);
@@ -451,7 +473,7 @@ function AislesEditor({ owner, aisles: given, onDragging }: { owner: Owner; aisl
     [ids[i], ids[j]] = [ids[j], ids[i]];
     order.mutate(ids);
   };
-  const used = new Set(aisles.flatMap((a) => a.categories));
+  const inOpen: Contents | null = open && { categories: open.categories, tags: open.tags, items: itemsIn(open, placements) };
 
   return (
     <>
@@ -477,36 +499,12 @@ function AislesEditor({ owner, aisles: given, onDragging }: { owner: Owner; aisl
         {open && (
           <>
             <Text style={s.h2}>{open.name}</Text>
-            <Text style={small}>{t('stores.sectionCategories').toUpperCase()}</Text>
             <Text style={s.muted}>{t('stores.categoriesHint')}</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              {(cats.data ?? []).map((c) => {
-                const sel = open.categories.includes(c);
-                const elsewhere = !sel && used.has(c);
-                return (
-                  <Pressable key={c} accessibilityRole="checkbox" accessibilityState={{ checked: sel }}
-                    onPress={() => update.mutate({ id: open.id, categories: sel ? open.categories.filter((x) => x !== c) : [...open.categories, c] })}
-                    style={{ height: 34, paddingHorizontal: 10, borderRadius: radii.chip, justifyContent: 'center', backgroundColor: sel ? accents.mint : dark.ground, borderWidth: 1, borderColor: sel ? accents.mint : dark.lineStrong, opacity: elsewhere ? 0.55 : 1 }}>
-                    <Text style={{ color: sel ? dark.ink : dark.text, fontWeight: '600', fontSize: 13 }}>{c}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <Text style={small}>{t('stores.sectionTags').toUpperCase()}</Text>
-            <Text style={s.muted}>{allTags.length ? t('stores.tagsHint') : t('stores.noTags')}</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              {allTags.map((tag) => {
-                const have = open.tags ?? [];
-                const sel = have.some((x) => x.toLowerCase() === tag.toLowerCase());
-                const elsewhere = !sel && tagsUsed.has(tag.toLowerCase());
-                return (
-                  <View key={tag} style={{ opacity: elsewhere ? 0.55 : 1 }}>
-                    <ToggleChip label={tag} on={sel} tone={accents.lilac}
-                      onPress={() => update.mutate({ id: open.id, tags: sel ? have.filter((x) => x.toLowerCase() !== tag.toLowerCase()) : [...have, tag] })} />
-                  </View>
-                );
-              })}
-            </View>
+            <SectionContents value={inOpen!} others={aisles.filter((a) => a.id !== open.id)} placements={placements} busy={update.isPending || place.isPending}
+              onToggle={(kind, what, on) => {
+                if (kind === 'items') place.mutate({ item: what, on });
+                else update.mutate({ id: open.id, [kind]: on ? [...inOpen![kind], what] : without(inOpen![kind], what) });
+              }} />
             <Button kind="danger" icon="trash" label={t('stores.deleteAisle')} onPress={() => remove.mutate(open.id)} />
           </>
         )}
