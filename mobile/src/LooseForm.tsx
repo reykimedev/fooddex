@@ -43,7 +43,7 @@ export function LooseForm({ placeId, onDone }: { placeId: number; onDone: (added
         {matches.map((x) => (
           <Pressable key={x.id} onPress={() => setPicked({ type: x, name: typeName(x, i18n.language) })} accessibilityRole="button"
             style={({ pressed }) => [s.row, { gap: 12, minHeight: 48, paddingHorizontal: 12, borderRadius: radii.button, backgroundColor: pressed ? dark.ground : 'transparent' }]}>
-            <Icon name={x.icon ?? categoryIcon(x.category)} size={22} color={accents[x.colour ?? categoryColour(x.category)]} />
+            <Icon name={x.icon ?? categoryIcon(x.category)} size={26} color={accents[x.colour ?? categoryColour(x.category)]} />
             <Text style={[s.text, { flex: 1 }]} numberOfLines={1}>{typeName(x, i18n.language)}</Text>
             <Text style={s.muted}>{cats.name(x.category)}</Text>
           </Pressable>

@@ -5,7 +5,23 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
-Colour = Literal["mint", "lilac", "butter", "sky", "rose", "aqua", "green", "grey"]
+Colour = Literal[
+    "mint",
+    "lilac",
+    "butter",
+    "sky",
+    "rose",
+    "aqua",
+    "red",
+    "pink",
+    "lime",
+    "brown",
+    "blue",
+    "violet",
+    "olive",
+    "green",
+    "grey",
+]
 Form = Literal["fresh", "chilled", "frozen", "tinned", "dried"]
 # Units on the shopping list (stock uses the same names).
 Unit = Literal["pcs", "pack", "g", "kg", "ml", "l"]

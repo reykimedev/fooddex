@@ -57,7 +57,7 @@ export function HomeFavourites({ items }: { items: Favourite[] }) {
               <Pressable onPress={open} accessibilityRole="button" accessibilityLabel={name}
                 style={({ pressed }) => ({ padding: 10, paddingBottom: 6, gap: 4, opacity: pressed ? 0.75 : 1 })}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 }}>
-                  <Icon name={favouriteIcon(f)} size={20} color={c} />
+                  <Icon name={favouriteIcon(f)} size={24} color={c} />
                   <Text style={{ fontSize: 18, fontWeight: '700', color: f.in_stock > 0 ? dark.text : dark.faint }}>{fmt(f.in_stock)}</Text>
                 </View>
                 <Text style={{ fontSize: 14, fontWeight: '600' }} numberOfLines={1}>{name}</Text>

@@ -43,15 +43,16 @@ const NUTRIMENTS: Record<string, string> = {
   salt_100g: 'salt',
 };
 const CATEGORY_TAGS: [string, string][] = [
-  ['en:plant-based-milk-alternatives', 'Dairy'], ['en:cheeses', 'Cheese'], ['en:eggs', 'Eggs'], ['en:ice-creams-and-sorbets', 'Frozen'],
+  ['en:plant-based-milk-alternatives', 'Dairy'], ['en:cheeses', 'Cheese'], ['en:eggs', 'Eggs'], ['en:ice-creams-and-sorbets', 'Ice cream'],
   ['en:frozen-foods', 'Frozen'], ['en:dairies', 'Dairy'], ['en:breads', 'Bread'], ['en:meat-alternatives', 'Meat alternatives'],
   ['en:olives', 'Jars'], ['en:pickles', 'Jars'], ['en:canned-foods', 'Tins'], ['en:fishes', 'Fish'], ['en:seafood', 'Fish'], ['en:meats', 'Meat'],
-  ['en:dried-fruits', 'Dried fruit'], ['en:nuts', 'Nuts'], ['en:alcoholic-beverages', 'Alcohol'], ['en:coffees', 'Coffee'],
-  ['en:teas', 'Tea'], ['en:beverages', 'Drinks'], ['en:breakfast-cereals', 'Cereals'], ['en:honeys', 'Honey'], ['en:jams', 'Jam'], ['en:spreads', 'Spreads'],
-  ['en:crisps', 'Savoury snacks'], ['en:crackers', 'Savoury snacks'], ['en:salty-snacks', 'Savoury snacks'], ['en:sweet-snacks', 'Sweets'],
+  ['en:dried-fruits', 'Dried fruit'], ['en:nuts', 'Nuts'], ['en:wines', 'Wine'], ['en:beers', 'Beer'], ['en:alcoholic-beverages', 'Alcohol'], ['en:coffees', 'Coffee'],
+  ['en:teas', 'Tea'], ['en:waters', 'Water'], ['en:fruit-juices', 'Juice'], ['en:beverages', 'Drinks'], ['en:breakfast-cereals', 'Cereals'], ['en:honeys', 'Honey'], ['en:jams', 'Jam'], ['en:spreads', 'Spreads'],
+  ['en:crisps', 'Savoury snacks'], ['en:crackers', 'Savoury snacks'], ['en:salty-snacks', 'Savoury snacks'], ['en:chocolates', 'Chocolate'], ['en:sweet-snacks', 'Sweets'],
   ['en:confectioneries', 'Sweets'], ['en:snacks', 'Savoury snacks'], ['en:pastas', 'Pasta'], ['en:rices', 'Rice'],
   ['en:cereal-grains', 'Grains'], ['en:pulses', 'Pulses'], ['en:soups', 'Soups'], ['en:broths', 'Stock'],
-  ['en:vinegars', 'Vinegar'], ['en:vegetable-oils', 'Oil'], ['en:spices', 'Spices'], ['en:sauces', 'Sauces'],
+  ['en:vinegars', 'Vinegar'], ['en:vegetable-oils', 'Oil'], ['en:spices', 'Spices'], ['en:mustards', 'Condiments'], ['en:ketchup', 'Condiments'], ['en:mayonnaises', 'Condiments'],
+  ['en:sauces', 'Sauces'],
   ['en:condiments', 'Sauces'], ['en:flours', 'Baking'], ['en:sugars', 'Baking'], ['en:meals', 'Ready meals'],
   ['en:fruits', 'Fruit'], ['en:vegetables', 'Vegetables'], ['en:breakfasts', 'Cereals'],
 ];

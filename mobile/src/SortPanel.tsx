@@ -1,5 +1,5 @@
 import {
-  accents, ApiError, brand, categoryColour, dark, entryNames, itemIcon, orderAfterMove, radii, type Aisle, type ListDetail, type ListEntry, type Store,
+  accents, ApiError, categoryColour, dark, entryNames, itemIcon, orderAfterMove, radii, type Aisle, type ListDetail, type ListEntry, type Store,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState, type ComponentRef } from 'react';
@@ -9,7 +9,8 @@ import { api } from './api';
 import { useCategories } from './Categories';
 import { moveTo } from './dragOrder';
 import { DragHandle, useRowDrag } from './dragRows';
-import { Button, Glyph, Icon, s, Text } from './ui';
+import { AislesEditor } from './StoresScreens';
+import { Button, Icon, s, Segmented, Text } from './ui';
 
 /** Where changes to the order go: the chain's aisles (all branches that follow it) or this branch's own. */
 export function useStoreOrder(store: Store) {
@@ -31,12 +32,12 @@ const sectionOf = (rows: readonly Row[], at: number): Group | null => {
 };
 
 /**
- * Sort mode, for arranging the list (not for buying): drag an item by its handle to its place on the walk, in
- * its section or into another one; arrows move whole sections; a tap on an item picks its section from all of
- * them. Saved for the chain, or for this branch alone.
+ * Sort mode, for arranging the list (not for buying), in two tabs. Items: drag one by its handle to its place on
+ * the walk, in its section or into another one; a tap picks its section from all of them. Sections: the store's
+ * own in order, to drag, rename and fill. Saved for the chain, or for this branch alone.
  */
 export function SortPanel({ list, store, onMove, onEditAisle, onDone }: {
-  list: ListDetail; store: Store; onMove: (e: ListEntry) => void; onEditAisle: (a: Aisle | 'new') => void; onDone: () => void;
+  list: ListDetail; store: Store; onMove: (e: ListEntry) => void; onEditAisle: (a: Aisle) => void; onDone: () => void;
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -44,29 +45,24 @@ export function SortPanel({ list, store, onMove, onEditAisle, onDone }: {
   const { detail, forChain, owner } = useStoreOrder(store);
   const types = useQuery({ queryKey: ['types', ''], queryFn: () => api.types('') });
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<'items' | 'sections'>('items');
   const [dragging, setDragging] = useState(false); // the page holds still while an item is dragged
   const [leaving, setLeaving] = useState(false); // back to the chain's order loses the branch's own: ask first
   // The new place shows at once, until the list comes again.
   const [moved, setMoved] = useState<{ for: ListDetail; rows: Row[] } | null>(null);
   const aisles = detail.data?.aisles ?? [];
-  const groups = list.groups.filter((g) => !g.only_at && !g.away && g.entries.some((e) => !e.done));
-  const shown = groups.filter((g) => g.aisle_id != null).map((g) => g.aisle_id!);
+  const open = list.groups.filter((g) => !g.only_at && !g.away && g.entries.some((e) => !e.done));
+  // Every section of the store in its order, also those with nothing on the list; then what has no section.
+  const groups: Group[] = [
+    ...aisles.map((a): Group => open.find((g) => g.aisle_id === a.id) ?? { title: a.name, aisle_id: a.id, only_at: null, away: null, where: [], entries: [] }),
+    ...open.filter((g) => g.aisle_id == null || !aisles.some((a) => a.id === g.aisle_id)),
+  ];
   const rows: Row[] = moved?.for === list ? moved.rows : groups.flatMap((g): Row[] => [
     { kind: 'section', key: `s${g.aisle_id ?? g.title}`, group: g },
     ...g.entries.filter((e) => !e.done).map((e): Row => ({ kind: 'item', key: `e${e.id}`, entry: e })),
   ]);
   const fail = (e: unknown) => { setMoved(null); setError(e instanceof ApiError ? e.message : t('list.sortOffline')); };
   const settled = { onSuccess: () => { setError(null); return qc.invalidateQueries(); }, onError: fail };
-  const order = useMutation({ mutationFn: (ids: number[]) => api.orderAisles(ids), ...settled });
-  // Up: in front of the aisle above it on this list (aisles with nothing on the list keep their place).
-  const move = (id: number, dir: -1 | 1) => {
-    const other = shown[shown.indexOf(id) + dir];
-    if (other == null) return;
-    const ids = aisles.map((a) => a.id).filter((x) => x !== id);
-    const at = ids.indexOf(other);
-    ids.splice(dir < 0 ? at : at + 1, 0, id);
-    order.mutate(ids);
-  };
   const names = (e: ListEntry) => entryNames(e, types.data?.find((x) => x.id === e.type_id));
   const arrange = useMutation({
     mutationFn: async ({ entry, to, from, items }: { entry: ListEntry; to: Aisle; from: number | null; items: ListEntry[] }) => {
@@ -114,11 +110,11 @@ export function SortPanel({ list, store, onMove, onEditAisle, onDone }: {
     ...settled,
   });
   const loose = groups.filter((g) => g.aisle_id == null).map((g) => g.title);
-  const colourOf = (g: Group | null) => accents[categoryColour(g?.entries[0]?.category ?? g?.title ?? 'Other')];
+  const colourOf = (g: Group | null) => accents[categoryColour(g?.entries[0]?.category ?? aisles.find((a) => a.id === g?.aisle_id)?.categories[0] ?? g?.title ?? 'Other')];
 
   const item = (e: ListEntry, colour: string, i: number, lifted = false) => (
     <View style={[s.row, { gap: 10, minHeight: 48, paddingLeft: 12, borderRadius: radii.button, backgroundColor: dark.surface, borderWidth: 1.5, borderColor: lifted ? accents.mint : dark.surface }]}>
-      <Icon name={itemIcon(types.data?.find((x) => x.id === e.type_id)?.icon, e.name, e.category)} size={20} color={colour} />
+      <Icon name={itemIcon(types.data?.find((x) => x.id === e.type_id)?.icon, e.name, e.category)} size={24} color={colour} />
       <Pressable onPress={() => onMove(e)} onLongPress={() => drag.hold(i)} delayLongPress={350} accessibilityRole="button" accessibilityHint={t('list.moveHint')} style={{ flex: 1, minHeight: 44, justifyContent: 'center' }}>
         <Text style={{ fontWeight: '600' }} numberOfLines={1}>{e.name}</Text>
       </Pressable>
@@ -126,26 +122,16 @@ export function SortPanel({ list, store, onMove, onEditAisle, onDone }: {
     </View>
   );
   const heading = (g: Group) => {
-    const k = g.aisle_id != null ? shown.indexOf(g.aisle_id) : -1;
+    const empty = !g.entries.length;
+    const aisle = aisles.find((a) => a.id === g.aisle_id);
     return (
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 12, paddingBottom: 2 }}>
-        <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: colourOf(g) }} />
-        {g.aisle_id != null ? (
-          <Pressable style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }} accessibilityRole="button" accessibilityHint={t('list.editAisle')}
-            onPress={() => { const a = aisles.find((x) => x.id === g.aisle_id); if (a) onEditAisle(a); }}>
-            <Text style={[label, { flexShrink: 1 }]}>{g.title.toUpperCase()}</Text>
-            <Glyph name="edit" size={14} color={dark.muted} />
-          </Pressable>
-        ) : (
-          <Text style={[label, { flex: 1 }]}>{t('list.noAisle', { category: cats.name(g.title) }).toUpperCase()}</Text>
-        )}
-        {g.aisle_id != null && (
-          <>
-            <SortButton glyph="up" label={t('list.aisleUp')} disabled={k <= 0 || order.isPending} onPress={() => move(g.aisle_id!, -1)} />
-            <SortButton glyph="down" label={t('list.aisleDown')} disabled={k >= shown.length - 1 || order.isPending} onPress={() => move(g.aisle_id!, 1)} />
-          </>
-        )}
-      </View>
+      <Pressable disabled={!aisle} onPress={() => aisle && onEditAisle(aisle)} accessibilityRole="button" accessibilityHint={t('list.editAisle')}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 32, paddingTop: empty ? 0 : 8 }}>
+        <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: colourOf(g), opacity: empty ? 0.5 : 1 }} />
+        <Text style={[label, { flex: 1 }, empty && { color: dark.faint }]}>
+          {(g.aisle_id != null ? g.title : t('list.noAisle', { category: cats.name(g.title) })).toUpperCase()}
+        </Text>
+      </Pressable>
     );
   };
 
@@ -155,25 +141,17 @@ export function SortPanel({ list, store, onMove, onEditAisle, onDone }: {
   const line = held && to !== null && to !== held.from ? drag.box(to) : undefined;
   const heldRow = held ? rows[held.from] : undefined;
   return (
-    <ScrollView contentContainerStyle={[s.content, { paddingBottom: 24 }]} scrollEnabled={!dragging}
-      ref={page} scrollEventThrottle={16} onScroll={(e) => { at.current.y = e.nativeEvent.contentOffset.y; }}
-      onLayout={(e) => { at.current.height = e.nativeEvent.layout.height; }} onContentSizeChange={(_w, h) => { at.current.content = h; }}>
-      <View style={{ gap: 10, padding: 12, borderRadius: radii.card, backgroundColor: brand.green }}>
+    <View style={{ flex: 1 }}>
+      <View style={{ paddingHorizontal: 14, paddingTop: 12, gap: 10 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <Glyph name="sort" size={20} color={accents.mint} />
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontWeight: '700' }}>{t('list.sortingFor', { store: store.label })}</Text>
-            <Text style={{ fontSize: 12, color: brand.greenLight }}>
-              {forChain ? t('list.savedForChain', { chain: store.chain_name ?? '' }) : t('list.savedForBranch')}
-            </Text>
-          </View>
-          <Button small kind="light" label={t('common.done')} onPress={onDone} />
+          <Segmented value={tab} onChange={setTab} style={{ flex: 1 }} options={[['items', t('list.sortItems')], ['sections', t('list.sortSections')]]} />
+          <Button small label={t('common.done')} onPress={onDone} />
         </View>
         {store.chain_id != null && !!detail.data && (
           <Pressable onPress={() => (forChain ? scope.mutate(true) : setLeaving(true))} disabled={scope.isPending} accessibilityRole="switch"
             accessibilityState={{ checked: !forChain }} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 40 }}>
-            <Text style={{ flex: 1, fontWeight: '600' }}>{t('list.onlyBranch', { store: store.name })}</Text>
-            <View style={{ width: 44, height: 26, borderRadius: 13, padding: 3, backgroundColor: forChain ? dark.ground : accents.mint, alignItems: forChain ? 'flex-start' : 'flex-end' }}>
+            <Text style={{ flex: 1, color: dark.muted }}>{t('list.onlyBranch', { store: store.name })}</Text>
+            <View style={{ width: 44, height: 26, borderRadius: 13, padding: 3, backgroundColor: forChain ? dark.lineStrong : accents.mint, alignItems: forChain ? 'flex-start' : 'flex-end' }}>
               <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: forChain ? dark.muted : dark.ink }} />
             </View>
           </Pressable>
@@ -182,43 +160,40 @@ export function SortPanel({ list, store, onMove, onEditAisle, onDone }: {
           <View style={{ gap: 8 }}>
             <Text style={{ fontSize: 13 }}>{t('list.leaveBranch', { chain: store.chain_name ?? '' })}</Text>
             <View style={{ flexDirection: 'row', gap: 8 }}>
-              <Button small kind="light" label={t('list.leaveBranchYes')} disabled={scope.isPending} onPress={() => scope.mutate(false)} />
+              <Button small label={t('list.leaveBranchYes')} disabled={scope.isPending} onPress={() => scope.mutate(false)} />
               <Button small kind="quiet" label={t('common.cancel')} onPress={() => setLeaving(false)} />
             </View>
           </View>
         )}
       </View>
-      <Text style={s.muted}>{t('list.sortHint')}</Text>
-      {!!error && <Text style={{ color: accents.rose }}>{error}</Text>}
-      <View {...drag.card} style={{ zIndex: held ? 1 : 0 }}>
-        {rows.map((r, i) => (
-          <View key={r.key} onLayout={drag.measure(i)} style={{ paddingVertical: 3, opacity: held?.from === i ? 0.3 : 1 }}>
-            {r.kind === 'section' ? heading(r.group) : item(r.entry, colourOf(sectionOf(rows, i)), i)}
-          </View>
-        ))}
-        {line && (
-          <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, height: 3, borderRadius: 2, backgroundColor: accents.mint,
-            top: (to! < held!.from ? line.y : line.y + line.height) - 1 }} />
+      <ScrollView contentContainerStyle={[s.content, { paddingBottom: 24 }]} scrollEnabled={!dragging} keyboardShouldPersistTaps="handled"
+        ref={page} scrollEventThrottle={16} onScroll={(e) => { at.current.y = e.nativeEvent.contentOffset.y; }}
+        onLayout={(e) => { at.current.height = e.nativeEvent.layout.height; }} onContentSizeChange={(_w, h) => { at.current.content = h; }}>
+        <Text style={s.muted}>{t(tab === 'items' ? 'list.sortHint' : 'list.sortSectionsHint')}</Text>
+        {!!error && <Text style={{ color: accents.rose }}>{error}</Text>}
+        {tab === 'sections' && !!detail.data && (
+          <AislesEditor owner={owner} aisles={aisles} placements={[...detail.data.placements, ...detail.data.chain_placements]} onDragging={setDragging} scrollBy={scrollBy} />
         )}
-        {held && box && heldRow?.kind === 'item' && (
-          <View pointerEvents="none" style={{ position: 'absolute', left: -4, right: -4, top: box.y + held.dy, elevation: 6 }}>
-            {item(heldRow.entry, colourOf(sectionOf(rows, held.from)), held.from, true)}
-          </View>
+        {tab === 'items' && <View {...drag.card} style={{ zIndex: held ? 1 : 0 }}>
+          {rows.map((r, i) => (
+            <View key={r.key} onLayout={drag.measure(i)} style={{ paddingVertical: r.kind === 'item' ? 3 : 0, opacity: held?.from === i ? 0.3 : 1 }}>
+              {r.kind === 'section' ? heading(r.group) : item(r.entry, colourOf(sectionOf(rows, i)), i)}
+            </View>
+          ))}
+          {line && (
+            <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, height: 3, borderRadius: 2, backgroundColor: accents.mint,
+              top: (to! < held!.from ? line.y : line.y + line.height) - 1 }} />
+          )}
+          {held && box && heldRow?.kind === 'item' && (
+            <View pointerEvents="none" style={{ position: 'absolute', left: -4, right: -4, top: box.y + held.dy, elevation: 6 }}>
+              {item(heldRow.entry, colourOf(sectionOf(rows, held.from)), held.from, true)}
+            </View>
+          )}
+        </View>}
+        {tab === 'items' && loose.length > 0 && (
+          <Button kind="outline" label={t('list.makeAisles', { count: loose.length })} disabled={makeAisles.isPending} onPress={() => makeAisles.mutate(loose)} />
         )}
-      </View>
-      {loose.length > 0 && (
-        <Button kind="outline" label={t('list.makeAisles', { count: loose.length })} disabled={makeAisles.isPending} onPress={() => makeAisles.mutate(loose)} />
-      )}
-      <Button kind="outline" icon="plus" label={t('list.addAisle')} onPress={() => onEditAisle('new')} />
-    </ScrollView>
-  );
-}
-
-function SortButton({ glyph, label: name, disabled, onPress }: { glyph: Glyph; label: string; disabled?: boolean; onPress: () => void }) {
-  return (
-    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={name} hitSlop={6}
-      style={{ width: 40, height: 36, borderRadius: radii.button, borderWidth: 1, borderColor: dark.lineStrong, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.35 : 1 }}>
-      <Glyph name={glyph} size={18} />
-    </Pressable>
+      </ScrollView>
+    </View>
   );
 }

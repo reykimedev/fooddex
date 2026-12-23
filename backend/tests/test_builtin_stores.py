@@ -29,7 +29,7 @@ def test_new_household_gets_every_builtin_chain_with_aisles():
         migros = chains["migros"]
         assert migros.name == "Migros" and migros.kind == "supermarket"
         aisles = s.scalars(select(Aisle).where(Aisle.chain_id == migros.id).order_by(Aisle.position)).all()
-        assert aisles[0].name == "Fresh produce" and len(aisles) == 25
+        assert aisles[0].name == "Fresh produce" and len(aisles) == 26
         assert chains["migros-online"].kind == "online"
 
 

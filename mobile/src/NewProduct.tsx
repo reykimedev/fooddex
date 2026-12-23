@@ -172,7 +172,7 @@ function ItemField({ item, suggested, cleared, types, newName, onChange }: {
         {hits.map((x) => (
           <Pressable key={x.id} onPress={() => pick({ kind: 'type', type: x })} accessibilityRole="button"
             style={({ pressed }) => [s.row, { gap: 12, minHeight: 44, paddingHorizontal: 8, borderRadius: radii.button, backgroundColor: pressed ? dark.ground : 'transparent' }]}>
-            <Icon name={x.icon ?? categoryIcon(x.category)} size={22} color={accents[x.colour ?? categoryColour(x.category)]} />
+            <Icon name={x.icon ?? categoryIcon(x.category)} size={26} color={accents[x.colour ?? categoryColour(x.category)]} />
             <Text style={[s.text, { flex: 1 }]} numberOfLines={1}>{typeName(x, i18n.language)}</Text>
             <Text style={s.muted}>{cats.name(x.category)}</Text>
           </Pressable>
@@ -212,7 +212,7 @@ function ItemField({ item, suggested, cleared, types, newName, onChange }: {
     <View style={{ gap: 6 }}>
       {label}
       <View style={[s.row, { gap: 10, padding: 10, borderRadius: radii.button, backgroundColor: dark.ground }]}>
-        <Icon name={shown.icon} size={24} color={shown.colour} />
+        <Icon name={shown.icon} size={28} color={shown.colour} />
         <View style={{ flex: 1 }}>
           <Text style={s.text} numberOfLines={1}>{shown.name}</Text>
           {note && <Text style={s.muted}>{note}</Text>}

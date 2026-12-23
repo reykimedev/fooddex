@@ -150,7 +150,7 @@ export function HomeScreen() {
                 {...(Platform.OS === 'web' ? { onContextMenu: (ev: { preventDefault: () => void }) => { ev.preventDefault(); setMenu(p); } } : {})}
                 style={({ pressed }) => ({ width: placeWidth, backgroundColor: dark.surface, borderRadius: radii.card, borderWidth: 1, borderColor: dark.line, borderTopWidth: 3, borderTopColor: c, padding: 10, gap: 4, opacity: pressed ? 0.75 : 1 })}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                  <Icon name={p.icon} size={20} color={c} />
+                  <Icon name={p.icon} size={24} color={c} />
                   <Text style={{ fontSize: 18, fontWeight: '700' }}>{itemsWithin(p, places.data ?? [])}</Text>
                 </View>
                 <Text style={{ fontSize: 14, fontWeight: '600' }} numberOfLines={1}>{p.name}</Text>

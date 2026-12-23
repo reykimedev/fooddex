@@ -16,6 +16,9 @@ categories of today, so category_split.json covers both: where the items of each
 - A built-in chain nobody changed gets the new aisles; a changed one keeps its own, and the app offers the
   new ones (`StoreChain.new_layout`). The same happened again when the sections became those of a real shop
   instead of one for each category (`SECTIONS`).
+
+A third round (`FINER`) took more kinds out of categories that stay: Wine and Beer out of Alcohol, Fresh meat out of
+Meat, Condiments out of Sauces, and Asian, Mexican, Oriental and International out of several.
 """
 
 import json
@@ -41,8 +44,12 @@ _DATA = json.loads((Path(__file__).parent / "category_split.json").read_text(enc
 FROM: dict[str, list[str]] = _DATA["from"]
 AISLES: dict[str, list[str]] = _DATA["aisles"]
 LAYOUTS: list[list[list]] = _DATA["layouts"]
+# The third round: starter items whose category changed with the one they were in, and what an aisle needs to keep them.
+FINER_ITEMS: dict[str, str] = _DATA["finer_items"]
+FINER_AISLES: dict[str, list[str]] = _DATA["finer_aisles"]
 SEEN = "categories:split2"  # in builtin_chains_seen, next to the other parts added once
 SECTIONS = "sections:shop"
+FINER = "categories:finer"
 
 
 def _old_names() -> set[str]:
@@ -59,9 +66,9 @@ def _starter_keys() -> set[str]:
 def run(s: Session, new_household: bool) -> None:
     from fooddex.sync import reload_phones
 
-    seen = set(s.scalars(select(BuiltinChainSeen.key).where(BuiltinChainSeen.key.in_((SEEN, SECTIONS)))))
-    s.add_all(BuiltinChainSeen(key=k) for k in (SEEN, SECTIONS) if k not in seen)
-    if not new_household and len(seen) < 2:
+    seen = set(s.scalars(select(BuiltinChainSeen.key).where(BuiltinChainSeen.key.in_((SEEN, SECTIONS, FINER)))))
+    s.add_all(BuiltinChainSeen(key=k) for k in (SEEN, SECTIONS, FINER) if k not in seen)
+    if not new_household and len(seen) < 3:
         # Again also when only the sections are new: a phone may have brought an old category back since.
         _items(s, FROM if SEEN not in seen else {})
         replaced = _layouts(s)
@@ -70,6 +77,9 @@ def run(s: Session, new_household: bool) -> None:
             s.flush()
             _order(s)
         s.flush()
+        if FINER not in seen:
+            _finer(s, replaced)
+            s.flush()
         _old_rows(s)
         s.flush()
         _same_names(s)
@@ -226,6 +236,56 @@ def _order(s: Session) -> None:
     moved = {c.id for group in after.values() for c in group}
     ordered = [x for c in rows if c.id not in moved for x in (c, *after.get(c.key, []))]
     for pos, c in enumerate(ordered):
+        if c.position != pos:
+            c.position = pos
+
+
+def _finer(s: Session, replaced: set[int]) -> None:
+    from fooddex.catalog import ITEMS
+    from fooddex.services import move_type
+
+    catalog = {i["key"]: i for i in ITEMS}
+    subs = {k: v[0] for k, v in FINER_AISLES.items() if "/" in k}
+    for t in s.scalars(select(ItemType)):
+        if t.key in FINER_ITEMS and t.category == FINER_ITEMS[t.key]:
+            new, sub = catalog[t.key]["category"], catalog[t.key].get("subcategory")
+        elif t.subcategory in subs:
+            new = subs[t.subcategory].split("/")[0]
+            sub = subs[t.subcategory] if "/" in subs[t.subcategory] else None
+        else:
+            continue
+        move_type(t, new)
+        t.category, t.subcategory = new, sub
+    s.flush()
+    for e in s.scalars(select(ListEntry).where(ListEntry.done)):  # the open ones went with their item
+        if e.type is not None and e.category == FINER_ITEMS.get(e.type.key or ""):
+            e.category = e.type.category
+    for c in s.scalars(select(Category).where(Category.key.in_(subs))):
+        s.delete(c)
+    owners: dict[tuple, list[Aisle]] = {}
+    for a in s.scalars(select(Aisle).order_by(Aisle.position, Aisle.id)):
+        if a.chain_id not in replaced:
+            owners.setdefault((a.chain_id, a.store_id), []).append(a)
+    for aisles in owners.values():
+        taken = {c for a in aisles for c in a.categories or []}
+        for a in aisles:
+            new_cats: list[str] = []
+            for c in a.categories or []:
+                add = [n for n in FINER_AISLES.get(c, []) if n not in taken]
+                taken.update(add)
+                new_cats += add if c in subs else [c, *add]
+            if new_cats != list(a.categories or []):
+                a.categories = new_cats
+    # The new categories go after the one they follow in the starter set, not to the end.
+    rows = list(s.scalars(select(Category).where(Category.parent.is_(None)).order_by(Category.position, Category.id)))
+    by_key = {c.key: c for c in rows}
+    fresh = {n.split("/")[0] for v in FINER_AISLES.values() for n in v} - {k.split("/")[0] for k in FINER_AISLES}
+    keys = [item["key"] for item in categories.STARTER]
+    for before, key in zip(keys, keys[1:], strict=False):
+        if key in fresh and key in by_key and before in by_key:
+            rows.remove(by_key[key])
+            rows.insert(rows.index(by_key[before]) + 1, by_key[key])
+    for pos, c in enumerate(rows):
         if c.position != pos:
             c.position = pos
 

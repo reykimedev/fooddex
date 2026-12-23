@@ -556,7 +556,7 @@ function TileView({ tile, done, dashed, plus, onList, fresh, dim, filled, onPres
       style={({ pressed }) => ({
         flexGrow: 1, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', gap: 3,
         // A strip at the top is kept free for the badges, so they never cover the icon.
-        paddingTop: 26, paddingBottom: 12, paddingHorizontal: 5,
+        paddingTop: 24, paddingBottom: 10, paddingHorizontal: 5,
         borderTopLeftRadius: first ? r : 0, borderBottomLeftRadius: first ? r : 0, borderTopRightRadius: last ? r : 0, borderBottomRightRadius: last ? r : 0,
         // Filled, with the section colour in the icon and a line along the bottom. Bought: an outline only.
         // To buy: the whole tile in the section colour instead.
@@ -598,8 +598,8 @@ function TileView({ tile, done, dashed, plus, onList, fresh, dim, filled, onPres
           )}
         </View>
       )}
-      <Icon name={tile.icon} size={36} color={done ? dark.faint : fill ? fill.icon : tile.colour} />
-      <Text numberOfLines={wrap ? undefined : 2} style={{ color: fg, fontWeight: '600', fontSize: 12, lineHeight: 15, textAlign: 'center', textDecorationLine: done ? 'line-through' : 'none' }}>{tile.name}</Text>
+      <Icon name={tile.icon} size={48} stroke={2} color={done ? dark.faint : fill ? fill.icon : tile.colour} />
+      <Text numberOfLines={wrap ? undefined : 2} style={{ color: fg, fontWeight: '600', fontSize: 13, lineHeight: 16, textAlign: 'center', textDecorationLine: done ? 'line-through' : 'none' }}>{tile.name}</Text>
       {!!tile.sub && !done && <Text numberOfLines={1} style={{ color: fill ? fill.text : dark.muted, opacity: fill ? 0.75 : 1, fontSize: 11, textAlign: 'center' }}>{tile.sub}</Text>}
       {!done && !dashed && !fill && <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 4, backgroundColor: tile.colour }} />}
     </Pressable>
@@ -809,7 +809,7 @@ function AddPanel({ list, text, onAdded, onClearText, onEdit, onClose, products:
                 <Pressable onPress={() => fold(g.key)} accessibilityRole="button" accessibilityState={{ expanded: on }}
                   style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingHorizontal: 12, borderRadius: radii.card,
                     backgroundColor: dark.surface, borderLeftWidth: 4, borderLeftColor: colour, opacity: pressed ? 0.7 : 1 })}>
-                  <Icon name={g.icon ?? itemIcon(null, g.name, g.key)} size={20} color={colour} />
+                  <Icon name={g.icon ?? itemIcon(null, g.name, g.key)} size={24} color={colour} />
                   <Text style={{ flex: 1, fontWeight: '600', fontSize: 15 }} numberOfLines={1}>{g.name}</Text>
                   <Text style={s.muted}>{g.items.length}</Text>
                   <Glyph name={on ? 'down' : 'next'} size={18} color={dark.muted} />
@@ -1256,8 +1256,8 @@ function AisleChips({ aisles, current, suggested, busy, onPick, onNew }: {
 }
 
 /**
- * Where is this item in this store: the whole category moves to an aisle (the usual case), or only this
- * item does. A new aisle can be named right here, while shopping.
+ * Where is this item in this store: one tap on a section moves it there; its whole category or sub-category
+ * can go along. A new aisle can be named right here, while shopping.
  */
 function MoveSheet({ entry, current, store, onClose }: { entry: ListEntry | null; current: string | null; store: Store; onClose: () => void }) {
   const { t } = useTranslation();
@@ -1273,7 +1273,7 @@ function MoveSheet({ entry, current, store, onClose }: { entry: ListEntry | null
   const own = [...(detail.data?.placements ?? []), ...(detail.data?.chain_placements ?? [])].filter((p) => itemKey(p.item) === key);
   const cat = entry?.category ?? '';
   const sub = types.data?.find((x) => x.id === entry?.type_id)?.subcategory ?? null;
-  const scope = picked ?? (own.length ? 'item' : sub ? 'sub' : 'category');
+  const scope = picked ?? 'item';
   const move = useMutation({
     mutationFn: async (target: Aisle | string) => {
       if (scope !== 'item') {
@@ -1299,9 +1299,9 @@ function MoveSheet({ entry, current, store, onClose }: { entry: ListEntry | null
       <Text style={s.muted}>{forChain ? t('list.savedForChain', { chain: store.chain_name ?? '' }) : t('list.savedForBranch')}</Text>
       <Choice value={scope} onChange={setScope}
         options={[
-          ['category', t('list.moveAll', { category: cats.name(cat) })],
-          ...(sub ? [['sub', t('list.moveAll', { category: cats.name(sub) })] as ['sub', string]] : []),
           ['item', t('list.moveOnly', { name: entry.name })],
+          ...(sub ? [['sub', t('list.moveAll', { category: cats.name(sub) })] as ['sub', string]] : []),
+          ['category', t('list.moveAll', { category: cats.name(cat) })],
         ]} />
       <AisleChips aisles={detail.data?.aisles ?? []} current={current} suggested={suggested?.section.name} busy={move.isPending} onPick={(a) => move.mutate(a)} onNew={(n) => move.mutate(n)} />
       {!!error && <Text style={{ color: accents.rose }}>{error}</Text>}
@@ -1605,22 +1605,19 @@ function DetailsSheet({ entry, aisle, store, onRemove, onClose, onMove }: {
     <Sheet open={!!entry} onClose={onClose}>
       <View style={s.row}>
         <View style={{ width: 56, height: 56, borderRadius: radii.card, borderWidth: 1.5, borderColor: c, backgroundColor: dark.ground, alignItems: 'center', justifyContent: 'center' }}>
-          <Icon name={itemIcon(product.data?.icon ?? type.data?.icon, entry.name, category)} size={30} color={c} />
+          <Icon name={itemIcon(product.data?.icon ?? type.data?.icon, entry.name, category)} size={34} color={c} />
         </View>
         <View style={{ flex: 1 }}>
           <Text style={[s.h2, { fontSize: 20 }]}>{entry.name}</Text>
           <Text style={[s.muted, { color: c }]}>{sub ? `${cats.name(category)} · ${cats.name(sub)}` : cats.name(category)}{entry.reason !== 'manual' ? ` · ${t(`list.reason.${entry.reason}`)}` : ''}</Text>
         </View>
       </View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: radii.card, backgroundColor: dark.ground }}>
+      <Pressable onPress={() => onMove(entry)} disabled={!store} accessibilityRole="button" accessibilityHint={t('list.moveHint')}
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, padding: 12, borderRadius: radii.card, backgroundColor: dark.ground, opacity: pressed ? 0.7 : 1 })}>
         <Glyph name="pin" size={20} color={aisle ? accents.mint : dark.muted} />
         <Text style={{ flex: 1, fontSize: 15, fontWeight: '600' }}>{where}</Text>
-        {store && (
-          <Pressable onPress={() => onMove(entry)} hitSlop={8} accessibilityRole="button" accessibilityHint={t('list.moveHint')}>
-            <Text style={s.link}>{aisle ? t('list.changeAisle') : t('list.setAisle')}</Text>
-          </Pressable>
-        )}
-      </View>
+        {store && <Text style={s.link}>{aisle ? t('list.changeAisle') : t('list.setAisle')}</Text>}
+      </Pressable>
       {store && <SuggestedSection entry={entry} current={aisle} store={store} />}
       {kinds.length > 0 && (
         <View style={{ gap: 6 }}>
@@ -1635,7 +1632,7 @@ function DetailsSheet({ entry, aisle, store, onRemove, onClose, onMove }: {
               <Pressable key={k?.id ?? 'any'} onPress={() => !on && choose.mutate(k?.id ?? null)} accessibilityRole="radio" accessibilityState={{ selected: on }}
                 style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 12, paddingVertical: 8, borderRadius: radii.card,
                   backgroundColor: dark.ground, borderWidth: 1.5, borderColor: on ? accents.mint : 'transparent', opacity: pressed ? 0.7 : 1 })}>
-                <Icon name={k ? itemIcon(k.icon, k.name, k.category) : 'basket'} size={20} color={on ? accents.mint : dark.muted} />
+                <Icon name={k ? itemIcon(k.icon, k.name, k.category) : 'basket'} size={24} color={on ? accents.mint : dark.muted} />
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontSize: 15, fontWeight: '600' }} numberOfLines={1}>{title}</Text>
                   {!!sub && <Text style={s.muted} numberOfLines={1}>{sub}</Text>}

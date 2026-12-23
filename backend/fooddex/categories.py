@@ -34,7 +34,12 @@ STARTER_FIELDS = ("name_en", "name_de", "icon", "colour")
 
 def starter_fields(item: dict) -> dict:
     # A sub-category without its own icon or colour shows its category's.
-    return {"name_en": item["key"], "name_de": item["de"], "icon": item.get("icon"), "colour": item.get("colour")}
+    return {
+        "name_en": item.get("en", item["key"]),
+        "name_de": item["de"],
+        "icon": item.get("icon"),
+        "colour": item.get("colour"),
+    }
 
 
 def sub_key(parent: str, name: str) -> str:

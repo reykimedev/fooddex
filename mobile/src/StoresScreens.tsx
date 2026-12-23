@@ -371,7 +371,10 @@ function NewLayoutOffer({ chain }: { chain: Chain }) {
   );
 }
 
-function AislesEditor({ owner, aisles: given, placements, onDragging }: { owner: Owner; aisles: Aisle[]; placements: Placement[]; onDragging?: (on: boolean) => void }) {
+/** A store's sections: drag them into order, tap one to rename it or choose what it holds. Also in the list's sort mode. */
+export function AislesEditor({ owner, aisles: given, placements, onDragging, scrollBy }: {
+  owner: Owner; aisles: Aisle[]; placements: Placement[]; onDragging?: (on: boolean) => void; scrollBy?: (px: number) => number;
+}) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const refresh = () => qc.invalidateQueries();
@@ -386,7 +389,7 @@ function AislesEditor({ owner, aisles: given, placements, onDragging }: { owner:
     const ids = moveTo(aisles.map((a) => a.id), from, to);
     setMoved({ for: given, ids });
     order.mutate(ids);
-  }, onDragging);
+  }, onDragging, scrollBy);
   const create = useMutation({ mutationFn: () => api.createAisle({ ...owner, name: name.trim() }), onSuccess: () => { setName(''); refresh(); } });
   const update = useMutation({ mutationFn: ({ id, ...a }: { id: number; categories?: string[]; tags?: string[] }) => api.updateAisle(id, a), onSuccess: (a) => { setOpen(a); refresh(); } });
   const place = useMutation({

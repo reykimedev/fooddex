@@ -57,7 +57,7 @@ function Body({ title, multiple, allowText, onPick }: { title?: string; multiple
             <Pressable key={r.key} onPress={() => tap(r.key, asPicked(r))} accessibilityRole={multiple ? 'checkbox' : 'button'}
               accessibilityState={multiple ? { checked: on } : undefined} style={({ pressed }) => [s.row, { paddingVertical: 8, gap: 12, opacity: pressed ? 0.7 : 1 }]}>
               <View style={{ width: 36, height: 36, borderRadius: radii.button, borderWidth: 1.5, borderColor: c, alignItems: 'center', justifyContent: 'center' }}>
-                <Icon name={r.icon} size={20} color={c} />
+                <Icon name={r.icon} size={24} color={c} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={s.text} numberOfLines={1}>{r.name}</Text>

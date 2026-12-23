@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
-export const colourNames = ['mint', 'lilac', 'butter', 'sky', 'rose', 'aqua', 'green', 'grey'] as const;
-export const Colour = z.enum(colourNames);
+export const colourNames = ['mint', 'lilac', 'butter', 'sky', 'rose', 'aqua', 'red', 'pink', 'lime', 'brown', 'blue', 'violet', 'olive', 'green', 'grey'] as const;
+/** One from a newer server, which this app does not know yet, shows as grey. */
+export const Colour = z.enum(colourNames).catch('grey');
 export type Colour = z.infer<typeof Colour>;
 
 export const Place = z.object({
@@ -269,9 +270,11 @@ export type Device = z.infer<typeof Device>;
 export const formNames = ['fresh', 'chilled', 'frozen', 'tinned', 'dried'] as const;
 export type Form = (typeof formNames)[number];
 export const formCategory: Partial<Record<Form, string>> = { frozen: 'Frozen', tinned: 'Tins' };
-/** Where a form keeps an item, whatever its category: frozen peas in Frozen. Jars are "tinned" too, but stay. */
+// What keeps its own category although its form has one (as fooddex.off.FORM_STAYS).
+const formStays: Partial<Record<Form, readonly string[]>> = { tinned: ['Jars', 'Asian', 'Mexican', 'Oriental', 'International'], frozen: ['Ice cream'] };
+/** Where a form keeps an item, whatever its category: frozen peas in Frozen. */
 export const keptIn = (form: string | null | undefined, category: string): string | undefined =>
-  (form === 'tinned' && category === 'Jars' ? undefined : formCategory[(form ?? '') as Form]);
+  (formStays[(form ?? '') as Form]?.includes(category) ? undefined : formCategory[(form ?? '') as Form]);
 
 /** The labels shown as chips and filters, as Open Food Facts label tags. Other tags are kept, not shown. */
 export const shownLabels = {
