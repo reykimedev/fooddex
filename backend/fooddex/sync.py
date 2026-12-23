@@ -87,7 +87,7 @@ _BY_TABLE = {model.__tablename__: model for model in TABLES.values()}  # type: i
 KEEP_DAYS = 90
 
 _REV_KEY = "fooddex_sync_rev"
-_AT_KEY = "fooddex_sync_at"
+_AT_KEY = categories.FROM_PHONE
 
 # How far ahead of the server a phone's stamp may be.
 SKEW_MS = 60_000

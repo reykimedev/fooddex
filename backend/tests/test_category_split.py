@@ -9,7 +9,7 @@ from sqlalchemy import delete, select
 from fooddex.builtin_stores import CHAINS, sync_builtin_chains
 from fooddex.catalog import sync_catalog
 from fooddex.categories import STARTER
-from fooddex.category_split import AISLES, FROM, LAYOUTS, SEEN
+from fooddex.category_split import AISLES, FROM, LAYOUTS, SECTIONS, SEEN
 from fooddex.models import (
     Aisle,
     BuiltinChainSeen,
@@ -172,6 +172,38 @@ def test_the_migrate_command_counts_its_writes_for_the_phones():
     assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0
 
 
+def test_a_category_of_its_own_with_a_starter_name_is_merged(old):
+    s = old
+    s.add(Category(key="Dosen", name_en="Dosen", name_de="Dosen", position=9))
+    s.flush()
+    s.add(ItemType(name_en="Grandpa's lunch", name_de="Opas Znüni", category="Dosen"))
+    s.flush()
+    sync_catalog(s)
+    assert types(s)["Grandpa's lunch"].category == "Tins"
+    names = [c.name_de.lower() for c in s.scalars(select(Category).where(Category.parent.is_(None)))]
+    assert len(names) == len(set(names))
+
+
+def test_one_section_for_each_category_becomes_a_real_shop(old):
+    s = old
+    sync_catalog(s)
+    s.delete(s.get(BuiltinChainSeen, (1, SECTIONS)))
+    chain = s.scalar(select(StoreChain).where(StoreChain.builtin_key == "migros"))
+    for a in s.scalars(select(Aisle).where(Aisle.chain_id == chain.id)):
+        s.delete(a)
+    s.flush()
+    single = next(x for x in LAYOUTS if x[0] == ["Fruit", ["Fruit"]] and "Alcohol" not in [a[0] for a in x])
+    s.add_all(Aisle(chain_id=chain.id, name=n, position=k, categories=c) for k, (n, c) in enumerate(single))
+    own = types(s)["Grandma's secret"]
+    own.category = "Baking"  # a move by the household after the split stays
+    s.flush()
+    sync_catalog(s)
+    rows = s.scalars(select(Aisle).where(Aisle.chain_id == chain.id).order_by(Aisle.position))
+    shipped = next(c["aisles"] for c in CHAINS if c["key"] == "migros")
+    assert [[a.name, a.categories] for a in rows] == shipped
+    assert not chain.new_layout and types(s)["Grandma's secret"].category == "Baking"
+
+
 def test_no_starter_category_or_section_holds_two_things():
     names = [n for c in STARTER for x in (c, *c["subs"]) for n in (x["key"], x["de"])]
     names += [a[0] for c in CHAINS for a in c["aisles"]]
@@ -196,12 +228,12 @@ def test_the_offered_aisles_can_be_taken_or_declined(app, client):
     for a in aisles[1:]:
         client.delete(f"/api/aisles/{a['id']}")
     client.put("/api/placements", json={"chain_id": cid, "item": "milk", "aisle_name": "Gone"})
-    client.put("/api/placements", json={"chain_id": cid, "item": "eggs", "aisle_name": "Eggs"})
+    client.put("/api/placements", json={"chain_id": cid, "item": "eggs", "aisle_name": "Dairy"})
     assert client.post(f"/api/chains/{cid}/layout", json={"use": False}).get_json()["new_layout"] is False
     assert len(client.get(f"/api/chains/{cid}/aisles").get_json()["aisles"]) == 1
     assert client.post(f"/api/chains/{cid}/layout", json={"use": True}).status_code == 200
     res = client.get(f"/api/chains/{cid}/aisles").get_json()
-    assert len(res["aisles"]) == 54 and [p["item"] for p in res["placements"]] == ["eggs"]
+    assert len(res["aisles"]) == 26 and [p["item"] for p in res["placements"]] == ["eggs"]
     own = client.post("/api/chains", json={"name": "Corner shop"}).get_json()
     assert client.post(f"/api/chains/{own['id']}/layout", json={"use": True}).status_code == 409
 
