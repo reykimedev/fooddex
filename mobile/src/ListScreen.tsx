@@ -661,11 +661,15 @@ function AddPanel({ list, text, onAdded, onClearText, onEdit, onClose, products:
     // "beans" puts Beans, then its products, then names that start with it. Items lead at the same level.
     // Every scanned product is its own tile: two mustards of different brands both show.
     // Doubled so an item comes before a product at the same level; a server answer it can't place goes last.
+    // What is at home or starred comes right after an exact name (#297): the starter catalog's many
+    // "... milk" items would otherwise push the household's own Whole milk past the last tile.
     const productLevel = (p: Product) => matchLevel(productLook({ name: p.name, brand: p.brand, type_name_de: p.type_name_de, type_name_en: p.type_name_en }), q) ?? 6;
-    const ranked: ({ level: number; p: Product } | { level: number; ty: ItemType })[] = [
-      ...found.map((p) => ({ p, level: productLevel(p) * 2 + 1 })),
-      ...rankWithLevel(types, q, (ty) => typeLook(ty, nameOf(ty))).map(({ row, level }) => ({ ty: row, level: level * 2 })),
-    ].sort((a, b) => a.level - b.level);
+    const ours = (level: number, x: { favourite?: boolean; in_stock?: number }) => level <= 3 && (!!x.favourite || (x.in_stock ?? 0) > 0);
+    const tier = (level: number, x: { favourite?: boolean; in_stock?: number }) => (level === 0 ? 0 : ours(level, x) ? 1 : 2);
+    const ranked: ({ tier: number; level: number; p: Product } | { tier: number; level: number; ty: ItemType })[] = [
+      ...found.map((p) => { const level = productLevel(p); return { p, tier: tier(level, p), level: level * 2 + 1 }; }),
+      ...rankWithLevel(types, q, (ty) => typeLook(ty, nameOf(ty))).map(({ row, level }) => ({ ty: row, tier: tier(level, row), level: level * 2 })),
+    ].sort((a, b) => a.tier - b.tier || a.level - b.level);
     // A product named like an item stands for it ("Milk" the product, not Milk the item twice).
     for (const p of found) seen.add(p.name.toLowerCase());
     for (const r of ranked) {
@@ -673,7 +677,7 @@ function AddPanel({ list, text, onAdded, onClearText, onEdit, onClose, products:
         const p = r.p;
         const have = openProducts.has(p.id);
         matches.push({ key: `p${p.id}`, name: p.name, icon: itemIcon(p.icon, p.name, p.category), colour: accents[p.colour ?? categoryLook(categories, p.category)],
-          sub: have ? t('list.onListShort') : p.brand || t('list.inCatalog'), category: p.category, product_id: p.id, have });
+          sub: have ? t('list.onListShort') : p.in_stock ? t('list.leftAtHome', { count: p.in_stock }) : p.brand || t('list.inCatalog'), category: p.category, product_id: p.id, have });
         continue;
       }
       const ty = r.ty;
