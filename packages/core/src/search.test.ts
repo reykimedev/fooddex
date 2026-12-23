@@ -55,3 +55,9 @@ test('items and products: both names of an item, a product by its item names and
   assert.equal(matchLevel(productLook(p), 'emmi'), 4);
   assert.equal(matchLevel(productLook(p), 'dairy'), 5);
 });
+
+test('another name finds an item as well as its own, a tag comes after', () => {
+  const sauce = { name_de: 'Tomatensauce', name_en: 'Pasta sauce', aliases: ['Tomato sauce'], catalog_tags: [{ key: 'sauces', en: 'Sauces', de: 'Saucen' }] };
+  assert.equal(matchLevel(typeLook(sauce, 'Pasta sauce'), 'tomato sauce'), 0);
+  assert.equal(matchLevel(typeLook(sauce, 'Pasta sauce'), 'saucen'), 4);
+});

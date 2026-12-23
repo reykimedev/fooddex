@@ -1,7 +1,7 @@
 import { removeRow, type AisleRow, type CategoryRow, type EntryRow, type HistoryRow, type CardRow, type ProductRow, type ReminderRow, type StockRow, type Tables, type TypeRow } from './rows.ts';
 import { itemKey } from './sorting.ts';
 import { shownLabels } from '../types.ts';
-import { tidyTags } from '../filters.ts';
+import { tidyTags, typeNamed } from '../filters.ts';
 import { REMINDER_KINDS } from '../reminders.ts';
 
 /** The changes a phone can make offline, with the data each one carries (see backend/fooddex/api/sync.py). */
@@ -252,7 +252,7 @@ function typeInStock(t: Tables, typeUid: string): number {
 /** A typed "Milch" or "milk" names the Milk type (as services.type_by_name). */
 export function typeByName(t: Tables, name: string): TypeRow | undefined {
   const key = itemKey(name);
-  return Object.values(t.types).find((x) => !x.hidden && (itemKey(x.name_de) === key || itemKey(x.name_en) === key));
+  return typeNamed(Object.values(t.types).filter((x) => !x.hidden), key);
 }
 
 const keepShown = (labels: string[] | undefined) => (labels ?? []).filter((l) => l in shownLabels);

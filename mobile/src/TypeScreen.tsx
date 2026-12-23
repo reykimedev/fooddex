@@ -1,6 +1,6 @@
 import {
-  accents, categoryColour, categoryIcon, colourNames, dark, filterProducts, filterTypesByTag, formNames, householdTags, iconName, icons, parseQuery, productGroups, productLook, productTypeName, radii, rankSearch,
-  searchIcons, shownLabels, sortBySearch, suggestIcon, typeLook, typeName,
+  accents, catalogTagName, categoryColour, categoryIcon, colourNames, dark, filterProducts, filterTypesByTag, formNames, householdTags, iconName, icons, parseQuery, productGroups, productLook, productTypeName, radii, rankSearch,
+  searchIcons, searchWords, shownLabels, sortBySearch, suggestIcon, tagChips, typeLook, typeName,
   type Colour, type ItemType, type Product, type ProductFilter,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -181,14 +181,16 @@ export function CatalogScreen() {
   const cats = useQuery({ queryKey: ['categories'], queryFn: api.categories });
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const share = useMutation({ mutationFn: () => api.exportCustomTypes().then(shareExport) });
-  const tags = householdTags(allTypes.data ?? []);
+  const productTags = householdTags(allTypes.data ?? []);
   // Searched here, on the device: best match first, a name in either language counting (#254).
   const lang = i18n.language;
   const searching = !!q.trim();
   const types = { data: useMemo(() => allTypes.data && (searching ? rankSearch(allTypes.data, q, (x) => typeLook(x, typeName(x, lang) || x.name_de)) : allTypes.data),
     [allTypes.data, q, searching, lang]), isPending: allTypes.isPending };
+  // Tag chips: the household's own; a search adds the starter tags (Pasta, Swiss cheese) of the items it finds.
+  const tags = searching ? tagChips(types.data ?? [], lang) : productTags;
   const products = useMemo(() => {
-    const tagsById = new Map((allTypes.data ?? []).map((x) => [x.id, x.tags]));
+    const tagsById = new Map((allTypes.data ?? []).map((x) => [x.id, searchWords(x)]));
     const found = filterProducts(allProducts.data ?? [], { ...filter, q }, (id) => tagsById.get(id) ?? []);
     return sortBySearch(found, parseQuery(q).words.join(' '), (p) => ({ ...productLook(p), deep: [p.category, p.details.ingredients, ...(tagsById.get(p.type_id ?? -1) ?? [])] }));
   }, [allProducts.data, allTypes.data, filter, q]);
@@ -350,7 +352,7 @@ export function CatalogScreen() {
           <View style={{ gap: 14 }}>
             <Text style={s.muted}>{t('catalog.productsHint')} {t('filter.searchHint')}</Text>
             {!q.trim() && <RecentSearches history={recent} onPick={setQ} />}
-            <ProductFilters value={filter} onChange={setFilter} tags={tags} />
+            <ProductFilters value={filter} onChange={setFilter} tags={productTags} />
             {allProducts.isPending && loading}
             {allProducts.isError && <Empty>{t('common.error')}</Empty>}
             {allProducts.data?.length === 0 && <Empty>{t('catalog.productsEmpty')}</Empty>}
@@ -479,6 +481,7 @@ export function TypeScreen({ id }: { id: number }) {
               <Chip>{t('type.atHome', { count: x.in_stock })}</Chip>
               <Chip>{t('type.products', { count: x.product_count })}</Chip>
               {x.hidden && <Chip tone="butter">{t('catalog.hidden')}</Chip>}
+              {x.catalog_tags.map((tag) => <Pill key={tag.key} colour={c}>{catalogTagName(tag, i18n.language)}</Pill>)}
               {x.tags.map((tag) => <Pill key={tag} colour={accents.lilac}>{tag}</Pill>)}
             </View>
           </View>

@@ -102,6 +102,11 @@ class ItemType(Synced, Base):
     off_tags: Mapped[list[str]] = mapped_column(JSON, default=list)
     # The household's own tags to group and filter by ("Raclette", "BBQ", "Cleaning"), as typed.
     tags: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
+    # Starter tags from the catalog, the main one first: [{"key": "pasta", "en": "Pasta", "de": "Teigwaren"}].
+    # The main tag groups the item; the others also list it under their filter chip.
+    catalog_tags: Mapped[list[dict]] = mapped_column(JSON, default=list, server_default="[]")
+    # Other names search finds it by, German and English ("Carolina-Reis", "Hörnli").
+    aliases: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
     min_stock: Mapped[float] = mapped_column(Float, default=0)
     # Restock by fill level: when all its products together, the open one counted by how full it is,
     # come to this percent of one package (20: the last bottle is a fifth full). 0: off (#92).

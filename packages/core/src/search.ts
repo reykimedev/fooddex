@@ -2,7 +2,7 @@
  * One way to rank search results on every screen (#254): direct name matches first, in either language,
  * accents ignored, then the household's habits, then A to Z. Runs on the device, so it works offline.
  */
-import { fold } from './filters.ts';
+import { allTags, fold, type CatalogTag } from './filters.ts';
 
 /** What a row offers to a search. */
 export interface SearchLook {
@@ -91,9 +91,12 @@ export function bestLevel<T>(rows: readonly T[], q: string, lookOf: (row: T) => 
   return best;
 }
 
-/** What a catalog item offers to a search: both names, its tags. */
-export const typeLook = (x: { name_de: string; name_en: string; tags?: string[]; favourite?: boolean; in_stock?: number }, name: string): SearchLook => ({
-  names: [x.name_de, x.name_en], other: x.tags ?? [], favourite: x.favourite, have: (x.in_stock ?? 0) > 0, name,
+/** What a catalog item offers to a search: both names and its other ones, its tags. */
+export const typeLook = (x: {
+  name_de: string; name_en: string; tags?: string[]; catalog_tags?: CatalogTag[]; aliases?: string[]; favourite?: boolean; in_stock?: number;
+}, name: string): SearchLook => ({
+  // Another name for it ("Tomato sauce" for Pasta sauce) counts as much as its own.
+  names: [x.name_de, x.name_en, ...(x.aliases ?? [])], other: allTags(x), favourite: x.favourite, have: (x.in_stock ?? 0) > 0, name,
 });
 
 /** What a product offers to a search: its name and its item's names, then brand, then the rest. */

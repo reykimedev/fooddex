@@ -1,5 +1,5 @@
 import {
-  accents, amountStep, ApiError, brand, browseByCategory, type Aisle, categoryColour, categoryLook, type CategoryLook, dark, entryLook, formatPrice, itemIcon, listText, matchLevel, nearbyStores, oneMore, productLook, radii, rankWithLevel, sameEntry, searchProducts, typeLook, suggestIcon, tileFill, type Colour, type ItemType, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
+  accents, amountStep, ApiError, brand, browseByCategory, type Aisle, categoryColour, categoryLook, type CategoryLook, dark, entryLook, formatPrice, itemIcon, listText, matchLevel, nearbyStores, oneMore, productLook, radii, rankWithLevel, sameEntry, searchProducts, typeLook, typeNamed, suggestIcon, tileFill, type Colour, type ItemType, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
   groupItems, groupTag, groupTagNames, LIST_GROUPINGS, type ListGrouping, type Placement, suggestSection,
 } from '@fooddex/core';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -617,7 +617,7 @@ function useAdd(listId: number) {
       const [list, types] = await Promise.all([api.list(listId), qc.ensureQueryData({ queryKey: ['types', ''], queryFn: () => api.types('') })]);
       const name = p.name.trim();
       const type = p.product_id != null ? undefined
-        : types.find((x) => (p.type_id != null ? x.id === p.type_id : itemKey(x.name_en) === itemKey(name) || itemKey(x.name_de) === itemKey(name)));
+        : p.type_id != null ? types.find((x) => x.id === p.type_id) : typeNamed(types, name);
       const wanted = { ...p, name, type_id: p.type_id ?? type?.id };
       const before = sameEntry(list.groups.flatMap((g) => g.entries), wanted);
       if (before && !before.done) return { entry: await api.updateEntry(before.id, oneMore(before, p, type?.unit)), did: 'counted', before };

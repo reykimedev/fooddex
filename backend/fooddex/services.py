@@ -343,10 +343,13 @@ def type_name(t: ItemType, lang: str = "de") -> str:
 def type_by_name(s: Session, name: str) -> ItemType | None:
     """A typed "Milch" or "milk" names the Milk type (German or English, any case)."""
     key = item_key(name)
+    other = None  # an item that has it as another name ("Tomato sauce" for Pasta sauce) comes after a real name
     for t in s.scalars(select(ItemType).where(ItemType.hidden.is_(False))):
         if key in (item_key(t.name_de), item_key(t.name_en)):
             return t
-    return None
+        if other is None and key in (item_key(a) for a in t.aliases or []):
+            other = t
+    return other
 
 
 def suggest_type(
