@@ -5,10 +5,11 @@ import os
 
 import httpx
 import pytest
+from sqlalchemy import select
+
 from fooddex import off_share
 from fooddex.config import Settings
 from fooddex.models import OffAccount
-from sqlalchemy import select
 
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
 

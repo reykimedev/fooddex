@@ -4,6 +4,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
+
 from fooddex import create_app, geocode
 from fooddex.config import Settings
 from fooddex.models import StoreRule

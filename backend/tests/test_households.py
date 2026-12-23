@@ -5,12 +5,13 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from sqlalchemy import create_engine, inspect, select
+from werkzeug.security import generate_password_hash
+
 from fooddex import households
 from fooddex.db import Base
 from fooddex.models import Household, ItemType, User
-from sqlalchemy import create_engine, inspect, select
 from tests.conftest import OWNER
-from werkzeug.security import generate_password_hash
 
 ROOT = Path(__file__).resolve().parent.parent
 OTHER = {"username": "nina", "display_name": "Nina", "password": "another long password"}

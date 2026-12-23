@@ -1,8 +1,9 @@
 from alembic import context
+from sqlalchemy import create_engine
+
 from fooddex import models  # noqa: F401  (registers tables)
 from fooddex.config import Settings
 from fooddex.db import Base
-from sqlalchemy import create_engine
 
 url = context.config.get_main_option("sqlalchemy.url") or Settings().database_url
 

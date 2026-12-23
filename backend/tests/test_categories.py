@@ -36,9 +36,10 @@ def test_starter_categories_come_in_shop_order(client):
 
 
 def test_a_starter_category_from_an_update_goes_before_other(app, client):
+    from sqlalchemy import delete
+
     from fooddex.categories import sync_categories
     from fooddex.models import Category, ItemType
-    from sqlalchemy import delete
 
     client.post("/api/categories", json={"name_de": "Party"})
     with app.extensions["fooddex_db"].session(1) as s:

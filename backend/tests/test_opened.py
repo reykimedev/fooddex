@@ -3,6 +3,7 @@
 from datetime import date, timedelta
 
 import pytest
+
 from fooddex.opened import days_from_text
 from tests.test_types import stock, type_named
 

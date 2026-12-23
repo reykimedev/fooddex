@@ -75,6 +75,7 @@ def test_rate_limit_follows_the_account_across_addresses(anon, client):
 
 def test_proxy_hops_read_the_client_address():
     from flask import request
+
     from fooddex.app import create_app
     from fooddex.config import Settings
 

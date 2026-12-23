@@ -5,8 +5,9 @@ from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from fooddex.db import Base
 from sqlalchemy import create_engine
+
+from fooddex.db import Base
 from tests.conftest import ON_POSTGRES, TEST_DB
 
 ROOT = Path(__file__).resolve().parent.parent
