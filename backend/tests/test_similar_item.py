@@ -3,10 +3,11 @@
 import json
 from pathlib import Path
 
+from sqlalchemy import delete, select
+
 from fooddex.catalog import ITEMS, catalog_fields, sync_catalog
 from fooddex.models import BuiltinChainSeen, ItemType
 from fooddex.similar_item import SEEN, similar_item
-from sqlalchemy import delete, select
 
 # The same cases run on the phone (packages/core/src/similarItem.test.ts).
 CASES = json.loads((Path(__file__).parents[2] / "packages/core/src/similarItem.cases.json").read_text(encoding="utf-8"))
