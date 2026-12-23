@@ -157,18 +157,28 @@ function AddRow({ placeholder, onAdd }: { placeholder: string; onAdd: (name: str
   );
 }
 
+/** What an aisle holds, under its name; nothing when that would only say the name again ("Fish": Fish). */
+function useHolds() {
+  const { t } = useTranslation();
+  const cats = useCategories();
+  return (a: Aisle): string | null => {
+    if (a.categories.length === 1 && !a.tags.length && [a.categories[0], cats.name(a.categories[0])].includes(a.name)) return null;
+    return [...a.categories.map(cats.name), ...a.tags.map((x) => `#${x}`)].join(', ') || t('stores.tapToAdd');
+  };
+}
+
 /** One aisle in the editor: its number, name and categories, and the handle to drag it by. */
 function AisleRow({ aisle: a, n, onOpen, onUp, onDown, onHold, grip, lifted }: {
   aisle: Aisle; n: number; onOpen?: () => void; onUp?: () => void; onDown?: () => void; onHold?: () => void; grip?: Grip; lifted?: boolean;
 }) {
   const { t } = useTranslation();
-  const cats = useCategories();
+  const holds = useHolds()(a);
   return (
     <View style={[s.row, { minHeight: 56, borderTopWidth: n && !lifted ? 1 : 0, borderColor: dark.line }]}>
       <Text style={{ color: dark.faint, width: 22 }}>{n + 1}</Text>
       <Pressable onPress={onOpen} onLongPress={onHold} delayLongPress={350} style={{ flex: 1 }} accessibilityRole="button">
         <Text style={s.text}>{a.name}</Text>
-        <Text style={s.muted} numberOfLines={1}>{[...a.categories.map(cats.name), ...a.tags.map((x) => `#${x}`)].join(', ') || t('stores.tapToAdd')}</Text>
+        {holds && <Text style={s.muted} numberOfLines={1}>{holds}</Text>}
       </Pressable>
       <DragHandle label={t('stores.dragHandle', { name: a.name })} lifted={lifted} grip={grip} onUp={onUp} onDown={onDown} />
     </View>
@@ -258,7 +268,7 @@ export function StoreScreen({ id }: { id: number }) {
   const nav = useNav();
   const qc = useQueryClient();
   const store = useQuery({ queryKey: ['store', id], queryFn: () => api.store(id) });
-  const cats = useCategories();
+  const holds = useHolds();
   const refresh = () => qc.invalidateQueries();
   const customise = useMutation({ mutationFn: () => api.customiseStore(id), onSuccess: refresh });
   const inherit = useMutation({ mutationFn: () => api.inheritStore(id), onSuccess: refresh });
@@ -305,7 +315,7 @@ export function StoreScreen({ id }: { id: number }) {
                     <Text style={{ color: dark.faint, width: 22 }}>{n + 1}</Text>
                     <View style={{ flex: 1 }}>
                       <Text style={s.text}>{a.name}</Text>
-                      <Text style={s.muted} numberOfLines={1}>{a.categories.map(cats.name).join(', ')}</Text>
+                      {!!a.categories.length && holds(a) && <Text style={s.muted} numberOfLines={1}>{holds(a)}</Text>}
                     </View>
                   </View>
                 ))}
@@ -367,6 +377,7 @@ function AislesEditor({ owner, aisles: given, placements, onDragging }: { owner:
   const refresh = () => qc.invalidateQueries();
   const [open, setOpen] = useState<Aisle | null>(null);
   const [name, setName] = useState('');
+  const [title, setTitle] = useState('');
   // The new order shows at once, until the server's answer brings the aisles again.
   const [moved, setMoved] = useState<{ for: Aisle[]; ids: number[] } | null>(null);
   const aisles = moved && moved.for === given ? moved.ids.flatMap((aid) => given.find((a) => a.id === aid) ?? []) : given;
@@ -385,6 +396,20 @@ function AislesEditor({ owner, aisles: given, placements, onDragging }: { owner:
     },
     onSuccess: refresh,
   });
+  // Items placed in a section are kept under its name, so they are placed again under the new one.
+  const rename = useMutation({
+    mutationFn: async (to: string) => {
+      const items = itemsIn(open, placements);
+      const a = await api.updateAisle(open!.id, { name: to });
+      for (const item of items) await api.placeItem({ ...owner, item, aisle_name: a.name });
+      return a;
+    },
+    onSuccess: (a) => { setOpen(a); refresh(); },
+  });
+  const newName = title.trim();
+  const taken = !!open && aisles.some((a) => a.id !== open.id && a.name.toLowerCase() === newName.toLowerCase());
+  const canRename = !!open && !!newName && newName !== open.name && !taken && !rename.isPending;
+  const show = (a: Aisle) => { setTitle(a.name); rename.reset(); setOpen(a); };
   const remove = useMutation({ mutationFn: (aid: number) => api.deleteAisle(aid), onSuccess: () => { setOpen(null); refresh(); } });
   const move = (i: number, d: -1 | 1) => {
     const ids = aisles.map((a) => a.id);
@@ -401,8 +426,8 @@ function AislesEditor({ owner, aisles: given, placements, onDragging }: { owner:
         <View {...drag.card}>
           {aisles.map((a, i) => (
             <View key={a.id} onLayout={drag.measure(i)} style={{ opacity: drag.drag?.from === i ? 0.3 : 1 }}>
-              <SwipeRow left={{ label: t('stores.deleteAisle'), glyph: 'trash', colour: swipeColours.remove, run: () => setOpen(a) }}>
-                <AisleRow aisle={a} n={i} onOpen={() => setOpen(a)} onUp={() => move(i, -1)} onDown={() => move(i, 1)}
+              <SwipeRow left={{ label: t('stores.deleteAisle'), glyph: 'trash', colour: swipeColours.remove, run: () => show(a) }}>
+                <AisleRow aisle={a} n={i} onOpen={() => show(a)} onUp={() => move(i, -1)} onDown={() => move(i, 1)}
                   onHold={() => drag.hold(i)} grip={drag.grip(i)} />
               </SwipeRow>
             </View>
@@ -418,7 +443,12 @@ function AislesEditor({ owner, aisles: given, placements, onDragging }: { owner:
       <Sheet open={!!open} onClose={() => setOpen(null)}>
         {open && (
           <>
-            <Text style={s.h2}>{open.name}</Text>
+            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
+              <Field label={t('stores.aisleName')} value={title} onChange={setTitle} onSubmit={() => canRename && rename.mutate(newName)} />
+              <Button label={t('common.save')} disabled={!canRename} onPress={() => rename.mutate(newName)} />
+            </View>
+            {taken && <Text style={{ color: accents.rose }}>{t('stores.aisleNameTaken')}</Text>}
+            {rename.isError && <Text style={{ color: accents.rose }}>{t('stores.aisleNameFailed')}</Text>}
             <Text style={s.muted}>{t('stores.categoriesHint')}</Text>
             <SectionContents value={inOpen!} others={aisles.filter((a) => a.id !== open.id)} placements={placements} busy={update.isPending || place.isPending}
               onToggle={(kind, what, on) => {

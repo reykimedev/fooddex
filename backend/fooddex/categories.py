@@ -21,6 +21,8 @@ from fooddex.errors import ApiError
 from fooddex.models import Aisle, Category, ItemType, ListEntry, Product
 
 OTHER = "Other"
+# In a session's info while it writes a phone's change: when that was made (fooddex.sync.acting_at).
+FROM_PHONE = "fooddex_sync_at"
 
 # In the order a shop is usually walked; the household can reorder. Each holds one kind of thing, with its
 # sub-categories in `subs`. Icons and colours as in packages/core.
@@ -253,7 +255,10 @@ def ensure(session: Session) -> None:
     gone = {c.key for c in session.deleted if isinstance(c, Category)}
     known = {k: p for k, p in known.items() if k not in gone}
     known |= {c.key: c.parent for c in session.new if isinstance(c, Category)}
+    from_phone = session.info.get(FROM_PHONE) is not None
     for o, attr in touched:
+        if from_phone:
+            _retire(session, o, known)
         if attr == "category":
             o.category = _key(session, o.category, known)
             if isinstance(o, ItemType) and o.subcategory and known.get(o.subcategory) != o.category:
@@ -262,6 +267,27 @@ def ensure(session: Session) -> None:
             keys = [_key(session, c, known, sub=True) for c in (o.categories or []) if c and c.strip()]
             if keys != list(o.categories or []):
                 o.categories = list(dict.fromkeys(keys))
+
+
+def _retire(s: Session, o: Product | ItemType | ListEntry | Aisle, known: dict[str, str | None]) -> None:
+    """A phone that has not heard of a split still sends the old category: it must not come back."""
+    from fooddex.catalog import ITEMS
+    from fooddex.category_split import AISLES, successor
+
+    if isinstance(o, Aisle):
+        old = {c for c in o.categories or [] if c not in known and successor(c)}
+        if old:
+            o.categories = list(dict.fromkeys(n for c in o.categories for n in (AISLES[c] if c in old else [c])))
+        return
+    if o.category in known or (new := successor(o.category or "")) is None:
+        return
+    if isinstance(o, ItemType):
+        new = next((i["category"] for i in ITEMS if i["key"] == o.key), new)
+    elif o.type_id is not None:
+        with s.no_autoflush:
+            t = s.get(ItemType, o.type_id)
+        new = t.category if t is not None and t.category in known else new
+    o.category = new
 
 
 def _key(s: Session, name: str | None, known: dict[str, str | None], sub: bool = False) -> str:

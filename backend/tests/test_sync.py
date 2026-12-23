@@ -26,6 +26,25 @@ def act(type_, row_uid, **data):
     return {"id": uid(), "type": type_, "uid": row_uid, "data": data}
 
 
+def test_an_old_category_from_a_phone_does_not_come_back(client):
+    now = at(minutes=0)
+    lists = client.get("/api/lists").get_json()
+    lst = pull(client)["changes"]["lists"][0]["uid"] if lists else uid()
+    if not lists:
+        push(client, act("list.create", lst, name="Groceries"))
+    res = push(
+        client,
+        stamped(now, "entry.create", uid(), list_uid=lst, name="Grandpa's lunch", category="Meat and fish"),
+        stamped(now, "store.create", store := uid(), name="Corner shop"),
+        stamped(now, "aisle.create", uid(), store_uid=store, name="Fresh", categories=["Fruit and veg", "Eggs"]),
+    )
+    assert [r["status"] for r in res] == ["applied"] * 3, res
+    rows = pull(client)["changes"]
+    assert not {"Meat and fish", "Fruit and veg"} & {c["key"] for c in rows["categories"]}
+    assert "Meat" in {e["category"] for e in rows["entries"]}
+    assert ["Fruit", "Vegetables", "Dried fruit", "Eggs"] in [a["categories"] for a in rows["aisles"]]
+
+
 def at(**ago):
     """A phone stamp: now minus `ago` (negative for the future)."""
     return (datetime.now(UTC) - timedelta(**ago)).isoformat()
