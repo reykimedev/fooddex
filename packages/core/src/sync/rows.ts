@@ -160,6 +160,8 @@ export type TypeRow = Base & {
   colour: string | null;
   off_tags: string[];
   tags?: string[];
+  catalog_tags?: { key: string; en: string; de: string }[];
+  aliases?: string[];
   form: string | null;
   min_stock: number;
   min_fill?: number;

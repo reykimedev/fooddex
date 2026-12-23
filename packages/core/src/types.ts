@@ -292,6 +292,10 @@ export const ItemType = z.object({
   off_tags: z.array(z.string()),
   /** The household's own tags to group and filter by ("Raclette", "Cleaning"). */
   tags: z.array(z.string()).default([]),
+  /** Starter tags from the catalog, the main one first (Spaghetti: Pasta). Older servers send none. */
+  catalog_tags: z.array(z.object({ key: z.string(), en: z.string(), de: z.string() })).default([]),
+  /** Other names search finds it by, German and English ("Carolina-Reis", "Hörnli"). */
+  aliases: z.array(z.string()).default([]),
   form: z.string().nullable(),
   min_stock: z.number(),
   /** Restock when the open one is down to this percent of a package (#92); 0: off. */

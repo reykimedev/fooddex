@@ -23,6 +23,7 @@ import type {
   UseResult,
 } from '../types.ts';
 import type { HistoryEntry, ProductRating } from '../history.ts';
+import { fold, searchWords } from '../filters.ts';
 import { collator } from '../listLook.ts';
 import { openedUseBy, useBy } from '../opened.ts';
 import type { CardFields, LoyaltyCard } from '../cards.ts';
@@ -257,6 +258,8 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       colour: x.colour as ItemType['colour'],
       off_tags: x.off_tags ?? [],
       tags: x.tags ?? [],
+      catalog_tags: x.catalog_tags ?? [],
+      aliases: x.aliases ?? [],
       form: x.form,
       min_stock: x.min_stock,
       min_fill: x.min_fill ?? 0,
@@ -1218,10 +1221,9 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     types: (q = '', withHidden = false) =>
       local(
         (t) => {
-          const n = q.toLowerCase();
+          const n = fold(q.trim());
           return Object.values(t.types)
-            .filter((x) => (withHidden || !x.hidden) && (!n || x.name_de.toLowerCase().includes(n) || x.name_en.toLowerCase().includes(n)
-              || (x.tags ?? []).some((tag) => tag.toLowerCase().includes(n))))
+            .filter((x) => (withHidden || !x.hidden) && (!n || [x.name_de, x.name_en, ...searchWords(x)].some((w) => fold(w).includes(n))))
             .sort(byType)
             .map((x) => typeOut(t, x));
         },

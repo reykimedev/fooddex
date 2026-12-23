@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { filterProducts, filterTypesByTag, householdTags, parseQuery, tidyTags } from './filters.ts';
+import { filterProducts, filterTypesByTag, householdTags, mainTag, parseQuery, searchWords, tagChips, tidyTags } from './filters.ts';
 import { Product } from './types.ts';
 
 const product = (id: number, name: string, more: Partial<Record<string, unknown>> = {}) =>
@@ -46,4 +46,20 @@ test('household tags: trimmed, each once, sorted', () => {
   assert.deepEqual(householdTags(types), ['BBQ', 'Cleaning', 'Raclette']);
   assert.equal(filterTypesByTag(types, 'BBQ').length, 2);
   assert.equal(filterTypesByTag(types, null).length, 3);
+});
+
+test('starter tags: main tag, chips in the app language, filter in either', () => {
+  const pasta = { key: 'pasta', en: 'Pasta', de: 'Teigwaren' };
+  const spices = { key: 'spices', en: 'Spices', de: 'Gewürze' };
+  const types = [
+    { catalog_tags: [pasta], aliases: ['Nudeln'] },
+    { catalog_tags: [pasta] },
+    { catalog_tags: [{ key: 'salt', en: 'Salt', de: 'Salz' }, spices], tags: ['Raclette'] },
+  ];
+  assert.equal(mainTag(types[0], 'de'), 'Teigwaren');
+  assert.equal(mainTag({}, 'en'), null);
+  assert.deepEqual(tagChips(types, 'de'), ['Raclette', 'Teigwaren', 'Gewürze', 'Salz']);
+  assert.equal(filterTypesByTag(types, 'pasta').length, 2);
+  assert.equal(filterTypesByTag(types, 'Gewürze').length, 1);
+  assert.ok(searchWords(types[0]).includes('Nudeln'));
 });
