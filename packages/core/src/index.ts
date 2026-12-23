@@ -22,6 +22,7 @@ export * from './offLookup.ts';
 export * from './reminders.ts';
 export * from './listLook.ts';
 export * from './listText.ts';
+export * from './addAgain.ts';
 export * from './catalog.ts';
 export * from './updates.ts';
 export * from './refresh.ts';

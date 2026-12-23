@@ -1,5 +1,5 @@
 import {
-  accents, ApiError, brand, browseByCategory, type Aisle, categoryColour, categoryLook, type CategoryLook, dark, entryLook, formatPrice, itemIcon, listText, matchLevel, nearbyStores, productLook, radii, rankWithLevel, searchProducts, typeLook, suggestIcon, tileFill, type Colour, type ItemType, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
+  accents, amountStep, ApiError, brand, browseByCategory, type Aisle, categoryColour, categoryLook, type CategoryLook, dark, entryLook, formatPrice, itemIcon, listText, matchLevel, nearbyStores, oneMore, productLook, radii, rankWithLevel, sameEntry, searchProducts, typeLook, suggestIcon, tileFill, type Colour, type ItemType, type ListDetail, type ListEntry, type Product, type ShoppingList, type Store,
   groupItems, groupTag, groupTagNames, LIST_GROUPINGS, type ListGrouping, type Placement, suggestSection,
 } from '@fooddex/core';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -38,6 +38,9 @@ interface Tile {
   badge?: string;
 }
 
+/** Matches shown while typing: five rows on a phone. */
+const MATCHES = 15;
+
 /** One empty array, so a panel waiting for data does not see a new one on every render. */
 const NONE: never[] = [];
 
@@ -45,7 +48,10 @@ const NONE: never[] = [];
 const Corners = createContext<{ first: boolean; last: boolean }>({ first: true, last: true });
 
 /** The toast after a tile left or joined the list, which Undo reverses. */
-interface Toast { entry: ListEntry; did: 'removed' | 'added' | 'reopened' | 'ticked' }
+interface Toast { entry: ListEntry; did: AddedAs | 'removed' | 'ticked'; before?: ListEntry }
+/** What adding did: a new tile, a bought one back on the list, or one more of a tile already there. */
+type AddedAs = 'added' | 'reopened' | 'counted';
+type OnAdded = (entry: ListEntry, did: AddedAs, before?: ListEntry) => void;
 
 /** How long a toast stays (G3); its bar shows the time left, and a swipe sideways clears it sooner. */
 const TOAST_MS = 4000;
@@ -53,9 +59,8 @@ const TOAST_MS = 4000;
 /** What tapping a match or suggestion adds. */
 interface Pick { name: string; category?: string; product_id?: number; type_id?: number; amount?: number; unit?: string }
 
-/** List units and how far + and − move in each. */
+/** List units. */
 const units = ['pcs', 'pack', 'g', 'kg', 'ml', 'l'] as const;
-const step: Record<string, number> = { pcs: 1, pack: 1, g: 100, kg: 0.5, ml: 250, l: 0.5 };
 
 /** "6 pcs", "1.5 kg": empty when no amount is set. */
 function useAmountLabel() {
@@ -177,23 +182,24 @@ export function ListScreen() {
     onSuccess: (e) => { setToast({ entry: e, did: 'removed' }); refresh(); },
   });
   const undo = useMutation({
-    mutationFn: ({ entry: e, did }: Toast) => did === 'removed'
+    mutationFn: ({ entry: e, did, before }: Toast) => did === 'removed'
       ? api.addEntry(e.list_id, {
         name: e.name, note: e.note, category: e.category, product_id: e.product_id ?? undefined, type_id: e.type_id ?? undefined,
         chain_id: e.chain_id, amount: e.amount, unit: e.unit, form: e.form, labels: e.labels,
       })
       : did === 'reopened' ? api.updateEntry(e.id, { done: true })
+        : did === 'counted' ? api.updateEntry(e.id, { amount: before?.amount ?? null, unit: before?.unit ?? null })
         : did === 'ticked' ? api.updateEntry(e.id, { done: false }) : api.deleteEntry(e.id),
     onSuccess: () => { setToast(null); refresh(); },
   });
-  const added = (entry: ListEntry, did: 'added' | 'reopened') => setToast({ entry, did });
+  const added: OnAdded = (entry, did, before) => setToast({ entry, did, before });
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(null), TOAST_MS);
     return () => clearTimeout(timer);
   }, [toast]);
   // Just added: outlined on the list for a moment, so you see where it went.
-  const freshId = toast && (toast.did === 'added' || toast.did === 'reopened') ? toast.entry.id : null;
+  const freshId = toast && toast.did !== 'removed' && toast.did !== 'ticked' ? toast.entry.id : null;
   const l = list.data;
   // Products (for brands), items and categories: without a store each tile shows its own item's colour.
   const catalog = useQuery({ queryKey: ['products', ''], queryFn: () => api.products('') });
@@ -317,13 +323,13 @@ export function ListScreen() {
       )}
 
       {listId && !sorting && (
-        <AddBar text={text} setText={setText} adding={adding} setAdding={setAdding} list={l} listId={listId} onAdded={added} onScan={() => setChecking(true)} />
+        <AddBar text={text} setText={setText} adding={adding} setAdding={setAdding} listId={listId} onAdded={added} onScan={() => setChecking(true)} />
       )}
 
       {toast && <ToastBar toast={toast} busy={undo.isPending} onUndo={() => undo.mutate(toast)} onClose={() => setToast(null)} />}
 
       <DetailsSheet key={editing?.id ?? 0} entry={editing} aisle={editing ? aisleOf.get(editing.id) ?? null : null} store={l?.store ?? null}
-        onToggle={(e) => toggle.mutate(e)} onClose={() => setEditing(null)} onMove={(e) => { setEditing(null); setMoving(e); }} />
+        onRemove={(e) => remove.mutate(e)} onClose={() => setEditing(null)} onMove={(e) => { setEditing(null); setMoving(e); }} />
       {l && <CheckSheet open={checking} list={l} onClose={() => setChecking(false)} />}
       <ListsSheet open={switching} lists={lists.data ?? []} current={listId}
         onPick={(id) => { setPicked(id); setStoreId(undefined); setSwitching(false); }} onClose={() => setSwitching(false)} />
@@ -344,6 +350,7 @@ export function ListScreen() {
  */
 function ToastBar({ toast, busy, onUndo, onClose }: { toast: Toast; busy: boolean; onUndo: () => void; onClose: () => void }) {
   const { t } = useTranslation();
+  const amountLabel = useAmountLabel();
   const [x] = useState(() => new Animated.Value(0));
   const [left] = useState(() => new Animated.Value(1));
   const native = Platform.OS !== 'web';
@@ -367,14 +374,14 @@ function ToastBar({ toast, busy, onUndo, onClose }: { toast: Toast; busy: boolea
     },
     onPanResponderTerminate: () => Animated.spring(x, { toValue: 0, useNativeDriver: native }).start(),
   }));
-  const text = { removed: 'list.removed', added: 'list.added', reopened: 'list.added', ticked: 'list.tickedOff' }[toast.did];
+  const text = { removed: 'list.removed', added: 'list.added', reopened: 'list.added', counted: 'list.counted', ticked: 'list.tickedOff' }[toast.did];
   return (
     <Animated.View {...pan.panHandlers} accessibilityLiveRegion="polite"
       style={{ position: 'absolute', left: 16, right: 16, bottom: 96, flexDirection: 'row', alignItems: 'center', gap: 10, overflow: 'hidden',
         paddingVertical: 10, paddingHorizontal: 14, borderRadius: radii.card, backgroundColor: dark.text,
         opacity: x.interpolate({ inputRange: [-240, 0, 240], outputRange: [0.3, 1, 0.3], extrapolate: 'clamp' }), transform: [{ translateX: x }] }}>
       <Glyph name={toast.did === 'removed' ? 'trash' : 'check'} size={18} color={dark.ink} />
-      <Text style={{ flex: 1, color: dark.ink, fontWeight: '600' }} numberOfLines={1}>{t(text, { name: toast.entry.name })}</Text>
+      <Text style={{ flex: 1, color: dark.ink, fontWeight: '600' }} numberOfLines={1}>{t(text, { name: toast.entry.name, amount: amountLabel(toast.entry.amount, toast.entry.unit) })}</Text>
       <Pressable onPress={onUndo} disabled={busy} hitSlop={8} accessibilityRole="button">
         <Text style={{ color: brand.green, fontWeight: '700' }}>{t('list.undo')}</Text>
       </Pressable>
@@ -597,19 +604,33 @@ function TileView({ tile, done, dashed, plus, onList, fresh, dim, filled, onPres
   );
 }
 
-/** Adds by name: ticks a bought entry back on, skips one already open, else a new entry. */
-function useAdd(list: ListDetail | undefined, listId: number) {
+/**
+ * Adds to the list: ticks a bought entry back on, counts up one already there, else a new entry. A new name
+ * becomes the household's own item first, so a category set on it later is the item's, also offline.
+ * One at a time and against the list as it is now, so two quick taps make two.
+ */
+function useAdd(listId: number) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (p: Pick) => {
-      // The same thing again: the same product if one was picked, else the same name.
-      const same = list?.groups.flatMap((g) => g.entries).find((e) => p.product_id != null
-        ? e.product_id === p.product_id
-        : e.name.trim().toLowerCase() === p.name.trim().toLowerCase());
+    scope: { id: `list-add-${listId}` },
+    mutationFn: async (p: Pick): Promise<{ entry: ListEntry; did: AddedAs; before?: ListEntry }> => {
+      const [list, types] = await Promise.all([api.list(listId), qc.ensureQueryData({ queryKey: ['types', ''], queryFn: () => api.types('') })]);
+      const name = p.name.trim();
+      const type = p.product_id != null ? undefined
+        : types.find((x) => (p.type_id != null ? x.id === p.type_id : itemKey(x.name_en) === itemKey(name) || itemKey(x.name_de) === itemKey(name)));
+      const wanted = { ...p, name, type_id: p.type_id ?? type?.id };
+      const before = sameEntry(list.groups.flatMap((g) => g.entries), wanted);
+      if (before && !before.done) return { entry: await api.updateEntry(before.id, oneMore(before, p, type?.unit)), did: 'counted', before };
       const amount = p.amount != null ? { amount: p.amount, ...(p.unit ? { unit: p.unit } : {}) } : {};
-      if (same?.done) return api.updateEntry(same.id, { done: false, ...amount });
-      if (same) return p.amount != null ? api.updateEntry(same.id, amount) : same;
-      return api.addEntry(listId, { name: p.name.trim(), category: p.category, product_id: p.product_id, type_id: p.type_id, ...amount });
+      const category = p.category ?? type?.category;
+      if (before) return { entry: await api.updateEntry(before.id, { done: false, ...(category ? { category } : {}), ...amount }), did: 'reopened', before };
+      // Refused when a hidden item has the name; the entry then finds that one by itself.
+      const made = p.product_id == null && !wanted.type_id ? await api.createType({ name_de: name, name_en: name }).catch(() => null) : null;
+      if (made) qc.setQueryData<ItemType[]>(['types', ''], (old) => old && !old.some((x) => x.id === made.id) ? [...old, made] : old);
+      return {
+        entry: await api.addEntry(listId, { name, category: category ?? made?.category, product_id: p.product_id, type_id: wanted.type_id ?? made?.id, ...amount }),
+        did: 'added',
+      };
     },
     // Not waited for: a tap's own follow-up (toast, empty field) shouldn't wait for every screen to reload.
     onSuccess: () => { void qc.invalidateQueries(); },
@@ -622,7 +643,7 @@ function useAdd(list: ListDetail | undefined, listId: number) {
  * bought before, then the matching catalog by category in collapsed rows (as in Bring).
  */
 function AddPanel({ list, text, onAdded, onClearText, onEdit, onClose, products: catalog, types, categories }: {
-  list: ListDetail | undefined; text: string; onAdded: (e: ListEntry, did: 'added' | 'reopened') => void; onClearText: () => void; onEdit: (e: ListEntry) => void; onClose: () => void; products: Product[]; types: ItemType[]; categories: CategoryLook[];
+  list: ListDetail | undefined; text: string; onAdded: OnAdded; onClearText: () => void; onEdit: (e: ListEntry) => void; onClose: () => void; products: Product[]; types: ItemType[]; categories: CategoryLook[];
 }) {
   const { t, i18n } = useTranslation();
   // Opening draws an empty panel first and fills it right after, so the keyboard comes up at once
@@ -631,7 +652,8 @@ function AddPanel({ list, text, onAdded, onClearText, onEdit, onClose, products:
   const ready = useDeferredValue(true, false);
   const q = useDeferredValue(text.trim());
   const listId = list?.id ?? 0;
-  const add = useAdd(list, listId);
+  const amountLabel = useAmountLabel();
+  const add = useAdd(listId);
   const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
   // A pull down from the top slides the panel away and closes adding; further down it scrolls as usual.
   const pull = usePullSlide(onClose);
@@ -695,7 +717,7 @@ function AddPanel({ list, text, onAdded, onClearText, onEdit, onClose, products:
       seen.add(k);
       matches.push({ key: `e${e.id}`, name: e.name, icon: itemIcon(null, e.name, e.category), colour: colourOf(e.category), sub: t('list.boughtBefore'), category: e.category });
     }
-    matches.splice(8);
+    matches.splice(MATCHES);
   }
 
   const might: (Tile & Pick)[] = [];
@@ -734,13 +756,16 @@ function AddPanel({ list, text, onAdded, onClearText, onEdit, onClose, products:
   const pick = (p: Pick, edit = false) => {
     onClearText();
     add.mutate(p, {
-      onSuccess: (e) => {
-        const before = entries.find((x) => x.id === e.id);
-        if (!before || before.done) onAdded(e, before ? 'reopened' : 'added');
-        if (edit) onEdit(e);
+      onSuccess: ({ entry, did, before }) => {
+        onAdded(entry, did, before);
+        if (edit) onEdit(entry);
       },
     });
   };
+  // Already on the list: a tap counts it up, a long-press opens its details.
+  const listed = (p: Pick) => { const e = sameEntry(entries, p); return e && !e.done ? e : undefined; };
+  const listedAmount = (p: Pick) => { const e = listed(p); return (e && amountLabel(e.amount, e.unit)) || undefined; };
+  const editListed = (p: Pick) => { const e = listed(p); if (e) onEdit(e); };
   if (!ready) return null;
   return (
     <Animated.View style={[{ flexGrow: 0, flexShrink: 1, maxHeight: '67%', backgroundColor: dark.bar, borderTopLeftRadius: radii.bar, borderTopRightRadius: radii.bar, borderTopWidth: 1, borderColor: dark.line }, pull.style]}>
@@ -757,7 +782,7 @@ function AddPanel({ list, text, onAdded, onClearText, onEdit, onClose, products:
           <Grid>
             {[
               ...matches.map((m) => (m.have
-                ? <TileView key={m.key} tile={m} onList onPress={() => undefined} />
+                ? <TileView key={m.key} tile={{ ...m, corner: listedAmount(m) }} onList hint={t('list.oneMore')} onPress={() => pick(m)} onLongPress={() => editListed(m)} />
                 : <TileView key={m.key} tile={m} plus onPress={() => pick(m)} onLongPress={() => pick(m, true)} />)),
               <TileView key="new" tile={{ key: 'new', name: `“${q}”`, icon: suggestIcon(q), colour: dark.muted, sub: t('list.newItem') }} dashed plus
                 onPress={() => pick({ name: q })} onLongPress={() => pick({ name: q }, true)} />,
@@ -795,7 +820,8 @@ function AddPanel({ list, text, onAdded, onClearText, onEdit, onClose, products:
                       const tile = { key: `c${ty.id}`, name, icon: itemIcon(ty.icon, name, ty.category), colour: accents[ty.colour ?? g.colour],
                         sub: here ? t('list.onListShort') : ty.in_stock ? t('list.leftAtHome', { count: ty.in_stock }) : undefined };
                       return here
-                        ? <TileView key={tile.key} tile={tile} onList onPress={() => undefined} />
+                        ? <TileView key={tile.key} tile={{ ...tile, corner: listedAmount({ name, type_id: ty.id }) }} onList hint={t('list.oneMore')}
+                            onPress={() => pick({ name, category: ty.category, type_id: ty.id })} onLongPress={() => editListed({ name, type_id: ty.id })} />
                         : <TileView key={tile.key} tile={tile} plus onPress={() => pick({ name, category: ty.category, type_id: ty.id })}
                             onLongPress={() => pick({ name, category: ty.category, type_id: ty.id }, true)} />;
                     })}
@@ -833,7 +859,7 @@ function ListPeek({ onClose, children }: { onClose: () => void; children: ReactN
 function StoreMatches({ list, store, categories }: { list: ListDetail; store: Store; categories: CategoryLook[] }) {
   const { t, i18n } = useTranslation();
   const found = useQuery({ queryKey: ['history', 'store-match', store.id, list.id], queryFn: () => api.storeMatch(store.id, list.id), retry: false });
-  const add = useAdd(list, list.id);
+  const add = useAdd(list.id);
   if (!found.data?.length) return null;
   return (
     <View style={{ gap: 10, marginTop: 6 }}>
@@ -886,7 +912,7 @@ function ShareList({ list, line }: { list: ListDetail; line: (e: ListEntry) => s
 function FavouriteTiles({ list }: { list: ListDetail | undefined }) {
   const { t, i18n } = useTranslation();
   const overview = useQuery({ queryKey: ['overview'], queryFn: api.overview });
-  const add = useAdd(list, list?.id ?? 0);
+  const add = useAdd(list?.id ?? 0);
   const open = list?.groups.flatMap((g) => g.entries).filter((e) => !e.done) ?? [];
   const favs = (overview.data?.favourites ?? []).filter((f) => !open.some((e) => f.kind === 'product'
     ? e.product_id === f.id
@@ -910,13 +936,13 @@ function FavouriteTiles({ list }: { list: ListDetail | undefined }) {
 }
 
 /** The add bar at the bottom: one field, no chips above it while typing (#243). */
-function AddBar({ text, setText, adding, setAdding, list, listId, onAdded, onScan }: {
-  text: string; setText: (v: string) => void; adding: boolean; setAdding: (v: boolean) => void; list: ListDetail | undefined; listId: number;
-  onAdded: (e: ListEntry, did: 'added' | 'reopened') => void; onScan: () => void;
+function AddBar({ text, setText, adding, setAdding, listId, onAdded, onScan }: {
+  text: string; setText: (v: string) => void; adding: boolean; setAdding: (v: boolean) => void; listId: number;
+  onAdded: OnAdded; onScan: () => void;
 }) {
   const { t } = useTranslation();
   const input = useRef<ComponentRef<typeof TextInput>>(null);
-  const add = useAdd(list, listId);
+  const add = useAdd(listId);
   const close = () => { setText(''); setAdding(false); input.current?.blur(); };
   // Opened from elsewhere (a push up on the list): bring up the keyboard too.
   useEffect(() => { if (adding && !input.current?.isFocused()) input.current?.focus(); }, [adding]);
@@ -925,15 +951,11 @@ function AddBar({ text, setText, adding, setAdding, list, listId, onAdded, onSca
   const submit = () => {
     const name = text.trim();
     if (!name) return close();
-    const entries = list?.groups.flatMap((g) => g.entries) ?? [];
     // Empty at once for the next item (#296); back if it couldn't be added.
     setText('');
     input.current?.focus();
     add.mutate(parseAmount(name), {
-      onSuccess: (e) => {
-        const before = entries.find((x) => x.id === e.id);
-        if (!before || before.done) onAdded(e, before ? 'reopened' : 'added');
-      },
+      onSuccess: ({ entry, did, before }) => onAdded(entry, did, before),
       onError: () => setText(name),
     });
   };
@@ -989,7 +1011,7 @@ function CheckSheet({ open, list, onClose }: { open: boolean; list: ListDetail; 
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
-  const add = useAdd(list, list.id);
+  const add = useAdd(list.id);
   const camera = Platform.OS !== 'web' && permission?.granted;
 
   useEffect(() => {
@@ -1091,7 +1113,7 @@ function CheckSheet({ open, list, onClose }: { open: boolean; list: ListDetail; 
           )}
           {verdict.tone === 'butter' && (
             <Button kind="outline" label={t('list.checkAdd')} style={{ flexGrow: 1, flexBasis: 140 }}
-              onPress={() => add.mutate({ name: verdict.scanned.name, category: verdict.scanned.category, product_id: verdict.scanned.id }, { onSuccess: (e) => { tick(e); next(); } })} />
+              onPress={() => add.mutate({ name: verdict.scanned.name, category: verdict.scanned.category, product_id: verdict.scanned.id }, { onSuccess: ({ entry }) => { tick(entry); next(); } })} />
           )}
           <Button label={t('list.checkNext')} style={{ flexGrow: 1, flexBasis: 140 }} onPress={next} />
         </View>
@@ -1675,10 +1697,10 @@ function OnlyAtPicker({ entry, productName }: { entry: ListEntry; productName: s
 
 /**
  * Hold a tile: where it is in the store you are in, what exactly to get, and the rest of its details.
- * Tick it off from here too.
+ * Ticking off is a tap on the tile, so this only saves or deletes.
  */
-function DetailsSheet({ entry, aisle, store, onToggle, onClose, onMove }: {
-  entry: ListEntry | null; aisle: string | null; store: Store | null; onToggle: (e: ListEntry) => void; onClose: () => void;
+function DetailsSheet({ entry, aisle, store, onRemove, onClose, onMove }: {
+  entry: ListEntry | null; aisle: string | null; store: Store | null; onRemove: (e: ListEntry) => void; onClose: () => void;
   onMove: (e: ListEntry) => void;
 }) {
   const { t } = useTranslation();
@@ -1694,13 +1716,19 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose, onMove }: {
   const [pickedUnit, setUnit] = useState<string | null>(entry?.unit ?? null);
   const unit = pickedUnit ?? type.data?.unit ?? 'pcs';
   const amountLabel = useAmountLabel();
-  const more = () => setAmount((a) => (a == null ? step[unit] : +(a + step[unit]).toFixed(2)));
-  const less = () => setAmount((a) => (a == null || a <= step[unit] ? null : +(a - step[unit]).toFixed(2)));
+  const more = () => setAmount((a) => (a == null ? amountStep[unit] : +(a + amountStep[unit]).toFixed(2)));
+  const less = () => setAmount((a) => (a == null || a <= amountStep[unit] ? null : +(a - amountStep[unit]).toFixed(2)));
   const save = useMutation({
-    mutationFn: () => api.updateEntry(entry!.id, { note: note.trim(), category, amount, unit: amount == null ? null : unit }),
+    mutationFn: async () => {
+      // The category is the item's, so it is still there when the item is added again.
+      if (category !== entry!.category) {
+        if (entry!.type_id != null) await api.updateType(entry!.type_id, { category });
+        else if (entry!.product_id != null) await api.updateProduct(entry!.product_id, { category });
+      }
+      return api.updateEntry(entry!.id, { note: note.trim(), category, amount, unit: amount == null ? null : unit });
+    },
     onSuccess: () => { qc.invalidateQueries(); onClose(); },
   });
-  const remove = useMutation({ mutationFn: () => api.deleteEntry(entry!.id), onSuccess: () => { qc.invalidateQueries(); onClose(); } });
   // Any brand again: the entry keeps its item, without the exact product.
   const unlink = useMutation({
     mutationFn: () => api.updateEntry(entry!.id, { product_id: null }),
@@ -1789,7 +1817,7 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose, onMove }: {
           {units.map((u) => {
             const on = u === unit;
             return (
-              <Pressable key={u} onPress={() => { setUnit(u); if (amount != null && u !== unit) setAmount(step[u]); }} accessibilityRole="radio" accessibilityState={{ selected: on }}
+              <Pressable key={u} onPress={() => { setUnit(u); if (amount != null && u !== unit) setAmount(amountStep[u]); }} accessibilityRole="radio" accessibilityState={{ selected: on }}
                 style={{ height: 36, paddingHorizontal: 14, borderRadius: radii.chip, justifyContent: 'center', backgroundColor: on ? dark.text : dark.ground }}>
                 <Text style={{ color: on ? dark.ink : dark.text, fontWeight: '600' }}>{t(`list.unit.${u}`)}</Text>
               </Pressable>
@@ -1802,10 +1830,8 @@ function DetailsSheet({ entry, aisle, store, onToggle, onClose, onMove }: {
         options={(cats.data ?? [entry.category]).map((x) => [x, x] as [string, string])} />
       <OnlyAtPicker key={`${entry.id}-${entry.chain_id}-${entry.product_id}`} entry={entry} productName={p ? [p.brand, p.name].filter(Boolean).join(' ') : null} />
       <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Button kind="danger" icon="trash" label={t('common.delete')} style={{ flex: 1 }} onPress={() => remove.mutate()} />
-        <Button kind="quiet" label={t('list.saveNote')} style={{ flex: 1 }} disabled={save.isPending} onPress={() => save.mutate()} />
-        <Button icon="check" label={entry.done ? t('list.addAgain') : t('list.gotIt')} style={{ flex: 1.3 }}
-          onPress={() => { onToggle(entry); onClose(); }} />
+        <Button kind="danger" icon="trash" label={t('common.delete')} style={{ flex: 1 }} onPress={() => { onRemove(entry); onClose(); }} />
+        <Button icon="check" label={t('list.saveNote')} style={{ flex: 1.3 }} disabled={save.isPending} onPress={() => save.mutate()} />
       </View>
     </Sheet>
   );
