@@ -239,7 +239,7 @@ FORMS = [
     ("chilled", ("en:refrigerated-foods",)),
     ("fresh", ("en:fresh-foods",)),
 ]
-FORM_CATEGORY = {"frozen": "Frozen", "tinned": "Tins and jars"}
+FORM_CATEGORY = {"frozen": "Frozen", "tinned": "Tins"}
 
 # The labels the apps show as chips and filter by (Open Food Facts labels taxonomy). Others are kept, not shown.
 SHOWN_LABELS = {
@@ -250,6 +250,11 @@ SHOWN_LABELS = {
     "en:made-in-swiss": "swiss",
     "en:suisse-garantie": "swiss",
 }
+
+
+def form_category(form: str | None, category: str) -> str | None:
+    """Where a form keeps an item, whatever its category: frozen peas in Frozen. Jars are "tinned" too, but stay."""
+    return None if form == "tinned" and category == "Jars" else FORM_CATEGORY.get(form or "")
 
 
 def form_from_tags(tags: list[str]) -> str | None:
@@ -276,20 +281,24 @@ CATEGORY_TAGS = [
     ("en:ice-creams-and-sorbets", "Frozen"),
     ("en:frozen-foods", "Frozen"),
     ("en:dairies", "Dairy"),
-    ("en:breads", "Bakery"),
+    ("en:breads", "Bread"),
     ("en:meat-alternatives", "Meat alternatives"),
-    ("en:canned-foods", "Tins and jars"),
+    ("en:olives", "Jars"),
+    ("en:pickles", "Jars"),
+    ("en:canned-foods", "Tins"),
     ("en:fishes", "Fish"),
     ("en:seafood", "Fish"),
     ("en:meats", "Meat"),
-    ("en:dried-fruits", "Nuts and dried fruit"),
-    ("en:nuts", "Nuts and dried fruit"),
+    ("en:dried-fruits", "Dried fruit"),
+    ("en:nuts", "Nuts"),
     ("en:alcoholic-beverages", "Alcohol"),
-    ("en:coffees", "Coffee and tea"),
-    ("en:teas", "Coffee and tea"),
+    ("en:coffees", "Coffee"),
+    ("en:teas", "Tea"),
     ("en:beverages", "Drinks"),
     ("en:breakfast-cereals", "Cereals"),
-    ("en:spreads", "Jam and spreads"),
+    ("en:honeys", "Honey"),
+    ("en:jams", "Jam"),
+    ("en:spreads", "Spreads"),
     ("en:crisps", "Savoury snacks"),
     ("en:crackers", "Savoury snacks"),
     ("en:salty-snacks", "Savoury snacks"),
@@ -297,13 +306,13 @@ CATEGORY_TAGS = [
     ("en:confectioneries", "Sweets"),
     ("en:snacks", "Savoury snacks"),
     ("en:pastas", "Pasta"),
-    ("en:rices", "Rice and grains"),
-    ("en:cereal-grains", "Rice and grains"),
-    ("en:pulses", "Rice and grains"),
-    ("en:soups", "Soups and stock"),
-    ("en:broths", "Soups and stock"),
-    ("en:vinegars", "Oil and vinegar"),
-    ("en:vegetable-oils", "Oil and vinegar"),
+    ("en:rices", "Rice"),
+    ("en:cereal-grains", "Grains"),
+    ("en:pulses", "Pulses"),
+    ("en:soups", "Soups"),
+    ("en:broths", "Stock"),
+    ("en:vinegars", "Vinegar"),
+    ("en:vegetable-oils", "Oil"),
     ("en:spices", "Spices"),
     ("en:sauces", "Sauces"),
     ("en:condiments", "Sauces"),

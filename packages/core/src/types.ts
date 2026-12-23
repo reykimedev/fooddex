@@ -268,7 +268,10 @@ export type Device = z.infer<typeof Device>;
 /** How a product is kept. Frozen and tinned sort into their own aisles (backend fooddex/off.py FORMS). */
 export const formNames = ['fresh', 'chilled', 'frozen', 'tinned', 'dried'] as const;
 export type Form = (typeof formNames)[number];
-export const formCategory: Partial<Record<Form, string>> = { frozen: 'Frozen', tinned: 'Tins and jars' };
+export const formCategory: Partial<Record<Form, string>> = { frozen: 'Frozen', tinned: 'Tins' };
+/** Where a form keeps an item, whatever its category: frozen peas in Frozen. Jars are "tinned" too, but stay. */
+export const keptIn = (form: string | null | undefined, category: string): string | undefined =>
+  (form === 'tinned' && category === 'Jars' ? undefined : formCategory[(form ?? '') as Form]);
 
 /** The labels shown as chips and filters, as Open Food Facts label tags. Other tags are kept, not shown. */
 export const shownLabels = {

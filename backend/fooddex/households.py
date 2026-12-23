@@ -7,6 +7,7 @@ household through `update_all` (on `python -m fooddex migrate` and on start in d
 
 from sqlalchemy.orm import Session
 
+from fooddex import sync  # noqa: F401  (counts every write below for the phones; the migrate command loads nothing else)
 from fooddex.config import Settings
 from fooddex.db import HOUSEHOLD, Database
 from fooddex.models import Household

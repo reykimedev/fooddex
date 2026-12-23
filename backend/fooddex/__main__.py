@@ -84,9 +84,9 @@ def seed() -> None:
             s.add(Aisle(chain_id=migros.id, name=name, position=k, categories=cats))
         for k, (name, cats) in enumerate(
             [
-                ("Fixings", ["Tools and garden"]),
-                ("Paint", ["Tools and garden/Paint and varnish"]),
-                ("Garden", ["Tools and garden/Garden supplies"]),
+                ("Fixings", ["Tools"]),
+                ("Paint", ["Tools/Paint"]),
+                ("Garden", ["Garden"]),
             ]
         ):
             s.add(Aisle(chain_id=hw.id, name=name, position=k, categories=cats))
@@ -102,7 +102,7 @@ def seed() -> None:
             ("Spinach 200 g", "Vegetables", "leaf", "Fridge", 1, 2),
             ("Ham slices", "Meat", "meat", "Fridge", 1, 3),
             ("Whole milk 1 l", "Dairy", "milk", "Pantry", 2, 90),
-            ("Coffee beans 1 kg", "Coffee and tea", "coffee", "Pantry", 1, None),
+            ("Coffee beans 1 kg", "Coffee", "coffee", "Pantry", 1, None),
             ("Spaghetti 500 g", "Pasta", "pasta", "Pantry", 3, 400),
             ("Peas 500 g", "Frozen", "snow", "Freezer", 2, 200),
         ]
@@ -124,7 +124,7 @@ def seed() -> None:
             ("Butter", "250 g", "Dairy"),
         ]:
             s.add(ListEntry(list_id=groceries.id, name=name, note=note, category=cat))
-        s.add(ListEntry(list_id=hardware.id, name="Wood screws", note="4×40, 100 pcs", category="Tools and garden"))
+        s.add(ListEntry(list_id=hardware.id, name="Wood screws", note="4×40, 100 pcs", category="Tools"))
     print("Sample data added.")
 
 

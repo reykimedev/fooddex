@@ -173,18 +173,22 @@ export function iconPath(name: string | null | undefined): string {
 
 /** One icon per starter-catalog category, for items without their own. */
 const categoryIcons: Record<string, string> = {
-  Fruit: 'apple', Vegetables: 'carrot', Bakery: 'bread', Dairy: 'milk', Eggs: 'egg', Cheese: 'cheese', Meat: 'meat',
-  Fish: 'fish', 'Meat alternatives': 'tofu', Frozen: 'snow', 'Ready meals': 'bowl', 'Soups and stock': 'soup',
-  Pasta: 'pasta', 'Rice and grains': 'rice', Sauces: 'sauce', 'Oil and vinegar': 'oil', Spices: 'spice',
-  'Tins and jars': 'can', Baking: 'cake', Cereals: 'sack', 'Jam and spreads': 'jar', Drinks: 'bottle',
-  'Coffee and tea': 'coffee', Alcohol: 'wine', Sweets: 'chocolate', 'Savoury snacks': 'crisps',
-  'Nuts and dried fruit': 'nut', Cleaning: 'spray', Laundry: 'detergent', 'Paper and foil': 'roll', Household: 'bulb',
-  Kitchenware: 'cup', 'Tools and garden': 'hammer', Stationery: 'pencil', 'Body care': 'drop', Pharmacy: 'pill',
-  Baby: 'nappy', Pets: 'paw', Clothes: 'shirt', Sport: 'ball', Tech: 'plug', Furniture: 'sofa', Hobby: 'palette',
-  'Free time': 'puzzle',
+  Fruit: 'apple', Vegetables: 'carrot', Bread: 'bread', Pastries: 'croissant', Dairy: 'milk', Eggs: 'egg',
+  Cheese: 'cheese', Meat: 'meat', Fish: 'fish', 'Meat alternatives': 'tofu', Frozen: 'snow', 'Ready meals': 'bowl',
+  Soups: 'soup', Stock: 'tabs', Pasta: 'pasta', Rice: 'rice', Grains: 'wheat', Pulses: 'peapod', Sauces: 'sauce',
+  Oil: 'oil', Vinegar: 'bottle', Spices: 'spice', Tins: 'can', Jars: 'jar', Baking: 'cake', Cereals: 'sack',
+  Jam: 'jar', Honey: 'jar', Spreads: 'jar', Drinks: 'bottle', Coffee: 'coffee', Tea: 'tea', Cocoa: 'cup',
+  Alcohol: 'wine', Sweets: 'chocolate', 'Savoury snacks': 'crisps', Nuts: 'nut', Seeds: 'sachet',
+  'Dried fruit': 'raisin', Cleaning: 'spray', Laundry: 'detergent', Paper: 'roll', Foil: 'roll', Bags: 'bag',
+  Household: 'bulb', Kitchenware: 'cup', Tools: 'hammer', Garden: 'plant', Stationery: 'pencil', 'Body care': 'drop',
+  Pharmacy: 'pill', Baby: 'nappy', Pets: 'paw', Clothes: 'shirt', Sport: 'ball', Tech: 'plug', Furniture: 'sofa',
+  Hobby: 'palette', 'Free time': 'puzzle',
   // The broader ones from before.
   'Fruit and veg': 'apple', 'Meat and fish': 'meat', 'Bathroom and pharmacy': 'pill', Breakfast: 'coffee',
   'Pasta and rice': 'pasta', 'Pets and baby': 'paw', Snacks: 'crisps', 'Spices and sauces': 'spice',
+  Bakery: 'bread', 'Soups and stock': 'soup', 'Rice and grains': 'rice', 'Oil and vinegar': 'oil',
+  'Tins and jars': 'can', 'Jam and spreads': 'jar', 'Coffee and tea': 'coffee', 'Nuts and dried fruit': 'nut',
+  'Paper and foil': 'roll', 'Tools and garden': 'hammer',
 };
 
 export function categoryIcon(category: string): string {
