@@ -1,6 +1,6 @@
 import {
-  accents, categoryColour, categoryIcon, colourNames, dark, filterProducts, filterTypesByTag, formNames, householdTags, icons, parseQuery, productGroups, productLook, productTypeName, radii, rankSearch,
-  shownLabels, sortBySearch, suggestIcon, typeLook, typeName,
+  accents, categoryColour, categoryIcon, colourNames, dark, filterProducts, filterTypesByTag, formNames, householdTags, iconName, icons, parseQuery, productGroups, productLook, productTypeName, radii, rankSearch,
+  searchIcons, shownLabels, sortBySearch, suggestIcon, typeLook, typeName,
   type Colour, type ItemType, type Product, type ProductFilter,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -35,13 +35,15 @@ export const typeIcon = (t: { icon: string | null; name_en: string; name_de: str
 export function LookPicker({ name, icon, colour, auto, onIcon, onColour }: {
   name: string; icon: string; colour: Colour | null; auto: Colour; onIcon: (i: string) => void; onColour: (c: Colour | null) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const shown = accents[colour ?? auto];
   const [more, setMore] = useState(false);
+  const [q, setQ] = useState('');
   const hint = suggestIcon(name);
   const all = [...new Set([icon, hint, ...Object.keys(icons)])];
-  // Two rows at first (the current and suggested icons lead), the rest on request.
-  const listed = more ? all : all.slice(0, 13);
+  // Two rows at first (the current and suggested icons lead), the rest on request or by searching.
+  const searching = !!q.trim();
+  const listed = searching ? searchIcons(q) : more ? all : all.slice(0, 13);
   return (
     <>
       <View style={{ gap: 6 }}>
@@ -59,14 +61,16 @@ export function LookPicker({ name, icon, colour, auto, onIcon, onColour }: {
       </View>
       <View style={{ gap: 6 }}>
         <Text style={{ fontSize: 12, color: dark.muted }}>{t('place.icon')}</Text>
+        <Field value={q} onChange={setQ} placeholder={t('item.searchIcons')} />
+        {searching && listed.length === 0 && <Text style={s.muted}>{t('item.noIcons', { q: q.trim() })}</Text>}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
           {listed.map((ic) => (
-            <Pressable key={ic} onPress={() => onIcon(ic)} accessibilityRole="radio" accessibilityState={{ selected: ic === icon }} accessibilityLabel={ic}
+            <Pressable key={ic} onPress={() => onIcon(ic)} accessibilityRole="radio" accessibilityState={{ selected: ic === icon }} accessibilityLabel={iconName(ic, i18n.language)}
               style={{ width: 44, height: 44, borderRadius: radii.button, borderWidth: 1.5, borderColor: ic === icon ? shown : dark.line, alignItems: 'center', justifyContent: 'center' }}>
               <Icon name={ic} size={22} color={ic === icon ? shown : dark.muted} />
             </Pressable>
           ))}
-          {!more && (
+          {!more && !searching && (
             <Pressable onPress={() => setMore(true)} accessibilityRole="button" accessibilityLabel={t('item.moreIcons', { count: all.length - listed.length })}
               style={{ height: 44, paddingHorizontal: 12, borderRadius: radii.button, borderWidth: 1.5, borderColor: dark.line, alignItems: 'center', justifyContent: 'center' }}>
               <Text style={{ fontSize: 13, fontWeight: '600', color: dark.text }}>{t('item.moreIcons', { count: all.length - listed.length })}</Text>
