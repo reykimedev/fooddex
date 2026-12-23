@@ -2,15 +2,12 @@ from sqlalchemy import select
 
 from fooddex import create_app
 from fooddex.builtin_stores import CHAINS, sync_builtin_chains
+from fooddex.categories import STARTER, sub_key
 from fooddex.config import Settings
 from fooddex.models import Aisle, StoreChain
 from tests.conftest import OWNER, TEST_DB
 
-CATEGORIES_IN_CATALOG = {
-    "Fruit and veg", "Spices and sauces", "Meat and fish", "Drinks", "Dairy", "Pasta and rice", "Baking",
-    "Tins and jars", "Snacks", "Household", "Bathroom and pharmacy", "Bakery", "Frozen", "Ready meals",
-    "Breakfast", "Pets and baby",
-}  # fmt: skip
+CATEGORIES_IN_CATALOG = {c["key"] for c in STARTER} | {sub_key(c["key"], x["key"]) for c in STARTER for x in c["subs"]}
 
 
 def make_app():
@@ -32,7 +29,7 @@ def test_new_household_gets_every_builtin_chain_with_aisles():
         migros = chains["migros"]
         assert migros.name == "Migros" and migros.kind == "supermarket"
         aisles = s.scalars(select(Aisle).where(Aisle.chain_id == migros.id).order_by(Aisle.position)).all()
-        assert aisles[0].name == "Fruit and veg" and len(aisles) == 12
+        assert aisles[0].name == "Fruit and vegetables" and len(aisles) == 26
         assert chains["migros-online"].kind == "online"
 
 
@@ -88,6 +85,7 @@ def test_builtin_list_is_well_formed():
     assert len({c["name"].lower() for c in CHAINS}) == len(CHAINS)
     for c in CHAINS:
         assert c["colour"] in {"mint", "lilac", "butter", "sky", "rose", "aqua", "green", "grey"}
-        if c["kind"] not in {"diy"}:
-            for _, cats in c["aisles"]:
-                assert set(cats) <= CATEGORIES_IN_CATALOG, c["key"]
+        used = [k for _, cats in c["aisles"] for k in cats]
+        assert set(used) <= CATEGORIES_IN_CATALOG and len(used) == len(set(used)), c["key"]
+        names = [name.lower() for name, _ in c["aisles"]]
+        assert len(names) == len(set(names)), c["key"]

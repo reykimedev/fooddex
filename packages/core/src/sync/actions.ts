@@ -102,7 +102,7 @@ export type ActionData = {
     off_tag?: string | null;
   };
   'rule.delete': Record<string, never>;
-  'category.create': CategoryFields & { name_de: string };
+  'category.create': CategoryFields & { name_de: string; parent?: string };
   'category.update': CategoryFields & { position?: number; hidden?: boolean };
   /** Where the household's own category's items go; "Other" when left out. */
   'category.delete': { into_uid?: string | null };
@@ -117,7 +117,7 @@ export type ActionData = {
   'store.customise': { aisle_uids: string[] };
   'store.inherit': Record<string, never>;
   'aisle.create': { chain_uid?: string | null; store_uid?: string | null; name: string; categories?: string[]; tags?: string[] };
-  'aisle.update': { name?: string; categories?: string[]; tags?: string[] };
+  'aisle.update': { name?: string; categories?: string[]; tags?: string[]; item_order?: string[] };
   'aisle.delete': Record<string, never>;
   /** The walking order of one chain or branch (the action's uid is the first aisle's). */
   'aisle.order': { aisle_uids: string[] };
@@ -180,6 +180,7 @@ type TypeFields = {
   name_de?: string;
   name_en?: string;
   category?: string;
+  subcategory?: string | null;
   icon?: string | null;
   colour?: string | null;
   form?: string | null;
@@ -339,12 +340,13 @@ function tickBought(t: Tables, p: ProductRow): void {
  * Applies a queued action to the phone's copy the way the server will, so the screen updates at once.
  * The server's answer wins at the next pull. Mutates `t`; `aliases` collects local merges.
  */
-/** The category with this key or name, any case (as fooddex.categories.find). */
-export function categoryByName(t: Tables, name: string, exceptUid?: string): CategoryRow | undefined {
+/** The category with this key or name, any case (as fooddex.categories.find); names among `parent`'s sub-categories. */
+export function categoryByName(t: Tables, name: string, exceptUid?: string, parent: string | null = null): CategoryRow | undefined {
   const n = name.trim().toLowerCase();
   if (!n) return undefined;
   return Object.values(t.categories).find(
-    (c) => c.uid !== exceptUid && [c.key, c.name_en, c.name_de].some((v) => v.toLowerCase() === n),
+    (c) => c.uid !== exceptUid
+      && (c.key.toLowerCase() === n || ((c.parent ?? null) === parent && [c.name_en, c.name_de].some((v) => v.toLowerCase() === n))),
   );
 }
 
@@ -357,10 +359,16 @@ export function applyLocal(t: Tables, a: Action, aliases: Record<string, string>
   const row = table ? (t[table] as Record<string, { category: string }>)[resolve(aliases, a.uid)!] : undefined;
   if (row && table) {
     // "milchprodukte" or a renamed category's new name is the category's key, as on the server.
-    const key = categoryByName(t, row.category)?.key ?? (row.category.trim() || 'Other');
+    const known = categoryByName(t, row.category);
+    const key = known ? known.parent ?? known.key : (row.category.trim() || 'Other');
     if (key !== row.category) (t[table] as Record<string, unknown>)[resolve(aliases, a.uid)!] = { ...row, category: key };
   }
   oneCategoryPerItem(t, a, resolve(aliases, a.uid)!);
+  // A sub-category belongs to its category: an item that moved to another one has none.
+  if (!table) return;
+  for (const x of Object.values(t.types)) {
+    if (x.subcategory && !x.subcategory.startsWith(`${x.category}/`)) t.types[x.uid] = { ...x, subcategory: null };
+  }
 }
 
 /**
@@ -377,7 +385,7 @@ function oneCategoryPerItem(t: Tables, a: Action, uid: string): void {
     const sent = (a.data as { category?: string }).category !== undefined;
     if (sent && p.category !== type.category) t.types[type.uid] = type = { ...type, category: p.category };
     else if (p.category !== type.category) t.products[uid] = { ...p, category: type.category };
-  } else if (a.type === 'type.update' && (a.data as { category?: string }).category !== undefined) {
+  } else if (a.type === 'type.update' && ['category', 'subcategory'].some((k) => k in a.data)) {
     type = t.types[uid];
   }
   if (!type) return;
@@ -386,6 +394,14 @@ function oneCategoryPerItem(t: Tables, a: Action, uid: string): void {
   for (const e of Object.values(t.entries)) {
     if (e.type_uid === type.uid && !e.done && e.category !== category) t.entries[e.uid] = { ...e, category };
   }
+}
+
+function dropSubCategory(t: Tables, c: CategoryRow): void {
+  for (const x of Object.values(t.types)) if (x.subcategory === c.key) t.types[x.uid] = { ...x, subcategory: null };
+  for (const a of Object.values(t.aisles)) {
+    if (a.categories.includes(c.key)) t.aisles[a.uid] = { ...a, categories: a.categories.filter((k) => k !== c.key) };
+  }
+  removeRow(t, 'categories', c.uid);
 }
 
 function moveCategory(t: Tables, from: string, to: string): void {
@@ -565,6 +581,7 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
         name_de: d.name_de,
         name_en: nameEn,
         category: d.category ?? 'Other',
+        subcategory: d.subcategory ?? null,
         icon: d.icon ?? null,
         colour: d.colour ?? null,
         off_tags: d.off_tags ?? [],
@@ -586,6 +603,9 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
       if ('list_uid' in d) d.list_uid = ref(d.list_uid);
       if ('preferred_product_uid' in d) d.preferred_product_uid = ref(d.preferred_product_uid);
       if (d.tags) d.tags = tidyTags(d.tags);
+      // A sub-category of another category moves the item there (as services.edit_type).
+      const sub = d.subcategory ? Object.values(t.categories).find((c) => c.key === d.subcategory) : undefined;
+      if (sub?.parent && d.category === undefined) d.category = sub.parent;
       t.types[uid] = { ...x, ...d } as TypeRow;
       return;
     }
@@ -604,17 +624,19 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
     case 'category.create': {
       const d = a.data as ActionData['category.create'];
       if (t.categories[uid]) return;
-      const known = categoryByName(t, d.name_de) ?? categoryByName(t, d.name_en ?? d.name_de);
+      const parent = d.parent ?? null;
+      const known = categoryByName(t, d.name_de, undefined, parent) ?? categoryByName(t, d.name_en ?? d.name_de, undefined, parent);
       if (known) {
         aliases[uid] = known.uid;
         return;
       }
-      const key = (d.name_en ?? d.name_de).trim();
-      const last = Math.max(-1, ...Object.values(t.categories).map((c) => c.position));
+      const name = (d.name_en ?? d.name_de).trim();
+      const last = Math.max(-1, ...Object.values(t.categories).filter((c) => (c.parent ?? null) === parent).map((c) => c.position));
       t.categories[uid] = {
         uid,
-        key,
-        name_en: key,
+        key: parent ? `${parent}/${name}`.slice(0, 60) : name,
+        parent,
+        name_en: name,
         name_de: d.name_de,
         icon: d.icon ?? null,
         colour: d.colour ?? null,
@@ -634,6 +656,9 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
         t.categories[uid] = { ...c, hidden: true };
         return;
       }
+      // Its sub-categories go with it; a sub-category's items stay in the category.
+      for (const sub of c.parent ? [c] : Object.values(t.categories).filter((x) => x.parent === c.key)) dropSubCategory(t, sub);
+      if (c.parent) return;
       const d = a.data as ActionData['category.delete'];
       const into = d.into_uid ? t.categories[ref(d.into_uid) ?? ''] : undefined;
       moveCategory(t, c.key, into && into.uid !== uid ? into.key : 'Other');
@@ -886,7 +911,7 @@ function applyStores(t: Tables, a: Action, uid: string, ref: (u: string | null |
       const from = Object.values(t.aisles).filter((x) => x.chain_uid === st.chain_uid).sort((x, y) => x.position - y.position || (x.id ?? 1e12) - (y.id ?? 1e12));
       from.forEach((x, i) => {
         const u = d.aisle_uids[i];
-        if (u) t.aisles[u] = { uid: u, chain_uid: null, store_uid: uid, name: x.name, position: x.position, categories: [...x.categories], tags: [...(x.tags ?? [])] };
+        if (u) t.aisles[u] = { uid: u, chain_uid: null, store_uid: uid, name: x.name, position: x.position, categories: [...x.categories], tags: [...(x.tags ?? [])], item_order: [...(x.item_order ?? [])] };
       });
       t.stores[uid] = { ...st, own_aisles: true };
       return;
@@ -916,6 +941,7 @@ function applyStores(t: Tables, a: Action, uid: string, ref: (u: string | null |
       let next = d.name !== undefined ? { ...x, name: d.name } : x;
       if (d.categories !== undefined) next = takeCategories(t, next, d.categories);
       if (d.tags !== undefined) next = takeTags(t, next, d.tags);
+      if (d.item_order !== undefined) next = { ...next, item_order: [...new Set(d.item_order.map(itemKey).filter(Boolean))] };
       t.aisles[uid] = next;
       return;
     }

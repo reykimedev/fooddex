@@ -16,10 +16,19 @@ from pathlib import Path
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from fooddex.models import Aisle, Brand, BuiltinChainSeen, StoreChain, StoreRule
+from fooddex.errors import ApiError
+from fooddex.models import Aisle, Brand, BuiltinChainSeen, ItemPlacement, Store, StoreChain, StoreRule
 
 _HERE = Path(__file__).parent
-CHAINS: list[dict] = json.loads((_HERE / "stores_ch.json").read_text(encoding="utf-8"))["chains"]
+_STORES: dict = json.loads((_HERE / "stores_ch.json").read_text(encoding="utf-8"))
+
+
+def _aisles(chain: dict) -> list[list]:
+    layout = _STORES["layouts"].get(chain.get("aisles"), [])
+    return [a for a in layout if a[0] not in chain.get("without", [])]
+
+
+CHAINS: list[dict] = [c | {"aisles": _aisles(c)} for c in _STORES["chains"]]
 BRANDS: list[dict] = json.loads((_HERE / "brands_ch.json").read_text(encoding="utf-8"))["brands"]
 
 
@@ -39,6 +48,27 @@ def restore_builtin_chains(s: Session) -> int:
         s.delete(row)
     s.flush()
     return sync_builtin_chains(s)
+
+
+def apply_layout(s: Session, chain: StoreChain) -> None:
+    """Gives a built-in chain the aisles Fooddex ships now, instead of the ones it has. Items placed in an
+    aisle that is gone follow their category again; branches with their own aisles keep them."""
+    shipped = next((c["aisles"] for c in CHAINS if c["key"] == chain.builtin_key), None)
+    if not shipped:
+        raise ApiError(409, "no_layout", "Fooddex has no aisles for this chain")
+    for a in s.scalars(select(Aisle).where(Aisle.chain_id == chain.id)):
+        s.delete(a)
+    s.flush()
+    for k, (name, categories) in enumerate(shipped):
+        s.add(Aisle(chain_id=chain.id, name=name, position=k, categories=categories))
+    names = {name.lower() for name, _ in shipped}
+    branches = select(Store.id).where(Store.chain_id == chain.id, Store.own_aisles.is_(False))
+    placed = (ItemPlacement.chain_id == chain.id) | ItemPlacement.store_id.in_(branches)
+    for p in s.scalars(select(ItemPlacement).where(placed)):
+        if p.aisle_name.lower() not in names:
+            s.delete(p)
+    chain.new_layout = False
+    s.flush()
 
 
 def sync_builtin_chains(s: Session) -> int:

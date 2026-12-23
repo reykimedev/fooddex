@@ -173,15 +173,22 @@ export function iconPath(name: string | null | undefined): string {
 
 /** One icon per starter-catalog category, for items without their own. */
 const categoryIcons: Record<string, string> = {
-  Bakery: 'bread', Baking: 'wheat', 'Bathroom and pharmacy': 'pill', Breakfast: 'coffee', Dairy: 'milk', Drinks: 'bottle',
-  Frozen: 'snow', 'Fruit and veg': 'apple', Household: 'spray', 'Meat and fish': 'meat', 'Pasta and rice': 'pasta',
-  'Pets and baby': 'paw', 'Ready meals': 'bowl', Snacks: 'crisps', 'Spices and sauces': 'spice', 'Tins and jars': 'can',
-  // Things besides food.
-  Clothes: 'shirt', 'Free time': 'puzzle', Furniture: 'chair', Hobby: 'palette', Sport: 'ball', Tech: 'plug',
+  Fruit: 'apple', Vegetables: 'carrot', Bakery: 'bread', Dairy: 'milk', Eggs: 'egg', Cheese: 'cheese', Meat: 'meat',
+  Fish: 'fish', 'Meat alternatives': 'tofu', Frozen: 'snow', 'Ready meals': 'bowl', 'Soups and stock': 'soup',
+  Pasta: 'pasta', 'Rice and grains': 'rice', Sauces: 'sauce', 'Oil and vinegar': 'oil', Spices: 'spice',
+  'Tins and jars': 'can', Baking: 'cake', Cereals: 'sack', 'Jam and spreads': 'jar', Drinks: 'bottle',
+  'Coffee and tea': 'coffee', Alcohol: 'wine', Sweets: 'chocolate', 'Savoury snacks': 'crisps',
+  'Nuts and dried fruit': 'nut', Cleaning: 'spray', Laundry: 'detergent', 'Paper and foil': 'roll', Household: 'bulb',
+  Kitchenware: 'cup', 'Tools and garden': 'hammer', Stationery: 'pencil', 'Body care': 'drop', Pharmacy: 'pill',
+  Baby: 'nappy', Pets: 'paw', Clothes: 'shirt', Sport: 'ball', Tech: 'plug', Furniture: 'sofa', Hobby: 'palette',
+  'Free time': 'puzzle',
+  // The broader ones from before.
+  'Fruit and veg': 'apple', 'Meat and fish': 'meat', 'Bathroom and pharmacy': 'pill', Breakfast: 'coffee',
+  'Pasta and rice': 'pasta', 'Pets and baby': 'paw', Snacks: 'crisps', 'Spices and sauces': 'spice',
 };
 
 export function categoryIcon(category: string): string {
-  return categoryIcons[category] ?? 'basket';
+  return categoryIcons[category] ?? categoryIcons[category.split('/')[0]] ?? 'basket';
 }
 
 /** The icon an item shows: its own, else the one its name suggests, else its category's. */

@@ -20,6 +20,7 @@ import type {
   Store,
   StoreDetail,
   StoreRule,
+  SubCategory,
   UseResult,
 } from '../types.ts';
 import type { HistoryEntry, ProductRating } from '../history.ts';
@@ -254,6 +255,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       name_de: x.name_de,
       name_en: x.name_en,
       category: x.category,
+      subcategory: x.subcategory ?? null,
       icon: x.icon,
       colour: x.colour as ItemType['colour'],
       off_tags: x.off_tags ?? [],
@@ -277,10 +279,17 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       opened_days: x.opened_days ?? null,
     };
   };
-  const categoryOut = (t: Tables, c: CategoryRow): Category => ({
+  const categoryOut = (t: Tables, c: CategoryRow, withHidden = false): Category => ({
+    ...categoryBase(t, c),
+    subs: c.parent
+      ? []
+      : Object.values(t.categories).filter((x) => x.parent === c.key && (withHidden || !x.hidden)).sort(byPosition).map((x) => categoryBase(t, x)),
+  });
+  const categoryBase = (t: Tables, c: CategoryRow): SubCategory => ({
     id: idOf(c)!,
     uid: c.uid,
     key: c.key,
+    parent: c.parent ?? null,
     name_de: c.name_de,
     name_en: c.name_en,
     icon: c.icon,
@@ -288,7 +297,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     position: c.position,
     starter: c.starter,
     hidden: c.hidden,
-    item_count: Object.values(t.types).filter((x) => x.category === c.key).length,
+    item_count: Object.values(t.types).filter((x) => (c.parent ? x.subcategory : x.category) === c.key).length,
     product_count: Object.values(t.products).filter((p) => p.category === c.key).length,
   });
   const typeDetail = (t: Tables, x: TypeRow): ItemTypeDetail => ({
@@ -363,6 +372,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     builtin_key: c.builtin_key ?? null,
     website: c.website ?? null,
     kind: (c.kind ?? 'supermarket') as Chain['kind'],
+    new_layout: c.new_layout ?? false,
   });
   const brandOut = (t: Tables, b: BrandRow): Brand => ({
     id: idOf(b)!,
@@ -416,6 +426,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     position: a.position,
     categories: a.categories,
     tags: a.tags ?? [],
+    item_order: a.item_order ?? [],
   });
   const placementOut = (t: Tables, p: PlacementRow): Placement => ({
     id: idOf(p)!,
@@ -920,7 +931,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
         }
       }
       const t = engine.view;
-      const rows = Object.values(t.categories).filter((c) => !c.hidden).sort(byPosition);
+      const rows = Object.values(t.categories).filter((c) => !c.hidden && !c.parent).sort(byPosition);
       if (rows.length) return rows.map((c) => c.key);
       return [...new Set([...Object.values(t.products), ...Object.values(t.entries)].map((x) => x.category))].sort();
     },
@@ -1102,6 +1113,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       const uid = await queue('chain.update', c, uidFor(engine.view, 'chains', id));
       return after((v) => chainOut(v, v.chains[uid]));
     },
+    chainLayout: thenSync(online.chainLayout),
     deleteChain: async (id) => {
       await queue('chain.delete', {}, uidFor(engine.view, 'chains', id));
     },
@@ -1276,9 +1288,9 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       local(
         (t) =>
           Object.values(t.categories)
-            .filter((c) => withHidden || !c.hidden)
+            .filter((c) => !c.parent && (withHidden || !c.hidden))
             .sort(byPosition)
-            .map((c) => categoryOut(t, c)),
+            .map((c) => categoryOut(t, c, withHidden)),
         () => online.categoryRows(withHidden),
       ),
     createCategory: async (c) => {
@@ -1291,8 +1303,10 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
     },
     orderCategories: async (ids) => {
       const t = engine.view;
-      const rows = Object.values(t.categories).sort(byPosition);
       const first = [...new Set(ids)].map((id) => uidFor(t, 'categories', id));
+      // One level at a time: a category's sub-categories, or the categories.
+      const parent = t.categories[first[0]]?.parent ?? null;
+      const rows = Object.values(t.categories).filter((c) => (c.parent ?? null) === parent).sort(byPosition);
       const ordered = [...first, ...rows.map((c) => c.uid).filter((u) => !first.includes(u))];
       for (const [pos, uid] of ordered.entries()) if (t.categories[uid].position !== pos) await queue('category.update', { position: pos }, uid);
       return after((v) => ordered.map((u) => categoryOut(v, v.categories[u])));

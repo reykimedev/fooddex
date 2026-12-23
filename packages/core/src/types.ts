@@ -135,6 +135,8 @@ export const Aisle = z.object({
   categories: z.array(z.string()),
   /** The household's item tags found in this section ("BBQ"); a server from before has none. */
   tags: z.array(z.string()).default([]),
+  /** Item names (itemKey) in the order they are walked past; the others come after them. */
+  item_order: z.array(z.string()).default([]),
 });
 export type Aisle = z.infer<typeof Aisle>;
 
@@ -159,6 +161,8 @@ export const Chain = z.object({
   kind: ChainKind.catch('supermarket').default('supermarket'),
   // Its shop on the web; {q} is replaced by the item.
   website: z.string().nullable().default(null),
+  /** Fooddex ships newer sections for this chain; the household changed its own, so they are offered. */
+  new_layout: z.boolean().default(false),
 });
 export type Chain = z.infer<typeof Chain>;
 
@@ -286,6 +290,8 @@ export const ItemType = z.object({
   name_de: z.string(),
   name_en: z.string(),
   category: z.string(),
+  /** A sub-category of its category, by key ("Sauces/Pasta sauces"); null: the category itself. */
+  subcategory: z.string().nullable().default(null),
   /** Null: the app suggests one from the name (suggestIcon). */
   icon: z.string().nullable(),
   colour: Colour.nullable(),
@@ -510,7 +516,7 @@ export function shopLink(website: string, item: string): string {
  * A category items group and sort under: Dairy, Drinks, or one the household made. Products, items, list
  * entries and aisles store its `key` (the English name it was made with), so a rename changes only the names.
  */
-export const Category = z.object({
+const CategoryBase = z.object({
   id: z.number(),
   uid: z.string().optional(),
   key: z.string(),
@@ -524,13 +530,20 @@ export const Category = z.object({
   hidden: z.boolean(),
   item_count: z.number().default(0),
   product_count: z.number().default(0),
+  /** The key of the category this is a sub-category of; null for a category. */
+  parent: z.string().nullable().default(null),
 });
+/** A category with its sub-categories: Sauces with Pasta sauces, Dressings, ... Items and aisles can name one. */
+export const Category = CategoryBase.extend({ subs: z.array(CategoryBase).default([]) });
 export type Category = z.infer<typeof Category>;
+export type SubCategory = z.infer<typeof CategoryBase>;
+
+type Named = { key: string; name_de: string; name_en: string };
 
 /** The name a category key shows in the app's language; the key itself when no row has it. */
-export function categoryName(categories: readonly { key: string; name_de: string; name_en: string }[], key: string, locale: string): string {
-  const c = categories.find((x) => x.key === key);
-  return c ? typeName(c, locale) : key;
+export function categoryName(categories: readonly (Named & { subs?: readonly Named[] })[], key: string, locale: string): string {
+  const c = categories.find((x) => x.key === key) ?? categories.find((x) => key.startsWith(`${x.key}/`))?.subs?.find((x) => x.key === key);
+  return c ? typeName(c, locale) : key.split('/').pop()!;
 }
 
 /** The key a typed category name stands for ("milchprodukte" is Dairy), as fooddex.categories.find. */

@@ -96,6 +96,8 @@ class ItemType(Synced, Base):
     name_en: Mapped[str] = mapped_column(String(80))
     name_de: Mapped[str] = mapped_column(String(80))
     category: Mapped[str] = mapped_column(String(60), default="Other")
+    # A sub-category of `category` ("Sauces/Pasta sauces"), by key; None: the category itself.
+    subcategory: Mapped[str | None] = mapped_column(String(60))
     icon: Mapped[str | None] = mapped_column(String(40))
     colour: Mapped[str | None] = mapped_column(String(20))
     # Open Food Facts category tags this type covers, most specific first ("en:mustards").
@@ -321,6 +323,8 @@ class StoreChain(Synced, Base):
     kind: Mapped[str] = mapped_column(String(20), default="supermarket", server_default="supermarket")
     # Its shop on the web, for "check on their site" (search URL; {q} is replaced by the item).
     website: Mapped[str | None] = mapped_column(String(200))
+    # Fooddex ships newer aisles for this chain, but the household changed its own: the app offers them.
+    new_layout: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     stores: Mapped[list["Store"]] = relationship(back_populates="chain", order_by="Store.name")
 
@@ -348,7 +352,10 @@ class ListStore(Base):
 
 
 class Aisle(Synced, Base):
-    """An aisle in walking order, owned by a chain or by one branch, with the categories and tags found there."""
+    """An aisle in walking order, owned by a chain or by one branch, with the categories and tags found there.
+
+    `categories` also holds keys of sub-categories: Pasta sauces next to the pasta, the other sauces elsewhere.
+    """
 
     __tablename__ = "aisles"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -359,6 +366,8 @@ class Aisle(Synced, Base):
     categories: Mapped[list[str]] = mapped_column(JSON, default=list)
     # The household's item tags found here ("BBQ", "Asian"): an item with one goes here before its category does.
     tags: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
+    # Item names in the order the household walks past them (services.item_key); others come after them.
+    item_order: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
 
 
 class ItemPlacement(Synced, Base):
@@ -615,6 +624,9 @@ class Category(Synced, Base):
     made with), so renaming only changes `name_de`/`name_en`. Starter categories (`starter`) come from
     fooddex.categories and are hidden instead of deleted. Every category name stored anywhere has a row:
     a new one typed in the app becomes the household's own (see fooddex.categories.ensure).
+
+    A row with a `parent` is a sub-category; its key starts with the parent's ("Sauces/Pasta sauces").
+    Only item types and aisles name sub-categories, everything else names the category.
     """
 
     __tablename__ = "categories"
@@ -622,6 +634,8 @@ class Category(Synced, Base):
     __table_args__ = (UniqueConstraint("household_id", "key", name="uq_categories_household_key"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     key: Mapped[str] = mapped_column(String(60))
+    # The key of the category this is a sub-category of; None for a category.
+    parent: Mapped[str | None] = mapped_column(String(60))
     name_en: Mapped[str] = mapped_column(String(60))
     name_de: Mapped[str] = mapped_column(String(60))
     icon: Mapped[str | None] = mapped_column(String(40))

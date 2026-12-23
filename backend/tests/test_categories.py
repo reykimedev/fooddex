@@ -27,7 +27,7 @@ def act(type_, row_uid, **data):
 
 def test_starter_categories_come_in_shop_order(client):
     rows = cats(client)
-    assert rows[0]["key"] == "Fruit and veg" and rows[0]["name_de"] == "Früchte und Gemüse"
+    assert rows[0]["key"] == "Fruit" and rows[0]["name_de"] == "Früchte"
     assert rows[-1]["key"] == "Other"
     dairy = cat(client, "Dairy")
     assert dairy["starter"] and dairy["icon"] == "milk" and dairy["colour"] == "sky"
@@ -148,22 +148,62 @@ def test_create_category(client):
     assert client.post("/api/categories", json={"name_de": "Getränke"}).status_code == 409
 
 
+def test_sub_categories_sit_under_their_category(client):
+    sauces = cat(client, "Sauces")
+    pasta = next(c for c in sauces["subs"] if c["key"] == "Sauces/Pasta sauces")
+    assert pasta["name_de"] == "Pastasaucen" and pasta["parent"] == "Sauces" and pasta["item_count"] > 3
+    assert "Sauces/Pasta sauces" not in client.get("/api/categories").get_json()
+    # The same name may be used under two categories, not twice under one.
+    new = {"name_de": "Vegan", "parent": "Sauces"}
+    own = client.post("/api/categories", json=new)
+    assert own.status_code == 201 and own.get_json()["key"] == "Sauces/Vegan"
+    assert client.post("/api/categories", json=new).status_code == 409
+    assert client.post("/api/categories", json=new | {"parent": "Cheese"}).status_code == 201
+    assert client.post("/api/categories", json=new | {"parent": "Sauces/Vegan"}).status_code == 422
+    assert client.post("/api/categories", json=new | {"parent": "Nope"}).status_code == 422
+    subs = [c["id"] for c in cat(client, "Sauces")["subs"]]
+    assert client.post("/api/categories/order", json={"ids": subs[::-1]}).status_code == 200
+    assert [c["id"] for c in cat(client, "Sauces")["subs"]] == subs[::-1]
+    # Deleting an own one leaves its items in the category.
+    t = client.post("/api/types", json={"name_de": "Dip X", "category": "Sauces", "subcategory": "Sauces/Vegan"})
+    assert t.get_json()["subcategory"] == "Sauces/Vegan"
+    assert client.delete(f"/api/categories/{own.get_json()['id']}").status_code == 204
+    t = client.get(f"/api/types/{t.get_json()['id']}").get_json()
+    assert t["category"] == "Sauces" and t["subcategory"] is None
+
+
+def test_an_item_has_one_sub_category_of_its_category(client):
+    t = next(t for t in client.get("/api/types?q=pasta sauce").get_json() if t["key"] == "pasta_sauce")
+    url = f"/api/types/{t['id']}"
+    assert (t["category"], t["subcategory"]) == ("Sauces", "Sauces/Pasta sauces")
+    # Another category: the old sub-category goes; a sub-category alone brings its category with it.
+    t = client.patch(url, json={"category": "Tins and jars"}).get_json()
+    assert (t["category"], t["subcategory"]) == ("Tins and jars", None)
+    t = client.patch(url, json={"subcategory": "Pasta/Fresh pasta"}).get_json()
+    assert (t["category"], t["subcategory"]) == ("Pasta", "Pasta/Fresh pasta")
+    t = client.patch(url, json={"subcategory": "Sauces/Dressings", "category": "Pasta"}).get_json()
+    assert (t["category"], t["subcategory"]) == ("Pasta", None)
+    # A product keeps to categories: a sub-category's key means its category.
+    p = client.post("/api/products", json={"name": "Thing", "category": "Sauces/Dressings", "type_id": None})
+    assert p.get_json()["category"] == "Sauces"
+
+
 def test_reorder(client):
-    snacks, drinks = cat(client, "Snacks"), cat(client, "Drinks")
+    snacks, drinks = cat(client, "Sweets"), cat(client, "Drinks")
     res = client.post("/api/categories/order", json={"ids": [snacks["id"], drinks["id"]]})
     assert res.status_code == 200
-    assert [c["key"] for c in cats(client)][:3] == ["Snacks", "Drinks", "Fruit and veg"]
+    assert [c["key"] for c in cats(client)][:3] == ["Sweets", "Drinks", "Fruit"]
     assert client.post("/api/categories/order", json={"ids": [99999]}).status_code == 404
 
 
 def test_hiding_a_starter_keeps_its_items(client):
-    pets = cat(client, "Pets and baby")
+    pets = cat(client, "Pets")
     assert client.delete(f"/api/categories/{pets['id']}").status_code == 204
-    assert "Pets and baby" not in client.get("/api/categories").get_json()
-    hidden = cat(client, "Pets and baby", hidden=True)
+    assert "Pets" not in client.get("/api/categories").get_json()
+    hidden = cat(client, "Pets", hidden=True)
     assert hidden["hidden"] and hidden["item_count"] > 0
     client.patch(f"/api/categories/{pets['id']}", json={"hidden": False})
-    assert "Pets and baby" in client.get("/api/categories").get_json()
+    assert "Pets" in client.get("/api/categories").get_json()
 
 
 def test_other_cannot_go(client):
@@ -177,14 +217,14 @@ def test_deleting_an_own_category_moves_its_items(client):
     p = client.post("/api/products", json={"name": "Balloons", "category": "Party"}).get_json()
     t = client.post("/api/types", json={"name_de": "Konfetti", "category": "Party"}).get_json()
     chain = client.post("/api/chains", json={"name": "Shop"}).get_json()
-    aisle = client.post("/api/aisles", json={"chain_id": chain["id"], "name": "1", "categories": ["Party", "Snacks"]})
+    aisle = client.post("/api/aisles", json={"chain_id": chain["id"], "name": "1", "categories": ["Party", "Sweets"]})
     assert aisle.status_code == 201, aisle.get_json()
-    snacks = cat(client, "Snacks")
+    snacks = cat(client, "Sweets")
     assert client.delete(f"/api/categories/{own['id']}?into={snacks['id']}").status_code == 204
-    assert client.get(f"/api/products/{p['id']}").get_json()["category"] == "Snacks"
-    assert client.get(f"/api/types/{t['id']}").get_json()["category"] == "Snacks"
+    assert client.get(f"/api/products/{p['id']}").get_json()["category"] == "Sweets"
+    assert client.get(f"/api/types/{t['id']}").get_json()["category"] == "Sweets"
     aisles = client.get(f"/api/chains/{chain['id']}/aisles").get_json()
-    assert aisles["aisles"][0]["categories"] == ["Snacks"]
+    assert aisles["aisles"][0]["categories"] == ["Sweets"]
     assert "Party" not in [c["key"] for c in cats(client, hidden=True)]
 
 
@@ -204,9 +244,9 @@ def test_categories_sync(client):
 def test_the_list_follows_the_category_order(client):
     lid = client.get("/api/lists").get_json()[0]["id"]
     client.post(f"/api/lists/{lid}/entries", json={"name": "Milk"})
-    client.post(f"/api/lists/{lid}/entries", json={"name": "Crisps", "category": "Snacks"})
+    client.post(f"/api/lists/{lid}/entries", json={"name": "Crisps", "category": "Sweets"})
     titles = [g["title"] for g in client.get(f"/api/lists/{lid}").get_json()["groups"]]
-    assert titles.index("Dairy") < titles.index("Snacks")
-    client.post("/api/categories/order", json={"ids": [cat(client, "Snacks")["id"]]})
+    assert titles.index("Dairy") < titles.index("Sweets")
+    client.post("/api/categories/order", json={"ids": [cat(client, "Sweets")["id"]]})
     titles = [g["title"] for g in client.get(f"/api/lists/{lid}").get_json()["groups"]]
-    assert titles.index("Snacks") < titles.index("Dairy")
+    assert titles.index("Sweets") < titles.index("Dairy")

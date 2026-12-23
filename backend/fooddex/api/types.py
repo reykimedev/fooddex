@@ -103,7 +103,7 @@ def update_type(tid: int):
             p = s.get(Product, fields["preferred_product_id"]) or _raise(not_found("Product"))
             if p.type_id != t.id:
                 raise ApiError(422, "invalid", "The usual product must belong to this item")
-        services.edit_type(t, fields, ("list_id", "preferred_product_id", "icon", "colour", "form"))
+        services.edit_type(t, fields, ("list_id", "preferred_product_id", "subcategory", "icon", "colour", "form"))
         s.flush()
         return jsonify(serialize.item_type(t, products=True))
 

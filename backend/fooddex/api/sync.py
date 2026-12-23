@@ -262,6 +262,8 @@ def aisle_update(s: Session, uid: str, data: dict) -> Result:
         stores.take_categories(s, a, fields["categories"])
     if "tags" in fields:
         stores.take_tags(s, a, fields["tags"])
+    if "item_order" in fields:
+        stores.order_items(a, fields["item_order"])
     return result
 
 
@@ -737,7 +739,10 @@ def category_create(s: Session, uid: str, data: dict) -> Result:
     d = sc.SyncCategoryCreate.model_validate(data)
     if _exists(s, Category, uid):
         return APPLIED
-    if known := categories.find(s, d.name_de) or categories.find(s, d.name_en or d.name_de):
+    categories.check_parent(s, d.parent)
+    if known := categories.find(s, d.name_de, parent=d.parent) or categories.find(
+        s, d.name_en or d.name_de, parent=d.parent
+    ):
         sync.merged(s, uid, known)
         return {"status": "merged", "into": known.uid}
     categories.create(s, uid=uid, **d.model_dump())
@@ -749,7 +754,7 @@ def category_update(s: Session, uid: str, data: dict) -> Result:
     c = _need(s, Category, uid)
     fields, result = _fresh(s, c, d.model_dump(exclude_unset=True))
     for n in (fields.get("name_de"), fields.get("name_en")):
-        if n and categories.find(s, n, exclude=c.id) is not None:
+        if n and categories.find(s, n, exclude=c.id, parent=c.parent) is not None:
             raise ApiError(409, "exists", "A category with this name already exists")
     categories.edit(c, fields)
     return result

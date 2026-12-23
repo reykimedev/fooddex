@@ -85,6 +85,7 @@ def item_type(t: ItemType, in_stock: float | None = None, products: bool = False
         "name_de": t.name_de,
         "name_en": t.name_en,
         "category": t.category,
+        "subcategory": t.subcategory,
         "icon": t.icon,
         "colour": t.colour,
         "off_tags": list(t.off_tags or []),
@@ -162,6 +163,7 @@ def aisle(a: Aisle) -> dict:
         "position": a.position,
         "categories": list(a.categories or []),
         "tags": list(a.tags or []),
+        "item_order": list(a.item_order or []),
     }
 
 
@@ -178,6 +180,7 @@ def chain(c: StoreChain) -> dict:
         "builtin_key": c.builtin_key,
         "kind": c.kind,
         "website": c.website,
+        "new_layout": c.new_layout,
     }
 
 
@@ -215,11 +218,12 @@ def shopping_list(sl: ShoppingList) -> dict:
     }
 
 
-def category(c: Category, items: int = 0, products: int = 0) -> dict:
+def category(c: Category, items: int = 0, products: int = 0, subs: list[dict] | None = None) -> dict:
     return {
         "id": c.id,
         "uid": c.uid,
         "key": c.key,
+        "parent": c.parent,
         "name_de": c.name_de,
         "name_en": c.name_en,
         "icon": c.icon,
@@ -229,6 +233,7 @@ def category(c: Category, items: int = 0, products: int = 0) -> dict:
         "hidden": c.hidden,
         "item_count": items,
         "product_count": products,
+        "subs": subs or [],
     }
 
 

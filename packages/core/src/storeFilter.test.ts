@@ -6,7 +6,7 @@ import type { Chain, Store } from './types.ts';
 const store = (id: number, name: string, lat: number | null = null, address: string | null = null): Store =>
   ({ id, chain_id: 1, chain_name: null, name, label: name, own_aisles: false, latitude: lat, longitude: lat == null ? null : 8.54, address });
 const chain = (id: number, name: string, stores: Store[], builtin_key: string | null = null): Chain =>
-  ({ id, name, colour: 'mint', stores, builtin_key, kind: 'supermarket', website: null });
+  ({ id, name, colour: 'mint', stores, builtin_key, kind: 'supermarket', website: null, new_layout: false });
 
 const chains = [
   chain(1, 'Migros', [store(10, 'Migros Altstadt', 47.37, 'Limmatquai 1, Zürich'), store(11, 'Migros Bern', 46.95)], 'migros'),

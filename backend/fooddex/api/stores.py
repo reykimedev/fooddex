@@ -61,6 +61,21 @@ def update_chain(cid: int):
         return jsonify(serialize.chain(c))
 
 
+@api.post("/chains/<int:cid>/layout")
+def chain_layout(cid: int):
+    """The newer built-in aisles offered to a changed chain: take them, or keep the household's own."""
+    from fooddex.builtin_stores import apply_layout
+
+    data = body(schemas.ChainLayoutIn)
+    with db().session() as s:
+        c = s.get(StoreChain, cid) or _raise(not_found("Chain"))
+        if data.use:
+            apply_layout(s, c)
+        c.new_layout = False
+        s.flush()
+        return jsonify(serialize.chain(c))
+
+
 @api.delete("/chains/<int:cid>")
 def delete_chain(cid: int):
     with db().session() as s:
@@ -169,6 +184,8 @@ def update_aisle(aid: int):
             stores.take_categories(s, a, data.categories)
         if data.tags is not None:
             stores.take_tags(s, a, data.tags)
+        if data.item_order is not None:
+            stores.order_items(a, data.item_order)
         return jsonify(serialize.aisle(a))
 
 

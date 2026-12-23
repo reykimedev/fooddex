@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from fooddex import availability as av
 from fooddex import history, services
-from fooddex.models import Aisle, ListEntry, Price, Product, ProductHistory, StockItem, Store
+from fooddex.models import Aisle, ItemType, ListEntry, Price, Product, ProductHistory, StockItem, Store
 
 SALE_DAYS = 14
 LIMIT = 8
@@ -43,9 +43,10 @@ def aisle_of(
     placements: dict,
     tags: list[str] | None = None,
     by_tag: dict | None = None,
+    item: ItemType | None = None,
 ):
     """The aisle a product sits in at a store, the way the list sorts it (fooddex.services.sorted_entries)."""
-    return services.aisle_for(name, category, form, tags, by_name, by_category, by_tag or {}, placements)
+    return services.aisle_for(name, category, form, tags, by_name, by_category, by_tag or {}, placements, item)
 
 
 def latest_prices(s: Session, store: Store, since: date) -> dict[int, Price]:
@@ -93,7 +94,15 @@ def matches(s: Session, store: Store, list_id: int | None = None, today: date | 
             continue
         price = prices.get(p.id)
         aisle = aisle_of(
-            p.name, p.category, p.form, by_name, by_category, placements, p.type.tags if p.type else None, by_tag
+            p.name,
+            p.category,
+            p.form,
+            by_name,
+            by_category,
+            placements,
+            services.aisle_tags(p.type),
+            by_tag,
+            p.type,
         )
         if price is not None and price.discounted:
             sale.append(Match(p, "on_sale", aisle, price))

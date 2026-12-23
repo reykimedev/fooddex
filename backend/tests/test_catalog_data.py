@@ -15,6 +15,10 @@ def test_every_item_has_a_starter_category_and_names():
         assert item["category"] in keys, item["key"]
         if item["category"] != "Other":  # "Other" is grey, its items keep a colour of their own
             assert item["colour"] == keys[item["category"]]["colour"], item["key"]
+        if sub := item.get("subcategory"):
+            parent, name = sub.split("/", 1)
+            assert parent == item["category"], item["key"]
+            assert name in [c["key"] for c in keys[parent]["subs"]], item["key"]
         assert item["en"].strip() and item["de"].strip(), item["key"]
 
 
@@ -22,6 +26,17 @@ def test_names_are_unique():
     for lang in ("en", "de"):
         names = [i[lang].lower() for i in ITEMS]
         assert len(names) == len(set(names)), [n for n in names if names.count(n) > 1]
+
+
+def test_sub_categories_are_in_use_and_unique():
+    used = {i.get("subcategory") for i in ITEMS}
+    for c in STARTER:
+        for lang in ("key", "de"):
+            names = [x[lang].lower() for x in c["subs"]]
+            assert len(names) == len(set(names)), c["key"]
+        for x in c["subs"]:
+            key = f"{c['key']}/{x['key']}"
+            assert key in used and len(key) <= 60, key
 
 
 def test_every_icon_is_drawn():

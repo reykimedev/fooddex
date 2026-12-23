@@ -33,6 +33,7 @@ type TypeFields = {
   name_de?: string;
   name_en?: string;
   category?: string;
+  subcategory?: string | null;
   icon?: string | null;
   colour?: ItemType['colour'];
   form?: string | null;
@@ -267,7 +268,7 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     customiseStore: (id: number) => call(StoreDetail, 'POST', `/stores/${id}/customise`),
     inheritStore: (id: number) => call(StoreDetail, 'POST', `/stores/${id}/inherit`),
     createAisle: (a: { chain_id?: number; store_id?: number; name: string; categories?: string[]; tags?: string[] }) => call(Aisle, 'POST', '/aisles', a),
-    updateAisle: (id: number, a: { name?: string; categories?: string[]; tags?: string[] }) => call(Aisle, 'PATCH', `/aisles/${id}`, a),
+    updateAisle: (id: number, a: { name?: string; categories?: string[]; tags?: string[]; item_order?: string[] }) => call(Aisle, 'PATCH', `/aisles/${id}`, a),
     deleteAisle: (id: number) => call(none, 'DELETE', `/aisles/${id}`),
     orderAisles: (ids: number[]) => call(z.array(Aisle), 'PUT', '/aisles/order', { aisle_ids: ids }),
     placeItem: (p: { chain_id?: number; store_id?: number; item: string; aisle_name: string }) => call(Placement, 'PUT', '/placements', p),
@@ -301,6 +302,8 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     // Where items are sold: brands, store rules, where to get an entry, what only one place has.
     updateChain: (id: number, c: { name?: string; colour?: Chain['colour']; kind?: Chain['kind']; website?: string | null }) =>
       call(Chain, 'PATCH', `/chains/${id}`, c),
+    /** The newer sections offered to a changed chain: take them (true), or keep the household's own. */
+    chainLayout: (id: number, use: boolean) => call(Chain, 'POST', `/chains/${id}/layout`, { use }),
     brands: () => call(z.array(Brand), 'GET', '/brands'),
     createBrand: (name: string) => call(Brand, 'POST', '/brands', { name }),
     /** chain_ids: the chains its products are sold at; [] means anywhere. */
@@ -321,7 +324,7 @@ export function createClient(baseUrl: string, options: ClientOptions = {}) {
     // Categories: editable rows behind the category keys products, items and entries store.
     /** Every category in the household's order, with how many items and products are in it. */
     categoryRows: (withHidden = false) => call(z.array(Category), 'GET', `/categories/all${withHidden ? '?hidden=1' : ''}`),
-    createCategory: (c: CategoryFields & { name_de: string }) => call(Category, 'POST', '/categories', c),
+    createCategory: (c: CategoryFields & { name_de: string; parent?: string }) => call(Category, 'POST', '/categories', c),
     updateCategory: (id: number, c: CategoryFields & { position?: number; hidden?: boolean }) =>
       call(Category, 'PATCH', `/categories/${id}`, c),
     /** Category ids in the new order; the ones left out follow in their order. */

@@ -73,17 +73,21 @@ def seed() -> None:
         s.add_all([migros, hw])
         s.flush()
         aisles = [
-            ("Fruit and veg", ["Fruit and veg"]),
+            ("Fruit and veg", ["Fruit", "Vegetables"]),
             ("Bakery", ["Bakery"]),
-            ("Dairy and eggs", ["Dairy"]),
-            ("Meat and fish", ["Meat and fish"]),
+            ("Dairy and eggs", ["Dairy", "Cheese", "Eggs"]),
+            ("Meat and fish", ["Meat", "Fish"]),
             ("Frozen", ["Frozen"]),
             ("Drinks", ["Drinks"]),
         ]
         for k, (name, cats) in enumerate(aisles if sample_aisles else []):
             s.add(Aisle(chain_id=migros.id, name=name, position=k, categories=cats))
         for k, (name, cats) in enumerate(
-            [("Fixings", ["Screws and fixings"]), ("Paint", ["Paint"]), ("Garden", ["Garden"])]
+            [
+                ("Fixings", ["Tools and garden"]),
+                ("Paint", ["Tools and garden/Paint and varnish"]),
+                ("Garden", ["Tools and garden/Garden supplies"]),
+            ]
         ):
             s.add(Aisle(chain_id=hw.id, name=name, position=k, categories=cats))
         altstadt = Store(chain_id=migros.id, name="Altstadt")
@@ -95,11 +99,11 @@ def seed() -> None:
         hardware.stores = [hw_branch]
         stock = [
             ("Greek yogurt 500 g", "Dairy", "cup", "Fridge", 1, 1),
-            ("Spinach 200 g", "Fruit and veg", "leaf", "Fridge", 1, 2),
-            ("Ham slices", "Meat and fish", "meat", "Fridge", 1, 3),
+            ("Spinach 200 g", "Vegetables", "leaf", "Fridge", 1, 2),
+            ("Ham slices", "Meat", "meat", "Fridge", 1, 3),
             ("Whole milk 1 l", "Dairy", "milk", "Pantry", 2, 90),
-            ("Coffee beans 1 kg", "Breakfast", "coffee", "Pantry", 1, None),
-            ("Spaghetti 500 g", "Pasta and rice", "pasta", "Pantry", 3, 400),
+            ("Coffee beans 1 kg", "Coffee and tea", "coffee", "Pantry", 1, None),
+            ("Spaghetti 500 g", "Pasta", "pasta", "Pantry", 3, 400),
             ("Peas 500 g", "Frozen", "snow", "Freezer", 2, 200),
         ]
         for name, cat, icon, place, qty, days in stock:
@@ -115,12 +119,12 @@ def seed() -> None:
                 )
             )
         for name, note, cat in [
-            ("Apples", "Gala, 1 kg", "Fruit and veg"),
+            ("Apples", "Gala, 1 kg", "Fruit"),
             ("Bread", "Zopf 500 g", "Bakery"),
             ("Butter", "250 g", "Dairy"),
         ]:
             s.add(ListEntry(list_id=groceries.id, name=name, note=note, category=cat))
-        s.add(ListEntry(list_id=hardware.id, name="Wood screws", note="4×40, 100 pcs", category="Screws and fixings"))
+        s.add(ListEntry(list_id=hardware.id, name="Wood screws", note="4×40, 100 pcs", category="Tools and garden"))
     print("Sample data added.")
 
 

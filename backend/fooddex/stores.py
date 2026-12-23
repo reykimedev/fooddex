@@ -51,6 +51,11 @@ def take_tags(s: Session, aisle: Aisle, tags: list[str]) -> None:
     aisle.tags = kept
 
 
+def order_items(aisle: Aisle, names: list[str]) -> None:
+    """The items of an aisle in walking order, by name."""
+    aisle.item_order = list(dict.fromkeys(k for n in names if (k := services.item_key(n))))
+
+
 def add_aisle(
     s: Session,
     chain_id: int | None,
@@ -92,6 +97,7 @@ def customise(s: Session, st: Store, uids: list[str] | None = None) -> None:
             position=a.position,
             categories=list(a.categories or []),
             tags=list(a.tags or []),
+            item_order=list(a.item_order or []),
         )
         if uids and i < len(uids):
             copy.uid = uids[i]

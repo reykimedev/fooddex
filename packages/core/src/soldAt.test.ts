@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { matchChain, soldAt } from './soldAt.ts';
 import type { Chain } from './types.ts';
 
-const chain = (id: number, name: string): Chain => ({ id, name, colour: 'mint', stores: [], builtin_key: null, kind: 'supermarket', website: null });
+const chain = (id: number, name: string): Chain => ({ id, name, colour: 'mint', stores: [], builtin_key: null, kind: 'supermarket', website: null, new_layout: false });
 const chains = [chain(1, 'Migros'), chain(2, 'Coop'), chain(3, 'Coop Pronto'), chain(4, 'Volg')];
 
 test('a store name finds its chain: same name, any case or accents, or a longer name it starts', () => {

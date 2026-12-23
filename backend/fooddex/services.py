@@ -412,23 +412,27 @@ def set_type(p: Product, type_id: int | None, keep: set[str] | frozenset[str] = 
     p.type_id = type_id
 
 
-def edit_type(t: ItemType, fields: dict, nullable: tuple[str, ...] = ("icon", "colour", "form")) -> None:
+def edit_type(t: ItemType, fields: dict, nullable: tuple[str, ...] = ("subcategory", "icon", "colour", "form")) -> None:
     """Writes the sent fields. A starter item whose names, icon or the like change is marked customised,
     so catalog updates leave it alone (see fooddex.catalog.sync_catalog).
     """
     from fooddex.catalog import CATALOG_FIELDS
 
+    if fields.get("subcategory") and "category" not in fields and (s := object_session(t)) is not None:
+        child = s.scalar(select(Category).where(Category.key == fields["subcategory"]))
+        if child is not None and child.parent:
+            fields = {"category": child.parent, **fields}  # a sub-category of another category moves the item there
     for k, v in fields.items():
         if v is None and k not in nullable:
             continue
         if k in CATALOG_FIELDS and getattr(t, k) != v and t.key:
             t.customised = True
         if k == "category" and v != t.category:
-            _move_type(t, v)
+            move_type(t, v)
         setattr(t, k, v)
 
 
-def _move_type(t: ItemType, category: str) -> None:
+def move_type(t: ItemType, category: str) -> None:
     """An item's products and its open list entries are in the item's category: they move with it."""
     for p in t.products:
         p.category = category
@@ -587,6 +591,11 @@ def item_key(name: str) -> str:
     return " ".join(name.lower().split())
 
 
+def item_keys(name: str, item: ItemType | None) -> list[str]:
+    """What an entry can be placed or ordered by at a store: its own name, then its item's in both languages."""
+    return [item_key(name), *(item_key(n) for n in (item.name_de, item.name_en))] if item else [item_key(name)]
+
+
 def tag_index(aisles: list[Aisle]) -> dict[str, Aisle]:
     """Tag (any case) -> the aisle holding it, the first in walking order."""
     out: dict[str, Aisle] = {}
@@ -605,19 +614,36 @@ def aisle_for(
     by_category: dict[str, Aisle],
     by_tag: dict[str, Aisle],
     placements: dict[str, str],
+    item: ItemType | None = None,
 ) -> Aisle | None:
     """Where an item sits at a store: its own placement, then the frozen or tinned aisle, then an aisle holding
-    one of its item's tags (#270), then its category's aisle. The phone sorts the same way (sync/sorting.ts)."""
-    placed = placements.get(item_key(name))
+    one of its item's tags (#270), then its sub-category's aisle, then its category's. The phone sorts the
+    same way (sync/sorting.ts)."""
+    # Frozen fish is not the Fish that was placed at the counter: the item's place counts for its usual form.
+    same = item if item is not None and (form or None) == (item.form or None) else None
+    placed = next((p for k in item_keys(name, same) if (p := placements.get(k))), None)
+    subcategory = item.subcategory if item else None
     if placed and (a := by_name.get(placed.lower())):
         return a
     kept = FORM_CATEGORY.get(form or "")
-    if kept and (a := by_category.get(kept)):
-        return a
+    if kept:
+        # Tinned tuna: the aisle for tinned fish before the one for tins.
+        fits = subcategory if (subcategory or "").startswith(f"{kept}/") else None
+        if a := by_category.get(fits or "") or by_category.get(kept):
+            return a
     for t in tags or []:
         if a := by_tag.get(t.casefold()):
             return a
+    if not kept and subcategory and (a := by_category.get(subcategory)):
+        return a
     return by_category.get(kept or category)
+
+
+def aisle_tags(t: ItemType | None) -> list[str]:
+    """The tags an aisle can hold an item by: the household's own, then the starter ones, by either name."""
+    if t is None:
+        return []
+    return [*(t.tags or []), *(n for c in t.catalog_tags or [] for n in (c["en"], c["de"]))]
 
 
 def sorted_entries(s: Session, entries: list[ListEntry], store: Store | None) -> list[dict]:
@@ -663,8 +689,9 @@ def sorted_entries(s: Session, entries: list[ListEntry], store: Store | None) ->
             continue
         # Frozen spinach goes to Frozen, tinned to Tins and jars; fresh, chilled and dried follow the category.
         category = FORM_CATEGORY.get(e.form or "", e.category)
-        tags = e.type.tags if e.type else None
-        aisle = aisle_for(e.name, e.category, e.form, tags, by_name, by_category, by_tag, placements)
+        aisle = aisle_for(
+            e.name, e.category, e.form, aisle_tags(e.type), by_name, by_category, by_tag, placements, e.type
+        )
         if aisle:
             key = (aisle.position, aisle.name)
             g = groups.setdefault(
@@ -678,6 +705,10 @@ def sorted_entries(s: Session, entries: list[ListEntry], store: Store | None) ->
                 {"title": category, "aisle_id": None, "only_at": None, "away": None, "where": [], "entries": []},
             )
         g["entries"].append(e)
+    walk = {a.id: {k: i for i, k in enumerate(a.item_order)} for a in aisles if a.item_order}
+    for g in groups.values():
+        if pos := walk.get(g["aisle_id"]):
+            g["entries"].sort(key=lambda e: min(pos.get(k, len(pos)) for k in item_keys(e.name, e.type)))  # noqa: B023
     return [groups[k] for k in sorted(groups)]
 
 
