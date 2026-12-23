@@ -111,8 +111,8 @@ def test_section_holds_a_sub_category_or_a_starter_tag(client, groceries, migros
     for name, cats, tags in [
         ("Pasta", ["Pasta", "Sauces/Pasta sauces"], []),
         ("Sauces", ["Sauces"], []),
-        ("Tins", ["Tins and jars"], []),
-        ("Fish tins", ["Tins and jars/Tinned fish"], []),
+        ("Tins", ["Tins"], []),
+        ("Fish tins", ["Tins/Tinned fish"], []),
         ("Fondue corner", [], ["Fondue und Raclette"]),
     ]:
         body = {"chain_id": migros["id"], "name": name, "categories": cats, "tags": tags}

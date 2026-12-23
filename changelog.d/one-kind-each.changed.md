@@ -1,0 +1,1 @@
+Every category, sub-category and built-in store section now holds a single kind: Tins and Jars, Rice, Grains and Pulses, Coffee and Tea, Oil and Vinegar and more are on their own. Your items, products and list entries move over by themselves; stores you changed offer the new sections.

@@ -1,10 +1,14 @@
 """The broad starter categories split into one-kind ones, on a household from before (fooddex.category_split)."""
 
+import subprocess
+import sys
+
 import pytest
 from sqlalchemy import delete, select
 
 from fooddex.builtin_stores import CHAINS, sync_builtin_chains
 from fooddex.catalog import sync_catalog
+from fooddex.categories import STARTER
 from fooddex.category_split import AISLES, FROM, LAYOUTS, SEEN
 from fooddex.models import (
     Aisle,
@@ -17,6 +21,7 @@ from fooddex.models import (
     ShoppingList,
     StoreChain,
 )
+from fooddex.sync import cursor, pull
 
 
 @pytest.fixture
@@ -33,7 +38,7 @@ def old(app):
             ("pasta_sauce", "Pasta sauce", "Tins and jars", True),
             ("cheese", "Cheese", "Dairy", False),
             ("milk", "Milk", "Dairy", False),
-            ("apples", "Apples", "Tins and jars", True),  # the household put it there
+            ("apples", "Apples", "Drinks", True),  # the household put it there
         ]:
             s.add(ItemType(key=key, name_en=name, name_de=name, category=cat, customised=edited))
         s.add(ItemType(name_en="Grandma's secret", name_de="Omas Geheimnis", category="Snacks"))
@@ -69,7 +74,7 @@ def test_items_products_and_entries_move(old):
     assert (t["spaghetti"].category, t["spaghetti"].subcategory) == ("Pasta", "Pasta/Long pasta")
     assert (t["pasta_sauce"].category, t["pasta_sauce"].subcategory) == ("Sauces", "Sauces/Pasta sauces")
     assert t["cheese"].category == "Cheese" and t["milk"].category == "Dairy"
-    assert t["apples"].category == "Tins and jars"
+    assert t["apples"].category == "Drinks"
     assert t["Grandma's secret"].category == "Snacks"
     got = {p.name: p.category for p in s.scalars(select(Product))}
     assert got == {"Barilla Spaghetti": "Pasta", "Emmi Cheese 200 g": "Dairy", "Bag of crisps": "Savoury snacks"}
@@ -87,10 +92,10 @@ def test_old_categories_go_or_become_the_households(old):
     # New ones stand where the old one was.
     assert keys[:2] == ["Fruit", "Vegetables"] and keys.index("Cheese") < keys.index("Pasta") < keys.index("Sweets")
     # Once only: moving an item back sticks.
-    types(s)["pasta_sauce"].category = "Tins and jars"
+    types(s)["pasta_sauce"].category = "Tins"
     s.flush()
     sync_catalog(s)
-    assert types(s)["pasta_sauce"].category == "Tins and jars"
+    assert types(s)["pasta_sauce"].category == "Tins"
     assert s.get(BuiltinChainSeen, (1, SEEN)) is not None
 
 
@@ -107,7 +112,70 @@ def test_unchanged_stores_get_the_new_aisles_and_changed_ones_the_offer(old):
     assert aisles("migros") == next(c["aisles"] for c in CHAINS if c["key"] == "migros")
     assert not chains["migros"].new_layout and chains["coop"].new_layout
     mine = dict(aisles("coop"))["My pasta aisle"]
-    assert mine == ["Pasta", "Rice and grains", "Tins and jars", "Sauces/Pasta sauces"]
+    assert mine == ["Pasta", "Rice", "Grains", "Pulses", "Sauces/Pasta sauces", "Tins", "Jars"]
+
+
+def test_the_pairs_of_the_first_split_are_taken_apart(old):
+    s = old
+    for key in ("Tins and jars", "Rice and grains"):
+        if key != "Tins and jars":
+            s.add(Category(key=key, name_en=key, name_de=key, position=9, starter=True))
+        for name in ("Tinned fish", "Pickles and olives") if key == "Tins and jars" else ("Rice",):
+            s.add(Category(key=f"{key}/{name}", parent=key, name_en=name, name_de=name, position=0, starter=True))
+    s.flush()
+    s.add(ItemType(key="tuna", name_en="Tuna", name_de="Thunfisch", category="Tins and jars", customised=True))
+    s.add(ItemType(key="olives", name_en="Olives", name_de="Oliven", category="Tins and jars"))
+    s.add(ItemType(name_en="Mochi", name_de="Mochi", category="Rice and grains"))
+    s.flush()
+    t = types(s)
+    t["tuna"].subcategory = "Tins and jars/Tinned fish"
+    t["olives"].subcategory = "Tins and jars/Pickles and olives"
+    t["Mochi"].subcategory = "Rice and grains/Rice"
+    s.flush()
+    sync_catalog(s)
+    t = types(s)
+    assert (t["tuna"].category, t["tuna"].subcategory) == ("Tins", "Tins/Tinned fish")
+    assert (t["olives"].category, t["olives"].subcategory) == ("Jars", "Jars/Olives")
+    assert (t["Mochi"].category, t["Mochi"].subcategory) == ("Rice", None)
+    left = set(s.scalars(select(Category.key)))
+    assert not {k for k in left if k.startswith(("Tins and jars", "Rice and grains"))}
+
+
+def test_nothing_is_left_in_a_pair(old):
+    s = old
+    s.add(ItemType(name_en="Grandpa's lunch", name_de="Opas Znüni", category="Tins and jars"))
+    s.add(ItemType(name_en="Bath toy", name_de="Quietscher", category="Bathroom and pharmacy"))
+    s.flush()
+    sync_catalog(s)
+    t = types(s)
+    assert t["Grandpa's lunch"].category == "Tins"
+    assert t["Bath toy"].category == "Body care"
+    assert not [k for k in s.scalars(select(Category.key)) if " and " in k]
+
+
+def test_phones_that_synced_before_reload_everything(old):
+    s = old
+    s.add(ItemType(name_en="Mochi", name_de="Mochi", category="Baking"))
+    s.flush()
+    before, _ = cursor(s)
+    s.commit()
+    sync_catalog(s)
+    s.commit()
+    res = pull(s, before)
+    assert res["cursor"] > before and res["reset"]
+    assert "Fruit" in {c["key"] for c in res["changes"]["categories"]}
+    assert not pull(s, res["cursor"])["reset"]
+
+
+def test_the_migrate_command_counts_its_writes_for_the_phones():
+    code = "import sys, fooddex.households; sys.exit('fooddex.sync' not in sys.modules)"
+    assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0
+
+
+def test_no_starter_category_or_section_holds_two_things():
+    names = [n for c in STARTER for x in (c, *c["subs"]) for n in (x["key"], x["de"])]
+    names += [a[0] for c in CHAINS for a in c["aisles"]]
+    assert not [n for n in names if " and " in n or " und " in n or "," in n]
 
 
 def test_a_placed_item_counts_as_changed(old):
@@ -128,16 +196,16 @@ def test_the_offered_aisles_can_be_taken_or_declined(app, client):
     for a in aisles[1:]:
         client.delete(f"/api/aisles/{a['id']}")
     client.put("/api/placements", json={"chain_id": cid, "item": "milk", "aisle_name": "Gone"})
-    client.put("/api/placements", json={"chain_id": cid, "item": "eggs", "aisle_name": "Bakery"})
+    client.put("/api/placements", json={"chain_id": cid, "item": "eggs", "aisle_name": "Eggs"})
     assert client.post(f"/api/chains/{cid}/layout", json={"use": False}).get_json()["new_layout"] is False
     assert len(client.get(f"/api/chains/{cid}/aisles").get_json()["aisles"]) == 1
     assert client.post(f"/api/chains/{cid}/layout", json={"use": True}).status_code == 200
     res = client.get(f"/api/chains/{cid}/aisles").get_json()
-    assert len(res["aisles"]) == 27 and [p["item"] for p in res["placements"]] == ["eggs"]
+    assert len(res["aisles"]) == 54 and [p["item"] for p in res["placements"]] == ["eggs"]
     own = client.post("/api/chains", json={"name": "Corner shop"}).get_json()
     assert client.post(f"/api/chains/{own['id']}/layout", json={"use": True}).status_code == 409
 
 
 def test_every_new_category_has_an_aisle_to_go_to():
     new = {n for names in AISLES.values() for n in names}
-    assert {c for c in FROM if FROM[c]} - {"Tins and jars", "Baking", "Household"} <= {n.split("/")[0] for n in new}
+    assert {c for c in FROM if FROM[c]} - {"Baking", "Household"} <= {n.split("/")[0] for n in new}

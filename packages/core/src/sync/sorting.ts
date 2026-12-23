@@ -1,5 +1,5 @@
 import { allTags } from '../filters.ts';
-import { formCategory, type Form } from '../types.ts';
+import { keptIn } from '../types.ts';
 import { onlyNames, verdict, where, type Away } from './availability.ts';
 import type { AisleRow, EntryRow, StoreRow, Tables } from './rows.ts';
 
@@ -85,8 +85,8 @@ export function sortEntries(t: Tables, entries: EntryRow[], store: StoreRow | nu
     // Frozen fish is not the Fish that was placed at the counter: the item's place counts for its usual form.
     const keys = (type?.form || null) === (e.form || null) ? entryKeys(t, e) : [itemKey(e.name)];
     const placed = keys.map((k) => placements.get(k)).find(Boolean);
-    // Frozen spinach goes to Frozen, tinned to Tins and jars; fresh, chilled and dried follow the category.
-    const kept = formCategory[(e.form ?? '') as Form] as string | undefined;
+    // Frozen spinach goes to Frozen, tinned to Tins; fresh, chilled and dried follow the category.
+    const kept = keptIn(e.form, e.category);
     const category = kept ?? e.category;
     // A section holding one of the item's tags comes before its category's section (#270).
     const tagged = type ? allTags(type).map((x) => byTag.get(fold(x))).find(Boolean) : undefined;

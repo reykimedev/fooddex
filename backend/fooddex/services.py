@@ -11,7 +11,7 @@ from fooddex import due as due_score
 from fooddex import history, opened, well_rated
 from fooddex.errors import ApiError
 from fooddex.models import Aisle, Category, ItemPlacement, ItemType, ListEntry, Product, ShoppingList, StockItem, Store
-from fooddex.off import FORM_CATEGORY, SHOWN_LABELS
+from fooddex.off import SHOWN_LABELS, form_category
 
 
 def default_list(s: Session) -> ShoppingList:
@@ -625,7 +625,7 @@ def aisle_for(
     subcategory = item.subcategory if item else None
     if placed and (a := by_name.get(placed.lower())):
         return a
-    kept = FORM_CATEGORY.get(form or "")
+    kept = form_category(form, category)
     if kept:
         # Tinned tuna: the aisle for tinned fish before the one for tins.
         fits = subcategory if (subcategory or "").startswith(f"{kept}/") else None
@@ -687,8 +687,8 @@ def sorted_entries(s: Session, entries: list[ListEntry], store: Store | None) ->
             )
             g["entries"].append(e)
             continue
-        # Frozen spinach goes to Frozen, tinned to Tins and jars; fresh, chilled and dried follow the category.
-        category = FORM_CATEGORY.get(e.form or "", e.category)
+        # Frozen spinach goes to Frozen, tinned to Tins; fresh, chilled and dried follow the category.
+        category = form_category(e.form, e.category) or e.category
         aisle = aisle_for(
             e.name, e.category, e.form, aisle_tags(e.type), by_name, by_category, by_tag, placements, e.type
         )

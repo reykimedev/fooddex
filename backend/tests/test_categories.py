@@ -177,8 +177,8 @@ def test_an_item_has_one_sub_category_of_its_category(client):
     url = f"/api/types/{t['id']}"
     assert (t["category"], t["subcategory"]) == ("Sauces", "Sauces/Pasta sauces")
     # Another category: the old sub-category goes; a sub-category alone brings its category with it.
-    t = client.patch(url, json={"category": "Tins and jars"}).get_json()
-    assert (t["category"], t["subcategory"]) == ("Tins and jars", None)
+    t = client.patch(url, json={"category": "Tins"}).get_json()
+    assert (t["category"], t["subcategory"]) == ("Tins", None)
     t = client.patch(url, json={"subcategory": "Pasta/Fresh pasta"}).get_json()
     assert (t["category"], t["subcategory"]) == ("Pasta", "Pasta/Fresh pasta")
     t = client.patch(url, json={"subcategory": "Sauces/Dressings", "category": "Pasta"}).get_json()

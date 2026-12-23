@@ -99,17 +99,21 @@ export function expiryColour(daysLeft: number | null): Colour {
 
 // As the starter categories (backend/fooddex/categories.json).
 const categoryColours: Record<string, Colour> = {
-  Fruit: 'mint', Vegetables: 'mint', Bakery: 'butter', Dairy: 'sky', Eggs: 'butter', Cheese: 'butter', Meat: 'rose',
-  Fish: 'aqua', 'Meat alternatives': 'mint', Frozen: 'lilac', 'Ready meals': 'rose', 'Soups and stock': 'butter',
-  Pasta: 'butter', 'Rice and grains': 'butter', Sauces: 'rose', 'Oil and vinegar': 'butter', Spices: 'mint',
-  'Tins and jars': 'rose', Baking: 'butter', Cereals: 'butter', 'Jam and spreads': 'rose', Drinks: 'aqua',
-  'Coffee and tea': 'butter', Alcohol: 'rose', Sweets: 'lilac', 'Savoury snacks': 'butter', 'Nuts and dried fruit': 'butter',
-  Cleaning: 'sky', Laundry: 'sky', Household: 'sky', 'Tools and garden': 'butter', Stationery: 'lilac', 'Body care': 'aqua',
-  Pharmacy: 'rose', Baby: 'lilac', Pets: 'mint', Clothes: 'rose', Sport: 'aqua', Tech: 'sky', Furniture: 'butter',
-  Hobby: 'lilac', 'Free time': 'mint',
+  Fruit: 'mint', Vegetables: 'mint', Bread: 'butter', Pastries: 'butter', Dairy: 'sky', Eggs: 'butter',
+  Cheese: 'butter', Meat: 'rose', Fish: 'aqua', 'Meat alternatives': 'mint', Frozen: 'lilac', 'Ready meals': 'rose',
+  Soups: 'butter', Stock: 'butter', Pasta: 'butter', Rice: 'butter', Grains: 'butter', Pulses: 'mint', Sauces: 'rose',
+  Oil: 'butter', Vinegar: 'butter', Spices: 'mint', Tins: 'rose', Jars: 'rose', Baking: 'butter', Cereals: 'butter',
+  Jam: 'rose', Honey: 'butter', Spreads: 'rose', Drinks: 'aqua', Coffee: 'butter', Tea: 'mint', Cocoa: 'butter',
+  Alcohol: 'rose', Sweets: 'lilac', 'Savoury snacks': 'butter', Nuts: 'butter', Seeds: 'mint', 'Dried fruit': 'rose',
+  Cleaning: 'sky', Laundry: 'sky', Paper: 'grey', Foil: 'grey', Bags: 'grey', Household: 'sky', Kitchenware: 'grey',
+  Tools: 'butter', Garden: 'mint', Stationery: 'lilac', 'Body care': 'aqua', Pharmacy: 'rose', Baby: 'lilac',
+  Pets: 'mint', Clothes: 'rose', Sport: 'aqua', Tech: 'sky', Furniture: 'butter', Hobby: 'lilac', 'Free time': 'mint',
   // The broader ones from before; a household may still have things of its own in them.
   'Fruit and veg': 'mint', 'Meat and fish': 'rose', 'Bathroom and pharmacy': 'aqua', Breakfast: 'butter',
   'Pasta and rice': 'butter', 'Pets and baby': 'lilac', Snacks: 'lilac', 'Spices and sauces': 'mint',
+  Bakery: 'butter', 'Soups and stock': 'butter', 'Rice and grains': 'butter', 'Oil and vinegar': 'butter',
+  'Tins and jars': 'rose', 'Jam and spreads': 'rose', 'Coffee and tea': 'butter', 'Nuts and dried fruit': 'butter',
+  'Tools and garden': 'butter',
 };
 
 export function categoryColour(category: string): Colour {

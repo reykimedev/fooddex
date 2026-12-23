@@ -229,6 +229,12 @@ def cursor(s: Session) -> tuple[int, int]:
     return (state.rev, state.purged_rev) if state else (0, 0)
 
 
+def reload_phones(s: Session) -> None:
+    """Every phone that synced before now fetches everything again on its next sync."""
+    rev = _next_rev(s)
+    s.execute(update(SyncState).where(SyncState.household_id == _household(s)).values(purged_rev=rev))
+
+
 # Pull
 
 

@@ -3,130 +3,152 @@
     {"key": "Berries", "de": "Beeren"},
     {"key": "Citrus fruit", "de": "Zitrusfrüchte"},
     {"key": "Stone fruit", "de": "Steinobst"},
-    {"key": "Apples and pears", "de": "Äpfel und Birnen"},
+    {"key": "Pome fruit", "de": "Kernobst"},
     {"key": "Exotic fruit", "de": "Exotische Früchte"},
-    {"key": "Melons and grapes", "de": "Melonen und Trauben"}
+    {"key": "Melons", "de": "Melonen"},
+    {"key": "Grapes", "de": "Trauben"}
   ]},
   {"key": "Vegetables", "de": "Gemüse", "icon": "carrot", "colour": "mint", "subs": [
     {"key": "Salad leaves", "de": "Blattsalat"},
-    {"key": "Tomatoes and peppers", "de": "Tomaten und Peperoni"},
+    {"key": "Tomatoes", "de": "Tomaten"},
+    {"key": "Peppers", "de": "Peperoni"},
+    {"key": "Fruiting vegetables", "de": "Fruchtgemüse"},
     {"key": "Cabbage", "de": "Kohl"},
     {"key": "Root vegetables", "de": "Wurzelgemüse"},
-    {"key": "Onions and garlic", "de": "Zwiebeln und Knoblauch"},
+    {"key": "Onions", "de": "Zwiebeln"},
+    {"key": "Garlic", "de": "Knoblauch"},
     {"key": "Potatoes", "de": "Kartoffeln"},
-    {"key": "Squash and courgette", "de": "Kürbis und Zucchetti"},
+    {"key": "Squash", "de": "Kürbis"},
     {"key": "Mushrooms", "de": "Pilze"},
     {"key": "Green vegetables", "de": "Grünes Gemüse"},
     {"key": "Fresh herbs", "de": "Frische Kräuter"}
   ]},
-  {"key": "Bakery", "de": "Brot und Backwaren", "icon": "bread", "colour": "butter", "subs": [
-    {"key": "Bread", "de": "Brot"},
+  {"key": "Bread", "de": "Brot", "icon": "bread", "colour": "butter", "subs": [
+    {"key": "Loaves", "de": "Brotlaibe"},
     {"key": "Rolls", "de": "Brötli"},
-    {"key": "Flatbread and wraps", "de": "Fladenbrot und Wraps"},
-    {"key": "Crispbread and toast", "de": "Knäckebrot und Toast"},
-    {"key": "Cakes and pastries", "de": "Kuchen und Gebäck"}
+    {"key": "Flatbread", "de": "Fladenbrot"},
+    {"key": "Toast", "de": "Toast"},
+    {"key": "Crispbread", "de": "Knäckebrot"}
+  ]},
+  {"key": "Pastries", "de": "Gebäck", "icon": "croissant", "colour": "butter", "subs": [
+    {"key": "Cakes", "de": "Kuchen"}
   ]},
   {"key": "Dairy", "de": "Milchprodukte", "icon": "milk", "colour": "sky", "subs": [
     {"key": "Milk", "de": "Milch"},
     {"key": "Plant drinks", "de": "Pflanzendrinks"},
-    {"key": "Yogurt and quark", "de": "Joghurt und Quark"},
+    {"key": "Yogurt", "de": "Joghurt"},
+    {"key": "Quark", "de": "Quark"},
     {"key": "Cream", "de": "Rahm"},
-    {"key": "Butter and margarine", "de": "Butter und Margarine"},
+    {"key": "Butter", "de": "Butter"},
+    {"key": "Margarine", "de": "Margarine"},
     {"key": "Desserts", "de": "Desserts"}
   ]},
   {"key": "Eggs", "de": "Eier", "icon": "egg", "colour": "butter", "subs": []},
   {"key": "Cheese", "de": "Käse", "icon": "cheese", "colour": "butter", "subs": [
     {"key": "Swiss cheese", "de": "Schweizer Käse"},
-    {"key": "Soft and fresh cheese", "de": "Weich- und Frischkäse"},
-    {"key": "Hard and sliced cheese", "de": "Hart- und Schnittkäse"},
+    {"key": "Soft cheese", "de": "Weichkäse"},
+    {"key": "Fresh cheese", "de": "Frischkäse"},
+    {"key": "Hard cheese", "de": "Hartkäse"},
+    {"key": "Sliced cheese", "de": "Käsescheiben"},
+    {"key": "Grated cheese", "de": "Reibkäse"},
     {"key": "Vegan cheese alternatives", "de": "Vegane Käsealternativen"}
   ]},
   {"key": "Meat", "de": "Fleisch", "icon": "meat", "colour": "rose", "subs": [
     {"key": "Beef", "de": "Rind"},
     {"key": "Pork", "de": "Schwein"},
     {"key": "Poultry", "de": "Geflügel"},
-    {"key": "Veal, lamb and game", "de": "Kalb, Lamm und Wild"},
+    {"key": "Veal", "de": "Kalb"},
+    {"key": "Lamb", "de": "Lamm"},
+    {"key": "Game", "de": "Wild"},
     {"key": "Sausages", "de": "Würste"},
     {"key": "Cold cuts", "de": "Aufschnitt"}
   ]},
   {"key": "Fish", "de": "Fisch", "icon": "fish", "colour": "aqua", "subs": [
     {"key": "Fresh fish", "de": "Frischer Fisch"},
-    {"key": "Smoked and cured fish", "de": "Geräucherter Fisch"},
+    {"key": "Smoked fish", "de": "Räucherfisch"},
     {"key": "Seafood", "de": "Meeresfrüchte"}
   ]},
   {"key": "Meat alternatives", "de": "Fleischersatz", "icon": "tofu", "colour": "mint", "subs": []},
   {"key": "Frozen", "de": "Tiefkühl", "icon": "snow", "colour": "lilac", "subs": [
     {"key": "Frozen vegetables", "de": "Tiefkühlgemüse"},
-    {"key": "Frozen berries and fruit", "de": "Tiefkühlfrüchte"},
+    {"key": "Frozen fruit", "de": "Tiefkühlfrüchte"},
     {"key": "Frozen potatoes", "de": "Tiefkühlkartoffeln"},
-    {"key": "Frozen fish and seafood", "de": "Tiefkühlfisch"},
+    {"key": "Frozen fish", "de": "Tiefkühlfisch"},
+    {"key": "Frozen seafood", "de": "Tiefkühl-Meeresfrüchte"},
     {"key": "Frozen meat", "de": "Tiefkühlfleisch"},
-    {"key": "Frozen pizza and meals", "de": "Tiefkühlpizza und -gerichte"},
+    {"key": "Frozen pizza", "de": "Tiefkühlpizza"},
+    {"key": "Frozen meals", "de": "Tiefkühlgerichte"},
     {"key": "Frozen bakery", "de": "Tiefkühlbackwaren"},
     {"key": "Ice cream", "de": "Glace"}
   ]},
   {"key": "Ready meals", "de": "Fertiggerichte", "icon": "bowl", "colour": "rose", "subs": [
     {"key": "Prepared salads", "de": "Fertigsalate"},
-    {"key": "Sandwiches and snacks to go", "de": "Sandwiches"},
+    {"key": "Sandwiches", "de": "Sandwiches"},
     {"key": "Dips", "de": "Dips"},
-    {"key": "Fresh pizza and tarts", "de": "Frische Pizza und Wähen"},
+    {"key": "Fresh pizza", "de": "Frische Pizza"},
+    {"key": "Tarts", "de": "Wähen"},
     {"key": "Potato dishes", "de": "Kartoffelgerichte"},
     {"key": "Dumplings", "de": "Teigtaschen"}
   ]},
-  {"key": "Soups and stock", "de": "Suppen und Bouillon", "icon": "soup", "colour": "butter", "subs": [
-    {"key": "Stock", "de": "Bouillon"},
+  {"key": "Soups", "de": "Suppen", "icon": "soup", "colour": "butter", "subs": [
     {"key": "Instant noodles", "de": "Instantnudeln"}
   ]},
+  {"key": "Stock", "de": "Bouillon", "icon": "tabs", "colour": "butter", "subs": []},
   {"key": "Pasta", "de": "Teigwaren", "icon": "pasta", "colour": "butter", "subs": [
     {"key": "Long pasta", "de": "Lange Teigwaren"},
     {"key": "Short pasta", "de": "Kurze Teigwaren"},
-    {"key": "Lasagne and filled tubes", "de": "Lasagne und Cannelloni"},
+    {"key": "Lasagne", "de": "Lasagne"},
     {"key": "Asian noodles", "de": "Asiatische Nudeln"},
     {"key": "Fresh pasta", "de": "Frische Teigwaren"}
   ]},
-  {"key": "Rice and grains", "de": "Reis und Getreide", "icon": "rice", "colour": "butter", "subs": [
-    {"key": "Rice", "de": "Reis"},
-    {"key": "Grains", "de": "Getreide"},
-    {"key": "Dried pulses", "de": "Getrocknete Hülsenfrüchte"}
-  ]},
+  {"key": "Rice", "de": "Reis", "icon": "rice", "colour": "butter", "subs": []},
+  {"key": "Grains", "de": "Getreide", "icon": "wheat", "colour": "butter", "subs": []},
+  {"key": "Pulses", "de": "Hülsenfrüchte", "icon": "peapod", "colour": "mint", "subs": []},
   {"key": "Sauces", "de": "Saucen", "icon": "sauce", "colour": "rose", "subs": [
     {"key": "Pasta sauces", "de": "Pastasaucen"},
-    {"key": "Mustard, ketchup and mayo", "de": "Senf, Ketchup und Mayo"},
+    {"key": "Mustard", "de": "Senf"},
+    {"key": "Ketchup", "de": "Ketchup"},
+    {"key": "Mayonnaise", "de": "Mayonnaise"},
     {"key": "Asian sauces", "de": "Asiatische Saucen"},
     {"key": "Dressings", "de": "Salatsaucen"},
-    {"key": "Grill and hot sauces", "de": "Grill- und scharfe Saucen"},
+    {"key": "Barbecue sauces", "de": "Grillsaucen"},
+    {"key": "Hot sauces", "de": "Scharfe Saucen"},
     {"key": "Warm sauces", "de": "Warme Saucen"}
   ]},
-  {"key": "Oil and vinegar", "de": "Öl und Essig", "icon": "oil", "colour": "butter", "subs": [
-    {"key": "Cooking oil", "de": "Speiseöl"},
-    {"key": "Vinegar", "de": "Essig"}
-  ]},
+  {"key": "Oil", "de": "Öl", "icon": "oil", "colour": "butter", "subs": []},
+  {"key": "Vinegar", "de": "Essig", "icon": "bottle", "colour": "butter", "subs": []},
   {"key": "Spices", "de": "Gewürze", "icon": "spice", "colour": "mint", "subs": [
     {"key": "Single spices", "de": "Einzelgewürze"},
     {"key": "Spice mixes", "de": "Gewürzmischungen"},
     {"key": "Dried herbs", "de": "Getrocknete Kräuter"},
-    {"key": "Salt and pepper", "de": "Salz und Pfeffer"}
+    {"key": "Salt", "de": "Salz"},
+    {"key": "Pepper", "de": "Pfeffer"}
   ]},
-  {"key": "Tins and jars", "de": "Konserven", "icon": "can", "colour": "rose", "subs": [
-    {"key": "Tinned tomatoes", "de": "Tomatenkonserven"},
-    {"key": "Tinned vegetables", "de": "Gemüsekonserven"},
+  {"key": "Tins", "de": "Dosen", "icon": "can", "colour": "rose", "subs": [
+    {"key": "Tinned tomatoes", "de": "Dosentomaten"},
+    {"key": "Tinned vegetables", "de": "Dosengemüse"},
     {"key": "Tinned pulses", "de": "Hülsenfrüchte in Dosen"},
-    {"key": "Tinned fish", "de": "Fischkonserven"},
-    {"key": "Tinned fruit", "de": "Früchtekonserven"},
-    {"key": "Pickles and olives", "de": "Eingelegtes und Oliven"}
+    {"key": "Tinned fish", "de": "Dosenfisch"},
+    {"key": "Tinned fruit", "de": "Dosenfrüchte"}
+  ]},
+  {"key": "Jars", "de": "Gläser", "icon": "jar", "colour": "rose", "subs": [
+    {"key": "Olives", "de": "Oliven"},
+    {"key": "Pickles", "de": "Eingelegtes"},
+    {"key": "Antipasti", "de": "Antipasti"}
   ]},
   {"key": "Baking", "de": "Backen", "icon": "cake", "colour": "butter", "subs": [
     {"key": "Flour", "de": "Mehl"},
-    {"key": "Sugar and sweeteners", "de": "Zucker und Süssmittel"},
+    {"key": "Sugar", "de": "Zucker"},
+    {"key": "Sweeteners", "de": "Süssmittel"},
     {"key": "Baking aids", "de": "Backzutaten"},
     {"key": "Baking chocolate", "de": "Backschokolade"},
     {"key": "Baking nuts", "de": "Gemahlene Nüsse"},
     {"key": "Dough", "de": "Teig"}
   ]},
-  {"key": "Cereals", "de": "Müesli und Flocken", "icon": "sack", "colour": "butter", "subs": []},
-  {"key": "Jam and spreads", "de": "Konfitüre und Aufstriche", "icon": "jar", "colour": "rose", "subs": [
-    {"key": "Jam", "de": "Konfitüre"},
-    {"key": "Honey and syrup", "de": "Honig und Sirup"},
+  {"key": "Cereals", "de": "Müesli", "icon": "sack", "colour": "butter", "subs": []},
+  {"key": "Jam", "de": "Konfitüre", "icon": "jar", "colour": "rose", "subs": []},
+  {"key": "Honey", "de": "Honig", "icon": "jar", "colour": "butter", "subs": []},
+  {"key": "Spreads", "de": "Aufstriche", "icon": "jar", "colour": "rose", "subs": [
     {"key": "Sweet spreads", "de": "Süsse Aufstriche"},
     {"key": "Nut butters", "de": "Nussmus"},
     {"key": "Savoury spreads", "de": "Pikante Aufstriche"}
@@ -136,13 +158,12 @@
     {"key": "Juice", "de": "Saft"},
     {"key": "Soft drinks", "de": "Süssgetränke"}
   ]},
-  {"key": "Coffee and tea", "de": "Kaffee und Tee", "icon": "coffee", "colour": "butter", "subs": [
-    {"key": "Coffee", "de": "Kaffee"},
-    {"key": "Tea", "de": "Tee"},
-    {"key": "Cocoa and malt drinks", "de": "Kakao und Malzgetränke"}
-  ]},
+  {"key": "Coffee", "de": "Kaffee", "icon": "coffee", "colour": "butter", "subs": []},
+  {"key": "Tea", "de": "Tee", "icon": "tea", "colour": "mint", "subs": []},
+  {"key": "Cocoa", "de": "Kakao", "icon": "cup", "colour": "butter", "subs": []},
   {"key": "Alcohol", "de": "Alkohol", "icon": "wine", "colour": "rose", "subs": [
-    {"key": "Beer and cider", "de": "Bier und Cider"},
+    {"key": "Beer", "de": "Bier"},
+    {"key": "Cider", "de": "Cider"},
     {"key": "Wine", "de": "Wein"},
     {"key": "Spirits", "de": "Spirituosen"}
   ]},
@@ -150,47 +171,53 @@
     {"key": "Chocolate", "de": "Schokolade"},
     {"key": "Biscuits", "de": "Guetzli"},
     {"key": "Candy", "de": "Süssigkeiten"},
-    {"key": "Cereal and energy bars", "de": "Riegel"}
+    {"key": "Bars", "de": "Riegel"}
   ]},
   {"key": "Savoury snacks", "de": "Salzige Snacks", "icon": "crisps", "colour": "butter", "subs": [
     {"key": "Crisps", "de": "Chips"},
-    {"key": "Crackers and pretzels", "de": "Cracker und Brezeln"}
+    {"key": "Crackers", "de": "Cracker"},
+    {"key": "Pretzels", "de": "Brezeln"}
   ]},
-  {"key": "Nuts and dried fruit", "de": "Nüsse und Trockenfrüchte", "icon": "nut", "colour": "butter", "subs": [
-    {"key": "Nuts", "de": "Nüsse"},
-    {"key": "Seeds", "de": "Samen und Kerne"},
-    {"key": "Dried fruit", "de": "Trockenfrüchte"}
-  ]},
+  {"key": "Nuts", "de": "Nüsse", "icon": "nut", "colour": "butter", "subs": []},
+  {"key": "Seeds", "de": "Samen", "icon": "sachet", "colour": "mint", "subs": []},
+  {"key": "Dried fruit", "de": "Trockenfrüchte", "icon": "raisin", "colour": "rose", "subs": []},
   {"key": "Cleaning", "de": "Putzen", "icon": "spray", "colour": "sky", "subs": [
     {"key": "Cleaning products", "de": "Putzmittel"},
     {"key": "Cleaning tools", "de": "Putzutensilien"},
     {"key": "Washing-up", "de": "Abwaschen"}
   ]},
   {"key": "Laundry", "de": "Waschen", "icon": "detergent", "colour": "sky", "subs": []},
-  {"key": "Paper and foil", "de": "Papier und Folien", "icon": "roll", "colour": "grey", "subs": [
-    {"key": "Toilet and kitchen paper", "de": "WC- und Haushaltspapier"},
-    {"key": "Bags and foil", "de": "Beutel und Folien"},
-    {"key": "Filters and paper plates", "de": "Filter und Pappteller"}
+  {"key": "Paper", "de": "Papier", "icon": "roll", "colour": "grey", "subs": [
+    {"key": "Toilet paper", "de": "WC-Papier"},
+    {"key": "Kitchen paper", "de": "Haushaltspapier"},
+    {"key": "Tissues", "de": "Taschentücher"}
   ]},
+  {"key": "Foil", "de": "Folien", "icon": "roll", "colour": "grey", "subs": []},
+  {"key": "Bags", "de": "Beutel", "icon": "bag", "colour": "grey", "subs": []},
   {"key": "Household", "de": "Haushalt", "icon": "bulb", "colour": "sky", "subs": [
-    {"key": "Candles and matches", "de": "Kerzen und Zündhölzer"},
-    {"key": "Bulbs and batteries", "de": "Lampen und Batterien"}
+    {"key": "Candles", "de": "Kerzen"},
+    {"key": "Matches", "de": "Zündhölzer"},
+    {"key": "Light bulbs", "de": "Glühbirnen"},
+    {"key": "Batteries", "de": "Batterien"}
   ]},
-  {"key": "Kitchenware", "de": "Küche und Geschirr", "icon": "cup", "colour": "grey", "subs": [
-    {"key": "Tableware", "de": "Geschirr und Besteck"},
+  {"key": "Kitchenware", "de": "Küchenutensilien", "icon": "cup", "colour": "grey", "subs": [
+    {"key": "Tableware", "de": "Geschirr"},
+    {"key": "Cutlery", "de": "Besteck"},
     {"key": "Kitchen tools", "de": "Küchenhelfer"}
   ]},
-  {"key": "Tools and garden", "de": "Werkzeug und Garten", "icon": "hammer", "colour": "butter", "subs": [
-    {"key": "Tools and fixings", "de": "Werkzeug und Schrauben"},
-    {"key": "Paint and varnish", "de": "Farbe und Lack"},
-    {"key": "Garden supplies", "de": "Gartenbedarf"},
-    {"key": "Barbecue fuel", "de": "Grillkohle und Gas"}
+  {"key": "Tools", "de": "Werkzeug", "icon": "hammer", "colour": "butter", "subs": [
+    {"key": "Fixings", "de": "Schrauben"},
+    {"key": "Paint", "de": "Farbe"}
+  ]},
+  {"key": "Garden", "de": "Garten", "icon": "plant", "colour": "mint", "subs": [
+    {"key": "Barbecue", "de": "Grill"}
   ]},
   {"key": "Stationery", "de": "Papeterie", "icon": "pencil", "colour": "lilac", "subs": []},
   {"key": "Body care", "de": "Körperpflege", "icon": "drop", "colour": "aqua", "subs": [
     {"key": "Hair care", "de": "Haarpflege"},
     {"key": "Dental care", "de": "Zahnpflege"},
-    {"key": "Shower and soap", "de": "Duschen und Seife"},
+    {"key": "Shower", "de": "Duschmittel"},
+    {"key": "Soap", "de": "Seife"},
     {"key": "Skin care", "de": "Hautpflege"},
     {"key": "Shaving", "de": "Rasur"},
     {"key": "Hygiene", "de": "Hygiene"}
@@ -206,7 +233,8 @@
   ]},
   {"key": "Clothes", "de": "Kleidung", "icon": "shirt", "colour": "rose", "subs": [
     {"key": "Tops", "de": "Oberteile"},
-    {"key": "Underwear and socks", "de": "Unterwäsche und Socken"},
+    {"key": "Underwear", "de": "Unterwäsche"},
+    {"key": "Socks", "de": "Socken"},
     {"key": "Outerwear", "de": "Jacken"},
     {"key": "Shoes", "de": "Schuhe"},
     {"key": "Accessories", "de": "Accessoires"},
@@ -217,25 +245,31 @@
     {"key": "Bike", "de": "Velo"}
   ]},
   {"key": "Tech", "de": "Technik", "icon": "plug", "colour": "sky", "subs": [
-    {"key": "Audio and video", "de": "Audio und Video"},
-    {"key": "Cables and chargers", "de": "Kabel und Ladegeräte"},
-    {"key": "Computers and phones", "de": "Computer und Handys"}
+    {"key": "Electronics", "de": "Unterhaltungselektronik"},
+    {"key": "Cables", "de": "Kabel"},
+    {"key": "Chargers", "de": "Ladegeräte"},
+    {"key": "Computers", "de": "Computer"},
+    {"key": "Phones", "de": "Handys"}
   ]},
   {"key": "Furniture", "de": "Möbel", "icon": "sofa", "colour": "butter", "subs": [
     {"key": "Bedroom", "de": "Schlafzimmer"},
     {"key": "Storage", "de": "Aufbewahrung"},
     {"key": "Home textiles", "de": "Heimtextilien"},
-    {"key": "Lamps and decoration", "de": "Lampen und Deko"}
+    {"key": "Lamps", "de": "Lampen"},
+    {"key": "Decoration", "de": "Deko"}
   ]},
   {"key": "Hobby", "de": "Hobby", "icon": "palette", "colour": "lilac", "subs": [
-    {"key": "Painting and drawing", "de": "Malen und Zeichnen"},
+    {"key": "Painting", "de": "Malen"},
     {"key": "Crafts", "de": "Basteln"},
     {"key": "Sewing", "de": "Nähen"}
   ]},
   {"key": "Free time", "de": "Freizeit", "icon": "puzzle", "colour": "mint", "subs": [
-    {"key": "Games and toys", "de": "Spiele und Spielzeug"},
-    {"key": "Books and magazines", "de": "Bücher und Zeitschriften"},
-    {"key": "Party and gifts", "de": "Party und Geschenke"},
+    {"key": "Games", "de": "Spiele"},
+    {"key": "Toys", "de": "Spielzeug"},
+    {"key": "Books", "de": "Bücher"},
+    {"key": "Magazines", "de": "Zeitschriften"},
+    {"key": "Party", "de": "Party"},
+    {"key": "Gifts", "de": "Geschenke"},
     {"key": "Camping", "de": "Camping"}
   ]},
   {"key": "Other", "de": "Sonstiges", "icon": "basket", "colour": "grey", "subs": []}

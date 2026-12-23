@@ -853,8 +853,8 @@ test('sections hold sub-categories and starter tags, and keep the order of their
   };
   aisle('pasta', 0, ['Pasta', 'Sauces/Pasta sauces'], { item_order: ['pastasauce'] });
   aisle('sauces', 1, ['Sauces']);
-  aisle('tins', 2, ['Tins and jars']);
-  aisle('fish tins', 3, ['Tins and jars/Tinned fish']);
+  aisle('tins', 2, ['Tins']);
+  aisle('fish tins', 3, ['Tins/Tinned fish']);
   aisle('fondue', 4, [], { tags: ['fondue und raclette'] });
   const type = (uid: string, name_de: string, category: string, subcategory: string | null, more: object = {}) => {
     t.types[uid] = { uid, key: uid, name_de, name_en: uid, category, subcategory, icon: null, colour: null, off_tags: [], form: null, min_stock: 0, auto_list: true, list_uid: null, preferred_product_uid: null, hidden: false, ...more };
@@ -862,7 +862,7 @@ test('sections hold sub-categories and starter tags, and keep the order of their
   type('Spaghetti', 'Spaghetti', 'Pasta', 'Pasta/Long pasta');
   type('Pasta sauce', 'Pastasauce', 'Sauces', 'Sauces/Pasta sauces');
   type('Ketchup', 'Ketchup', 'Sauces', 'Sauces/Mustard, ketchup and mayo');
-  type('Tuna', 'Thunfisch', 'Tins and jars', 'Tins and jars/Tinned fish');
+  type('Tuna', 'Thunfisch', 'Tins', 'Tins/Tinned fish');
   type('Raclette', 'Raclette', 'Cheese', 'Cheese/Swiss cheese', { catalog_tags: [{ key: 'fondue_raclette', en: 'Fondue and raclette', de: 'Fondue und Raclette' }] });
   const e = (id: number, name: string, form: string | null = null): EntryRow => ({
     uid: `e${id}`, id, list_uid: GROCERIES, product_uid: null, type_uid: name, chain_uid: null, name, note: '', category: t.types[name].category, form, done: false, reason: 'manual',
