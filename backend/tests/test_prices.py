@@ -2,7 +2,6 @@ from datetime import date, timedelta
 
 import httpx
 import pytest
-
 from fooddex import open_prices
 
 TODAY = date.today()

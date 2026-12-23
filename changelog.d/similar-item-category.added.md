@@ -1,0 +1,1 @@
+A new item of your own starts in the category and sub-category, and with the icon, of the item it is most like: strawberry yogurt goes to Dairy, not to Other. Your items that are in Other now move once the same way; a category you pick yourself stays.

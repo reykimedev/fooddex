@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, object_session
 
 from fooddex import availability as av
 from fooddex import due as due_score
-from fooddex import history, opened, well_rated
+from fooddex import history, opened, similar_item, well_rated
 from fooddex.errors import ApiError
 from fooddex.models import Aisle, Category, ItemPlacement, ItemType, ListEntry, Product, ShoppingList, StockItem, Store
 from fooddex.off import SHOWN_LABELS, form_category
@@ -487,6 +487,8 @@ def entry_type(
         t.uid = uid
     s.add(t)
     s.flush()
+    if category == "Other":
+        similar_item.place(s, t)
     return t
 
 

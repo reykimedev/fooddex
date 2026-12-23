@@ -1,5 +1,5 @@
 import {
-  accents, ApiError, brand as brandColours, categoryColour, categoryIcon, dark, itemNameFromProduct, PACKAGE_UNITS, radii, sizeFromName, suggestIcon, typeInName, typeName, unitForItem,
+  accents, ApiError, brand as brandColours, categoryColour, categoryIcon, dark, itemNameFromProduct, PACKAGE_UNITS, radii, similarItem, sizeFromName, suggestIcon, typeInName, typeName, unitForItem,
   type ItemType, type OffDraft, type PackageUnit, type Product,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -81,7 +81,8 @@ export function NewProductForm({ barcode, submitLabel, onCreated, draft }: {
   const types = useQuery({ queryKey: ['types', ''], queryFn: () => api.types('') });
   const [name, setName] = useState(draft?.name ?? '');
   const [brandName, setBrand] = useState(draft?.brand ?? '');
-  const [category, setCategory] = useState(draft?.category ?? 'Other');
+  // Follows the most similar item until set by hand.
+  const [ownCategory, setCategory] = useState<string | null>(draft && draft.category !== 'Other' ? draft.category : null);
   // What the person chose; until then the item follows the name (null).
   const [chosen, setChosen] = useState<ItemChoice | null>(null);
   // The size follows the name ("6 x 1.5l") and the unit the item ("l" for milk) until set by hand.
@@ -90,6 +91,9 @@ export function NewProductForm({ barcode, submitLabel, onCreated, draft }: {
   const [photo, setPhoto] = useState<Photo | null>(null);
   const suggested = useMemo(() => (name.trim() ? typeInName(types.data ?? [], name) : null), [types.data, name]);
   const item: ItemChoice = chosen ?? (suggested ? { kind: 'type', type: suggested } : { kind: 'none' });
+  const itemName = item.kind === 'new' ? item.name : itemNameFromProduct(name, brandName);
+  const alike = useMemo(() => similarItem(types.data ?? [], itemName), [types.data, itemName]);
+  const category = ownCategory ?? alike?.category ?? 'Other';
   const typeId = item.kind === 'type' && item.type.product_count > 0 ? item.type.id : null;
   const siblings = useQuery({ queryKey: ['typeProducts', typeId], queryFn: () => api.typeProducts(typeId!), enabled: typeId !== null });
   const named = sizeFromName(name);
@@ -102,7 +106,7 @@ export function NewProductForm({ barcode, submitLabel, onCreated, draft }: {
   const create = useMutation({
     mutationFn: async () => {
       const typeId = item.kind === 'type' ? item.type.id
-        : item.kind === 'new' ? (await api.createType({ name_de: item.name, name_en: item.name, category, icon: suggestIcon(item.name) })).id
+        : item.kind === 'new' ? (await api.createType({ name_de: item.name, name_en: item.name, category, subcategory: category === alike?.category ? alike.subcategory : null, icon: alike?.icon ?? suggestIcon(item.name) })).id
         : null;
       let p = await api.createProduct({
         name: name.trim(), barcode, icon: suggestIcon(name), type_id: typeId,

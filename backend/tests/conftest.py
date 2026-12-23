@@ -1,11 +1,10 @@
 import os
 
 import pytest
-from sqlalchemy import create_engine
-
 from fooddex import auth, create_app
 from fooddex import db as fooddex_db
 from fooddex.config import Settings
+from sqlalchemy import create_engine
 
 # Tests run on an in-memory SQLite database unless FOODDEX_TEST_DATABASE_URL names a Postgres database
 # (postgresql+psycopg://...). That database is wiped before every test.

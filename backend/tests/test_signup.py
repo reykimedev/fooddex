@@ -1,7 +1,6 @@
 """Sign-up: on a server that takes them, anyone can make a household of their own."""
 
 import pytest
-
 from fooddex import create_app
 from fooddex.config import Settings
 from tests.conftest import OWNER, TEST_DB

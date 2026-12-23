@@ -1,7 +1,6 @@
 import io
 
 import pytest
-
 from fooddex.config import Settings
 from tests.conftest import TEST_DB
 

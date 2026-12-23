@@ -3,7 +3,6 @@ import json
 from pathlib import Path
 
 import pytest
-
 from fooddex import off, off_builtin
 from fooddex.config import Settings
 

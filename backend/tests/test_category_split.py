@@ -4,8 +4,6 @@ import subprocess
 import sys
 
 import pytest
-from sqlalchemy import delete, select
-
 from fooddex.builtin_stores import CHAINS, sync_builtin_chains
 from fooddex.catalog import sync_catalog
 from fooddex.categories import STARTER
@@ -22,6 +20,7 @@ from fooddex.models import (
     StoreChain,
 )
 from fooddex.sync import cursor, pull
+from sqlalchemy import delete, select
 
 
 @pytest.fixture

@@ -1,6 +1,6 @@
 import {
   accents, catalogTagName, categoryColour, colourNames, dark, filterProducts, filterTypesByTag, formNames, groupItems, householdTags, iconName, icons, parseQuery, productGroups, productLook, productTypeName, radii, rankSearch,
-  searchIcons, searchWords, shownLabels, sortBySearch, suggestIcon, tagChips, typeLook, typeName,
+  searchIcons, searchWords, shownLabels, similarItem, sortBySearch, suggestIcon, tagChips, typeLook, typeName,
   type Colour, type ItemType, type Product, type ProductFilter,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -380,13 +380,19 @@ function TypeForm({ type, initialName, onDone }: { type: ItemType | null; initia
   const de = i18n.language.startsWith('de');
   const [nameDe, setNameDe] = useState(type?.name_de ?? (de ? initialName : ''));
   const [nameEn, setNameEn] = useState(type?.name_en ?? (de ? '' : initialName));
-  const [category, setCategory] = useState(type?.category ?? 'Other');
-  const [sub, setSub] = useState<string | null>(type?.subcategory ?? null);
-  const [icon, setIcon] = useState(type ? typeIcon(type) : suggestIcon(initialName));
+  // A new item follows the most similar one until its category is set by hand.
+  const [chosen, setChosen] = useState<{ category: string; sub: string | null } | null>(type ? { category: type.category, sub: type.subcategory } : null);
+  const [ownIcon, setIcon] = useState(type ? typeIcon(type) : null);
   const [colour, setColour] = useState<Colour | null>(type?.colour ?? null);
   const [form, setForm] = useState<string | null>(type?.form ?? null);
   const [tags, setTags] = useState<string[]>(type?.tags ?? []);
-  const known = householdTags(useQuery({ queryKey: ['types', ''], queryFn: () => api.types('') }).data ?? []);
+  const all = useQuery({ queryKey: ['types', ''], queryFn: () => api.types('') }).data;
+  const known = householdTags(all ?? []);
+  const alike = useMemo(() => (type ? null : similarItem(all ?? [], nameDe) ?? similarItem(all ?? [], nameEn)), [type, all, nameDe, nameEn]);
+  const { category, sub } = chosen ?? { category: alike?.category ?? 'Other', sub: alike?.subcategory ?? null };
+  const icon = ownIcon ?? alike?.icon ?? suggestIcon(`${nameEn} ${nameDe}`);
+  const setCategory = (c: string) => setChosen({ category: c, sub: null });
+  const setSub = (x: string | null) => setChosen((was) => ({ category: was?.category ?? category, sub: x }));
   const fields = () => ({ name_de: (nameDe || nameEn).trim(), name_en: (nameEn || nameDe).trim(), category, subcategory: sub, icon, colour, form, tags });
   const save = useMutation({
     mutationFn: async () => (type ? api.updateType(type.id, fields()) : api.createType(fields())),
@@ -525,7 +531,7 @@ function TypePickerBody({ initial, onPick }: { initial: string; onPick: (t: Item
   const all = useQuery({ queryKey: ['types', ''], queryFn: () => api.types('') });
   const shown = useMemo(() => rankSearch(all.data ?? [], q, (x) => typeLook(x, typeName(x, i18n.language) || x.name_de), 30), [all.data, q, i18n.language]);
   const create = useMutation({
-    mutationFn: () => api.createType({ name_de: q.trim(), name_en: q.trim(), icon: suggestIcon(q) }),
+    mutationFn: () => api.createType({ name_de: q.trim(), name_en: q.trim() }),
     onSuccess: (x) => onPick(x),
   });
   return (

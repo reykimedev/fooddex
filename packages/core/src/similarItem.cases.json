@@ -1,0 +1,37 @@
+{
+  "own": [
+    {"name": "Rivella rot", "category": "Drinks"},
+    {"name": "Kinder Bueno", "category": "Sweets"},
+    {"name": "Kinder Shampoo Bär", "category": "Body care"},
+    {"name": "Rote Grütze", "category": "Dairy"},
+    {"name": "Kägi", "category": "Other"},
+    {"name": "Regalbrett Eiche", "category": "Other"}
+  ],
+  "cases": [
+    ["Erdbeerjoghurt", "Dairy"],
+    ["Strawberry yogurt", "Dairy"],
+    ["Chips Paprika", "Savoury snacks"],
+    ["Paprika Chips", "Savoury snacks"],
+    ["Apple juice", "Drinks"],
+    ["Früchtetee", "Tea"],
+    ["Hagebuttentee", "Tea"],
+    ["Walnussöl", "Oil"],
+    ["Nudeln mit Tomatensauce", "Pasta"],
+    ["Rispentomate", "Vegetables"],
+    ["Blaubeeren", "Fruit"],
+    ["Zitronenseife", "Body care"],
+    ["Geburtstagskerzen", "Household"],
+    ["Chicken soup", "Soups"],
+    ["Fonduekäse", "Cheese"],
+    ["Pizza Margherita", "Frozen"],
+    ["Rivella blau", "Drinks"],
+    ["Kinder Pingui", null],
+    ["Rote Socken Oma", "Clothes"],
+    ["Rote Dings", null],
+    ["Aubergine XY", "Vegetables"],
+    ["Regalbrett", null],
+    ["Kägi fret", null],
+    ["", null],
+    ["!?", null]
+  ]
+}

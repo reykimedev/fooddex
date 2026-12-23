@@ -1,10 +1,9 @@
-from sqlalchemy import select
-
 from fooddex import create_app
 from fooddex.builtin_stores import CHAINS, sync_builtin_chains
 from fooddex.categories import STARTER, sub_key
 from fooddex.config import Settings
 from fooddex.models import Aisle, StoreChain
+from sqlalchemy import select
 from tests.conftest import OWNER, TEST_DB
 
 CATEGORIES_IN_CATALOG = {c["key"] for c in STARTER} | {sub_key(c["key"], x["key"]) for c in STARTER for x in c["subs"]}

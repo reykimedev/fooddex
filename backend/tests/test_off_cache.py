@@ -3,12 +3,11 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from werkzeug.security import generate_password_hash
-
 from fooddex import create_app, households, off, off_cache
 from fooddex.config import Settings
 from fooddex.models import User
 from tests.conftest import OWNER, TEST_DB
+from werkzeug.security import generate_password_hash
 
 CODE = "7610000000001"
 MILK = {"name": "Vollmilch", "brand": "Alpenland", "category": "Dairy", "off_categories": ["en:milks"]}
