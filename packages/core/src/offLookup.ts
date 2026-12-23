@@ -43,10 +43,17 @@ const NUTRIMENTS: Record<string, string> = {
   salt_100g: 'salt',
 };
 const CATEGORY_TAGS: [string, string][] = [
-  ['en:dairies', 'Dairy'], ['en:cheeses', 'Dairy'], ['en:breads', 'Bakery'], ['en:fruits', 'Fruit and veg'],
-  ['en:vegetables', 'Fruit and veg'], ['en:meats', 'Meat and fish'], ['en:fishes', 'Meat and fish'], ['en:frozen-foods', 'Frozen'],
-  ['en:beverages', 'Drinks'], ['en:snacks', 'Snacks'], ['en:breakfasts', 'Breakfast'], ['en:pastas', 'Pasta and rice'],
-  ['en:rices', 'Pasta and rice'], ['en:condiments', 'Spices and sauces'], ['en:canned-foods', 'Tins and jars'],
+  ['en:plant-based-milk-alternatives', 'Dairy'], ['en:cheeses', 'Cheese'], ['en:eggs', 'Eggs'], ['en:ice-creams-and-sorbets', 'Frozen'],
+  ['en:frozen-foods', 'Frozen'], ['en:dairies', 'Dairy'], ['en:breads', 'Bakery'], ['en:meat-alternatives', 'Meat alternatives'],
+  ['en:canned-foods', 'Tins and jars'], ['en:fishes', 'Fish'], ['en:seafood', 'Fish'], ['en:meats', 'Meat'],
+  ['en:dried-fruits', 'Nuts and dried fruit'], ['en:nuts', 'Nuts and dried fruit'], ['en:alcoholic-beverages', 'Alcohol'], ['en:coffees', 'Coffee and tea'],
+  ['en:teas', 'Coffee and tea'], ['en:beverages', 'Drinks'], ['en:breakfast-cereals', 'Cereals'], ['en:spreads', 'Jam and spreads'],
+  ['en:crisps', 'Savoury snacks'], ['en:crackers', 'Savoury snacks'], ['en:salty-snacks', 'Savoury snacks'], ['en:sweet-snacks', 'Sweets'],
+  ['en:confectioneries', 'Sweets'], ['en:snacks', 'Savoury snacks'], ['en:pastas', 'Pasta'], ['en:rices', 'Rice and grains'],
+  ['en:cereal-grains', 'Rice and grains'], ['en:pulses', 'Rice and grains'], ['en:soups', 'Soups and stock'], ['en:broths', 'Soups and stock'],
+  ['en:vinegars', 'Oil and vinegar'], ['en:vegetable-oils', 'Oil and vinegar'], ['en:spices', 'Spices'], ['en:sauces', 'Sauces'],
+  ['en:condiments', 'Sauces'], ['en:flours', 'Baking'], ['en:sugars', 'Baking'], ['en:meals', 'Ready meals'],
+  ['en:fruits', 'Fruit'], ['en:vegetables', 'Vegetables'], ['en:breakfasts', 'Cereals'],
 ];
 const FORMS: [string, string[]][] = [
   ['frozen', ['en:frozen-foods']],

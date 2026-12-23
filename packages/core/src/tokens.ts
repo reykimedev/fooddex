@@ -97,34 +97,24 @@ export function expiryColour(daysLeft: number | null): Colour {
   return 'mint';
 }
 
+// As the starter categories (backend/fooddex/categories.json).
 const categoryColours: Record<string, Colour> = {
-  'Fruit and veg': 'mint',
-  Dairy: 'sky',
-  Bakery: 'butter',
-  'Meat and fish': 'rose',
-  Frozen: 'lilac',
-  Drinks: 'aqua',
-  // The other starter-catalog categories, same colours as there.
-  Baking: 'butter',
-  'Bathroom and pharmacy': 'aqua',
-  Clothes: 'rose',
-  Breakfast: 'butter',
-  'Free time': 'mint',
-  Furniture: 'butter',
-  Hobby: 'lilac',
-  Household: 'sky',
-  'Pasta and rice': 'butter',
-  'Pets and baby': 'lilac',
-  'Ready meals': 'rose',
-  Snacks: 'lilac',
-  'Spices and sauces': 'mint',
-  Sport: 'aqua',
-  Tech: 'sky',
-  'Tins and jars': 'rose',
+  Fruit: 'mint', Vegetables: 'mint', Bakery: 'butter', Dairy: 'sky', Eggs: 'butter', Cheese: 'butter', Meat: 'rose',
+  Fish: 'aqua', 'Meat alternatives': 'mint', Frozen: 'lilac', 'Ready meals': 'rose', 'Soups and stock': 'butter',
+  Pasta: 'butter', 'Rice and grains': 'butter', Sauces: 'rose', 'Oil and vinegar': 'butter', Spices: 'mint',
+  'Tins and jars': 'rose', Baking: 'butter', Cereals: 'butter', 'Jam and spreads': 'rose', Drinks: 'aqua',
+  'Coffee and tea': 'butter', Alcohol: 'rose', Sweets: 'lilac', 'Savoury snacks': 'butter', 'Nuts and dried fruit': 'butter',
+  Cleaning: 'sky', Laundry: 'sky', Household: 'sky', 'Tools and garden': 'butter', Stationery: 'lilac', 'Body care': 'aqua',
+  Pharmacy: 'rose', Baby: 'lilac', Pets: 'mint', Clothes: 'rose', Sport: 'aqua', Tech: 'sky', Furniture: 'butter',
+  Hobby: 'lilac', 'Free time': 'mint',
+  // The broader ones from before; a household may still have things of its own in them.
+  'Fruit and veg': 'mint', 'Meat and fish': 'rose', 'Bathroom and pharmacy': 'aqua', Breakfast: 'butter',
+  'Pasta and rice': 'butter', 'Pets and baby': 'lilac', Snacks: 'lilac', 'Spices and sauces': 'mint',
 };
 
 export function categoryColour(category: string): Colour {
-  return categoryColours[category] ?? 'grey';
+  // A sub-category ("Sauces/Pasta sauces") looks like its category.
+  return categoryColours[category] ?? categoryColours[category.split('/')[0]] ?? 'grey';
 }
 
 export function cssVariables(theme: 'dark' | 'light' = 'dark'): Record<string, string> {

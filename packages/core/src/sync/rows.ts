@@ -23,7 +23,7 @@ export type EntryRow = Base & {
   amount?: number | null;
   unit?: string | null;
 };
-export type ChainRow = Base & { name: string; colour: string; builtin_key?: string | null; kind?: string; website?: string | null };
+export type ChainRow = Base & { name: string; colour: string; builtin_key?: string | null; kind?: string; website?: string | null; new_layout?: boolean };
 export type StoreRow = Base & {
   chain_uid: string | null;
   name: string;
@@ -32,7 +32,7 @@ export type StoreRow = Base & {
   longitude: number | null;
   address?: string | null;
 };
-export type AisleRow = Base & { chain_uid: string | null; store_uid: string | null; name: string; position: number; categories: string[]; tags?: string[] };
+export type AisleRow = Base & { chain_uid: string | null; store_uid: string | null; name: string; position: number; categories: string[]; tags?: string[]; item_order?: string[] };
 export type PlacementRow = Base & { chain_uid: string | null; store_uid: string | null; item: string; aisle_name: string };
 export type ProductRow = Base & {
   name: string;
@@ -156,6 +156,7 @@ export type TypeRow = Base & {
   name_de: string;
   name_en: string;
   category: string;
+  subcategory?: string | null;
   icon: string | null;
   colour: string | null;
   off_tags: string[];
@@ -179,6 +180,8 @@ export type TypeRow = Base & {
 /** A category (fooddex.models.Category); other rows name it by `key`. */
 export type CategoryRow = Base & {
   key: string;
+  /** The category's key, on a sub-category. */
+  parent?: string | null;
   name_de: string;
   name_en: string;
   icon: string | null;

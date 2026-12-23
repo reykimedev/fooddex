@@ -105,6 +105,48 @@ def test_section_with_a_tag_takes_its_items(client, groceries, migros):
     assert sausage["category"] == "Dairy"
 
 
+def test_section_holds_a_sub_category_or_a_starter_tag(client, groceries, migros):
+    """Pasta sauces stand with the pasta, the other sauces elsewhere, tinned tuna with the fish tins."""
+    st = client.post("/api/stores", json={"name": "Altstadt", "chain_id": migros["id"]}).get_json()
+    for name, cats, tags in [
+        ("Pasta", ["Pasta", "Sauces/Pasta sauces"], []),
+        ("Sauces", ["Sauces"], []),
+        ("Tins", ["Tins and jars"], []),
+        ("Fish tins", ["Tins and jars/Tinned fish"], []),
+        ("Fondue corner", [], ["Fondue und Raclette"]),
+    ]:
+        body = {"chain_id": migros["id"], "name": name, "categories": cats, "tags": tags}
+        assert client.post("/api/aisles", json=body).get_json()["categories"] == cats
+    for name in ("Spaghetti", "Pasta sauce", "Ketchup", "Tuna", "Chickpeas", "Raclette"):
+        client.post(f"/api/lists/{groceries}/entries", json={"name": name})
+    assert entries_of(client, groceries, st["id"]) == {
+        "Pasta": ["Spaghetti", "Pasta sauce"],
+        "Sauces": ["Ketchup"],
+        "Tins": ["Chickpeas"],
+        "Fish tins": ["Tuna"],
+        "Fondue corner": ["Raclette"],
+    }
+
+
+def test_items_keep_the_order_they_were_given(client, groceries, migros):
+    st = client.post("/api/stores", json={"name": "Altstadt", "chain_id": migros["id"]}).get_json()
+    for name in ("Milk", "Butter", "Yogurt", "Cream"):
+        client.post(f"/api/lists/{groceries}/entries", json={"name": name})
+    dairy = next(
+        a for a in client.get(f"/api/chains/{migros['id']}/aisles").get_json()["aisles"] if a["name"] == "Dairy"
+    )
+    assert entries_of(client, groceries, st["id"]) == {"Dairy": ["Milk", "Butter", "Yogurt", "Cream"]}
+    # By either name; "Cream" was not given a place and comes last. A branch's own sections start with the order.
+    res = client.patch(f"/api/aisles/{dairy['id']}", json={"item_order": ["Joghurt", "butter", "Milk "]})
+    assert res.get_json()["item_order"] == ["joghurt", "butter", "milk"]
+    assert entries_of(client, groceries, st["id"]) == {"Dairy": ["Yogurt", "Butter", "Milk", "Cream"]}
+    client.post(f"/api/stores/{st['id']}/customise")
+    assert entries_of(client, groceries, st["id"]) == {"Dairy": ["Yogurt", "Butter", "Milk", "Cream"]}
+    # An item is placed by either name too.
+    client.put("/api/placements", json={"store_id": st["id"], "item": "Milch", "aisle_name": "Bakery"})
+    assert entries_of(client, groceries, st["id"])["Bakery"] == ["Milk"]
+
+
 def test_tag_moves_between_sections(client, migros):
     aisles = client.get(f"/api/chains/{migros['id']}/aisles").get_json()["aisles"]
     client.patch(f"/api/aisles/{aisles[0]['id']}", json={"tags": ["BBQ"]})

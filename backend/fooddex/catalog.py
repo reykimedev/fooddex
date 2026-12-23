@@ -1,9 +1,10 @@
 """The starter item types every household gets: Milk, Mustard, Toilet paper, ...
 
-The items are in catalog.json: key, en, de, category, icon, colour, tags (keys of catalog_tags.json, the main
-one first), aliases_en and aliases_de (other names search finds), and off_tags, the Open Food Facts
-category ids the type covers, most specific first. A scanned product lands in the type whose tag sits
-deepest in its own category chain; items without off_tags (toilet paper, shampoo) match by name.
+The items are in catalog.json: key, en, de, category, subcategory, icon, colour, tags (keys of
+catalog_tags.json, the main one first), aliases_en and aliases_de (other names search finds), and
+off_tags, the Open Food Facts category ids the type covers, most specific first. A scanned product lands
+in the type whose tag sits deepest in its own category chain; items without off_tags (toilet paper,
+shampoo) match by name.
 Keys never change once shipped: a household's renames, rules and hidden flags stay with them.
 """
 
@@ -24,7 +25,7 @@ TAGS: dict[str, dict] = {
 
 
 # The fields a catalog update may change on a starter item the household has not edited.
-CATALOG_FIELDS = ("name_en", "name_de", "category", "icon", "colour", "off_tags", "form")
+CATALOG_FIELDS = ("name_en", "name_de", "category", "subcategory", "icon", "colour", "off_tags", "form")
 # Fields only the catalog sets: they follow every update, also on items the household edited.
 CATALOG_ONLY = ("catalog_tags", "aliases")
 
@@ -34,6 +35,7 @@ def catalog_fields(item: dict) -> dict:
         "name_en": item["en"],
         "name_de": item["de"],
         "category": item["category"],
+        "subcategory": item.get("subcategory"),
         "icon": item.get("icon"),
         "colour": item.get("colour"),
         "off_tags": item.get("off_tags", []),
@@ -50,7 +52,9 @@ def sync_catalog(s: Session) -> int:
     Starter items the household never edited (`customised`) also take the catalog's newer names, icons,
     categories and tags; edited ones keep the household's version. Starter tags and aliases follow on all.
     """
+    from fooddex import category_split
     from fooddex.categories import sync_categories
+    from fooddex.services import move_type
 
     sync_categories(s)  # first, so the types' categories land on the starter rows
     have = {t.key: t for t in s.scalars(select(ItemType).where(ItemType.key.is_not(None)))}
@@ -59,9 +63,12 @@ def sync_catalog(s: Session) -> int:
         if (t := have.get(item["key"])) is not None:
             for k, v in catalog_fields(item).items():
                 if (not t.customised or k in CATALOG_ONLY) and getattr(t, k) != v:
+                    if k == "category":
+                        move_type(t, v)
                     setattr(t, k, v)
             continue
         s.add(ItemType(key=item["key"], **catalog_fields(item)))
         added += 1
     s.flush()
+    category_split.run(s, new_household=not have)
     return added

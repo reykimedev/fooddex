@@ -1,0 +1,100 @@
+{
+  "from": {
+    "Fruit": ["Fruit and veg"],
+    "Vegetables": ["Fruit and veg"],
+    "Eggs": ["Dairy"],
+    "Cheese": ["Dairy"],
+    "Meat": ["Meat and fish"],
+    "Fish": ["Meat and fish"],
+    "Meat alternatives": ["Meat and fish", "Ready meals"],
+    "Soups and stock": ["Spices and sauces", "Ready meals", "Tins and jars"],
+    "Pasta": ["Pasta and rice", "Ready meals"],
+    "Rice and grains": ["Pasta and rice"],
+    "Sauces": ["Spices and sauces", "Tins and jars"],
+    "Oil and vinegar": ["Spices and sauces"],
+    "Spices": ["Spices and sauces"],
+    "Tins and jars": ["Meat and fish", "Spices and sauces"],
+    "Baking": ["Spices and sauces"],
+    "Cereals": ["Breakfast"],
+    "Jam and spreads": ["Breakfast", "Spices and sauces"],
+    "Coffee and tea": ["Drinks", "Breakfast"],
+    "Alcohol": ["Drinks"],
+    "Sweets": ["Snacks"],
+    "Savoury snacks": ["Snacks", "Bakery"],
+    "Nuts and dried fruit": ["Snacks", "Fruit and veg"],
+    "Cleaning": ["Household"],
+    "Laundry": ["Household", "Clothes"],
+    "Paper and foil": ["Household", "Bathroom and pharmacy"],
+    "Household": ["Tech"],
+    "Kitchenware": ["Household"],
+    "Tools and garden": ["Household", "Furniture", "Hobby", "Free time"],
+    "Stationery": ["Household"],
+    "Body care": ["Bathroom and pharmacy"],
+    "Pharmacy": ["Bathroom and pharmacy"],
+    "Baby": ["Pets and baby"],
+    "Pets": ["Pets and baby"]
+  },
+  "aisles": {
+    "Fruit and veg": ["Fruit", "Vegetables", "Nuts and dried fruit/Dried fruit"],
+    "Dairy": ["Eggs", "Cheese"],
+    "Meat and fish": ["Meat", "Fish", "Meat alternatives", "Tins and jars/Tinned fish"],
+    "Spices and sauces": ["Soups and stock", "Sauces", "Oil and vinegar", "Spices"],
+    "Ready meals": ["Soups and stock/Instant noodles", "Pasta/Fresh pasta"],
+    "Pasta and rice": ["Pasta", "Rice and grains"],
+    "Tins and jars": ["Sauces/Pasta sauces"],
+    "Breakfast": ["Cereals", "Jam and spreads"],
+    "Drinks": ["Coffee and tea", "Alcohol"],
+    "Snacks": ["Sweets", "Savoury snacks", "Nuts and dried fruit"],
+    "Bakery": ["Savoury snacks/Crackers and pretzels"],
+    "Household": ["Cleaning", "Laundry", "Paper and foil", "Kitchenware", "Tools and garden", "Stationery"],
+    "Bathroom and pharmacy": ["Body care", "Pharmacy"],
+    "Pets and baby": ["Baby", "Pets"]
+  },
+  "layouts": [
+    [
+      ["Fruit and veg", ["Fruit and veg"]],
+      ["Bakery", ["Bakery"]],
+      ["Meat and fish", ["Meat and fish"]],
+      ["Dairy and eggs", ["Dairy"]],
+      ["Ready meals", ["Ready meals"]],
+      ["Pasta, rice and tins", ["Pasta and rice", "Tins and jars"]],
+      ["Spices, sauces and baking", ["Spices and sauces", "Baking"]],
+      ["Breakfast", ["Breakfast"]],
+      ["Snacks and sweets", ["Snacks"]],
+      ["Drinks", ["Drinks"]],
+      ["Frozen", ["Frozen"]],
+      ["Household and bathroom", ["Household", "Bathroom and pharmacy", "Pets and baby"]]
+    ],
+    [
+      ["Bakery", ["Bakery"]],
+      ["Drinks", ["Drinks"]],
+      ["Snacks and sweets", ["Snacks"]],
+      ["Dairy and eggs", ["Dairy"]],
+      ["Ready meals", ["Ready meals"]],
+      ["Household and bathroom", ["Household", "Bathroom and pharmacy"]]
+    ],
+    [
+      ["Bathroom and pharmacy", ["Bathroom and pharmacy"]],
+      ["Household", ["Household"]],
+      ["Pets and baby", ["Pets and baby"]],
+      ["Food and snacks", ["Snacks", "Breakfast", "Drinks"]]
+    ],
+    [
+      ["Fixings", ["Screws and fixings"]],
+      ["Tools", ["Tools"]],
+      ["Paint", ["Paint"]],
+      ["Electrical", ["Electrical"]],
+      ["Garden", ["Garden"]],
+      ["Household", ["Household"]]
+    ],
+    [
+      ["Fruit and veg", ["Fruit and veg"]],
+      ["Rice and noodles", ["Pasta and rice"]],
+      ["Spices and sauces", ["Spices and sauces"]],
+      ["Tins and jars", ["Tins and jars"]],
+      ["Snacks and sweets", ["Snacks"]],
+      ["Drinks", ["Drinks"]],
+      ["Frozen", ["Frozen"]]
+    ]
+  ]
+}

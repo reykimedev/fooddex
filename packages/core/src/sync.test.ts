@@ -845,6 +845,49 @@ test('own items: created, merged by name, hidden or deleted', () => {
   assert.equal(t.products.whole.type_uid, null);
 });
 
+test('sections hold sub-categories and starter tags, and keep the order of their items, as on the server', () => {
+  const t = emptyTables();
+  t.stores.alt = { uid: 'alt', chain_uid: null, name: 'Altstadt', own_aisles: true, latitude: null, longitude: null };
+  const aisle = (uid: string, position: number, categories: string[], more: object = {}) => {
+    t.aisles[uid] = { uid, chain_uid: null, store_uid: 'alt', name: uid, position, categories, ...more };
+  };
+  aisle('pasta', 0, ['Pasta', 'Sauces/Pasta sauces'], { item_order: ['pastasauce'] });
+  aisle('sauces', 1, ['Sauces']);
+  aisle('tins', 2, ['Tins and jars']);
+  aisle('fish tins', 3, ['Tins and jars/Tinned fish']);
+  aisle('fondue', 4, [], { tags: ['fondue und raclette'] });
+  const type = (uid: string, name_de: string, category: string, subcategory: string | null, more: object = {}) => {
+    t.types[uid] = { uid, key: uid, name_de, name_en: uid, category, subcategory, icon: null, colour: null, off_tags: [], form: null, min_stock: 0, auto_list: true, list_uid: null, preferred_product_uid: null, hidden: false, ...more };
+  };
+  type('Spaghetti', 'Spaghetti', 'Pasta', 'Pasta/Long pasta');
+  type('Pasta sauce', 'Pastasauce', 'Sauces', 'Sauces/Pasta sauces');
+  type('Ketchup', 'Ketchup', 'Sauces', 'Sauces/Mustard, ketchup and mayo');
+  type('Tuna', 'Thunfisch', 'Tins and jars', 'Tins and jars/Tinned fish');
+  type('Raclette', 'Raclette', 'Cheese', 'Cheese/Swiss cheese', { catalog_tags: [{ key: 'fondue_raclette', en: 'Fondue and raclette', de: 'Fondue und Raclette' }] });
+  const e = (id: number, name: string, form: string | null = null): EntryRow => ({
+    uid: `e${id}`, id, list_uid: GROCERIES, product_uid: null, type_uid: name, chain_uid: null, name, note: '', category: t.types[name].category, form, done: false, reason: 'manual',
+  });
+  const entries = [e(1, 'Spaghetti'), e(2, 'Pasta sauce'), e(3, 'Ketchup'), e(4, 'Tuna', 'tinned'), e(5, 'Raclette')];
+  assert.deepEqual(sortEntries(t, entries, t.stores.alt).map((g) => [g.title, g.entries.map((x) => x.name)]), [
+    ['pasta', ['Pasta sauce', 'Spaghetti']], ['sauces', ['Ketchup']], ['fish tins', ['Tuna']], ['fondue', ['Raclette']],
+  ]);
+  // Moving the item: to a sub-category alone brings the category, to another category drops it.
+  t.categories.c1 = { ...categoryRow('Cheese', 'Käse', 0), uid: 'c1' };
+  t.categories.c2 = { ...categoryRow('Cheese/Swiss cheese', 'Schweizer Käse', 0), uid: 'c2', parent: 'Cheese' };
+  applyLocal(t, action('type.update', 'Tuna', { subcategory: 'Cheese/Swiss cheese' }), {});
+  assert.equal(t.types.Tuna.category, 'Cheese');
+  applyLocal(t, action('type.update', 'Tuna', { category: 'Pasta' }), {});
+  assert.equal(t.types.Tuna.subcategory, null);
+  // An own sub-category: named under its category, gone with it from items and sections.
+  applyLocal(t, action('category.create', 'own', { name_de: 'Vegan', parent: 'Cheese' }), {});
+  assert.equal(t.categories.own.key, 'Cheese/Vegan');
+  applyLocal(t, action('type.update', 'Raclette', { subcategory: 'Cheese/Vegan' }), {});
+  applyLocal(t, action('aisle.update', 'sauces', { categories: ['Sauces', 'Cheese/Vegan'] }), {});
+  applyLocal(t, action('category.delete', 'own', {}), {});
+  assert.equal(t.types.Raclette.subcategory, null);
+  assert.deepEqual(t.aisles.sauces.categories, ['Sauces']);
+});
+
 test('one category per item: moving a product moves its item, moving the item moves its products', () => {
   const t = kitchen();
   t.entries.any = { uid: 'any', list_uid: 'l', product_uid: null, type_uid: 'milk', chain_uid: null, name: 'Milch', note: '', category: 'Dairy', done: false, reason: 'manual' };

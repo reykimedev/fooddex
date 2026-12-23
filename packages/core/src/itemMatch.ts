@@ -70,5 +70,5 @@ export function unitForItem(item: { category: string; name_en: string }, product
   }
   const best = [...counts].sort((a, b) => b[1] - a[1])[0];
   if (best) return best[0];
-  return item.category === 'Drinks' || LIQUID.test(item.name_en) ? 'l' : null;
+  return item.category === 'Drinks' || item.category === 'Alcohol' || LIQUID.test(item.name_en) ? 'l' : null;
 }

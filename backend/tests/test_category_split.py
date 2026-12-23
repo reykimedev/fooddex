@@ -1,0 +1,143 @@
+"""The broad starter categories split into one-kind ones, on a household from before (fooddex.category_split)."""
+
+import pytest
+from sqlalchemy import delete, select
+
+from fooddex.builtin_stores import CHAINS, sync_builtin_chains
+from fooddex.catalog import sync_catalog
+from fooddex.category_split import AISLES, FROM, LAYOUTS, SEEN
+from fooddex.models import (
+    Aisle,
+    BuiltinChainSeen,
+    Category,
+    ItemPlacement,
+    ItemType,
+    ListEntry,
+    Product,
+    ShoppingList,
+    StoreChain,
+)
+
+
+@pytest.fixture
+def old(app):
+    """Household 1 as it was before the split: old categories, items in them, two chains with the old aisles."""
+    with app.extensions["fooddex_db"].session(1) as s:
+        for model in (ListEntry, Product, ItemType, Category, Aisle, BuiltinChainSeen, StoreChain):
+            s.execute(delete(model))
+        for k, key in enumerate(["Fruit and veg", "Dairy", "Pasta and rice", "Tins and jars", "Snacks", "Other"]):
+            s.add(Category(key=key, name_en=key, name_de=key, position=k, starter=True))
+        s.flush()
+        for key, name, cat, edited in [
+            ("spaghetti", "Spaghetti", "Pasta and rice", False),
+            ("pasta_sauce", "Pasta sauce", "Tins and jars", True),
+            ("cheese", "Cheese", "Dairy", False),
+            ("milk", "Milk", "Dairy", False),
+            ("apples", "Apples", "Tins and jars", True),  # the household put it there
+        ]:
+            s.add(ItemType(key=key, name_en=name, name_de=name, category=cat, customised=edited))
+        s.add(ItemType(name_en="Grandma's secret", name_de="Omas Geheimnis", category="Snacks"))
+        for key in ("migros", "coop"):
+            chain = StoreChain(name=key.title(), builtin_key=key)
+            s.add_all([chain, BuiltinChainSeen(key=key)])
+            s.flush()
+            for pos, (name, cats) in enumerate(LAYOUTS[0]):
+                s.add(Aisle(chain_id=chain.id, name=name, position=pos, categories=cats))
+        s.flush()
+        s.scalar(select(Aisle).where(Aisle.chain_id == chain.id, Aisle.position == 5)).name = "My pasta aisle"
+        yield s
+
+
+def types(s):
+    return {t.key or t.name_en: t for t in s.scalars(select(ItemType))}
+
+
+def test_items_products_and_entries_move(old):
+    s = old
+    lst = ShoppingList(name="Groceries")
+    s.add(lst)
+    s.flush()
+    t = types(s)
+    s.add(Product(name="Barilla Spaghetti", category="Pasta and rice", type_id=t["spaghetti"].id))
+    s.add(Product(name="Emmi Cheese 200 g", category="Dairy"))
+    s.add(Product(name="Bag of crisps", category="Snacks", off_categories=["en:snacks", "en:crisps"]))
+    s.add(ListEntry(list_id=lst.id, name="Spaghetti", type_id=t["spaghetti"].id, category="Pasta and rice", done=True))
+    s.add(ListEntry(list_id=lst.id, name="Bananas 1 kg", category="Fruit and veg"))
+    s.flush()
+    sync_catalog(s)
+    t = types(s)
+    assert (t["spaghetti"].category, t["spaghetti"].subcategory) == ("Pasta", "Pasta/Long pasta")
+    assert (t["pasta_sauce"].category, t["pasta_sauce"].subcategory) == ("Sauces", "Sauces/Pasta sauces")
+    assert t["cheese"].category == "Cheese" and t["milk"].category == "Dairy"
+    assert t["apples"].category == "Tins and jars"
+    assert t["Grandma's secret"].category == "Snacks"
+    got = {p.name: p.category for p in s.scalars(select(Product))}
+    assert got == {"Barilla Spaghetti": "Pasta", "Emmi Cheese 200 g": "Dairy", "Bag of crisps": "Savoury snacks"}
+    assert {e.name: e.category for e in s.scalars(select(ListEntry))} == {"Spaghetti": "Pasta", "Bananas 1 kg": "Fruit"}
+
+
+def test_old_categories_go_or_become_the_households(old):
+    s = old
+    sync_catalog(s)
+    rows = s.scalars(select(Category).where(Category.parent.is_(None)).order_by(Category.position)).all()
+    keys = [c.key for c in rows]
+    assert "Fruit and veg" not in keys and "Pasta and rice" not in keys
+    snacks = next(c for c in rows if c.key == "Snacks")  # still holds an item of the household's own
+    assert not snacks.starter
+    # New ones stand where the old one was.
+    assert keys[:2] == ["Fruit", "Vegetables"] and keys.index("Cheese") < keys.index("Pasta") < keys.index("Sweets")
+    # Once only: moving an item back sticks.
+    types(s)["pasta_sauce"].category = "Tins and jars"
+    s.flush()
+    sync_catalog(s)
+    assert types(s)["pasta_sauce"].category == "Tins and jars"
+    assert s.get(BuiltinChainSeen, (1, SEEN)) is not None
+
+
+def test_unchanged_stores_get_the_new_aisles_and_changed_ones_the_offer(old):
+    s = old
+    sync_catalog(s)
+    sync_builtin_chains(s)
+    chains = {c.builtin_key: c for c in s.scalars(select(StoreChain))}
+
+    def aisles(key):
+        q = select(Aisle).where(Aisle.chain_id == chains[key].id).order_by(Aisle.position)
+        return [[a.name, a.categories] for a in s.scalars(q)]
+
+    assert aisles("migros") == next(c["aisles"] for c in CHAINS if c["key"] == "migros")
+    assert not chains["migros"].new_layout and chains["coop"].new_layout
+    mine = dict(aisles("coop"))["My pasta aisle"]
+    assert mine == ["Pasta", "Rice and grains", "Tins and jars", "Sauces/Pasta sauces"]
+
+
+def test_a_placed_item_counts_as_changed(old):
+    s = old
+    migros = s.scalar(select(StoreChain).where(StoreChain.builtin_key == "migros"))
+    s.add(ItemPlacement(chain_id=migros.id, item="milk", aisle_name="Drinks"))
+    s.flush()
+    sync_catalog(s)
+    assert migros.new_layout
+
+
+def test_the_offered_aisles_can_be_taken_or_declined(app, client):
+    with app.extensions["fooddex_db"].session(1) as s:
+        sync_builtin_chains(s)
+    chains = {c["builtin_key"]: c for c in client.get("/api/chains").get_json()["chains"]}
+    cid = chains["coop"]["id"]
+    aisles = client.get(f"/api/chains/{cid}/aisles").get_json()["aisles"]
+    for a in aisles[1:]:
+        client.delete(f"/api/aisles/{a['id']}")
+    client.put("/api/placements", json={"chain_id": cid, "item": "milk", "aisle_name": "Gone"})
+    client.put("/api/placements", json={"chain_id": cid, "item": "eggs", "aisle_name": "Bakery"})
+    assert client.post(f"/api/chains/{cid}/layout", json={"use": False}).get_json()["new_layout"] is False
+    assert len(client.get(f"/api/chains/{cid}/aisles").get_json()["aisles"]) == 1
+    assert client.post(f"/api/chains/{cid}/layout", json={"use": True}).status_code == 200
+    res = client.get(f"/api/chains/{cid}/aisles").get_json()
+    assert len(res["aisles"]) == 27 and [p["item"] for p in res["placements"]] == ["eggs"]
+    own = client.post("/api/chains", json={"name": "Corner shop"}).get_json()
+    assert client.post(f"/api/chains/{own['id']}/layout", json={"use": True}).status_code == 409
+
+
+def test_every_new_category_has_an_aisle_to_go_to():
+    new = {n for names in AISLES.values() for n in names}
+    assert {c for c in FROM if FROM[c]} - {"Tins and jars", "Baking", "Household"} <= {n.split("/")[0] for n in new}

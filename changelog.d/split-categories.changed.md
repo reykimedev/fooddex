@@ -1,0 +1,1 @@
+Categories hold one kind of thing each: Fruit, Vegetables, Meat, Fish, Cheese, Pasta, Sauces, Spices and more instead of "Fruit and veg" or "Spices and sauces". Starter items move there by themselves, with their products and list entries; your own categories and the changes you made stay.

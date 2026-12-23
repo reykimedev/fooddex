@@ -115,6 +115,7 @@ class TypeIn(In):
     name_de: str = Field(min_length=1, max_length=80)
     name_en: str | None = Field(default=None, min_length=1, max_length=80)
     category: str = Field(default="Other", max_length=60)
+    subcategory: str | None = Field(default=None, max_length=60)
     icon: str | None = Field(default=None, max_length=40)
     colour: Colour | None = None
     form: Form | None = None
@@ -133,6 +134,7 @@ class TypePatch(In):
     name_de: str | None = Field(default=None, min_length=1, max_length=80)
     name_en: str | None = Field(default=None, min_length=1, max_length=80)
     category: str | None = Field(default=None, max_length=60)
+    subcategory: str | None = Field(default=None, max_length=60)
     icon: str | None = Field(default=None, max_length=40)
     colour: Colour | None = None
     form: Form | None = None
@@ -223,6 +225,12 @@ class ChainPatch(In):
     website: str | None = Field(default=None, max_length=200, pattern=r"^https://")
 
 
+class ChainLayoutIn(In):
+    """Take the newer aisles Fooddex ships for this chain, or keep the household's own."""
+
+    use: bool
+
+
 class StoreIn(In):
     name: str = Field(min_length=1, max_length=80)
     chain_id: int | None = None
@@ -237,20 +245,25 @@ class StorePatch(In):
     address: str | None = Field(default=None, max_length=200)
 
 
+ItemName = Annotated[str, Field(min_length=1, max_length=160)]
+
+
 class AisleIn(In):
     """Exactly one owner: a chain, or a branch with its own aisles."""
 
     chain_id: int | None = None
     store_id: int | None = None
     name: str = Field(min_length=1, max_length=60)
-    categories: list[str] = Field(default_factory=list, max_length=50)
+    categories: list[str] = Field(default_factory=list, max_length=300)
     tags: list[str] = Field(default_factory=list, max_length=50)
 
 
 class AislePatch(In):
     name: str | None = Field(default=None, min_length=1, max_length=60)
-    categories: list[str] | None = Field(default=None, max_length=50)
+    categories: list[str] | None = Field(default=None, max_length=300)
     tags: list[str] | None = Field(default=None, max_length=50)
+    # The items in walking order, by name; the ones not named come after them.
+    item_order: list[ItemName] | None = Field(default=None, max_length=2000)
 
 
 class AisleOrder(In):
@@ -442,6 +455,7 @@ class SyncTypeCreate(In):
     name_de: str = Field(min_length=1, max_length=80)
     name_en: str | None = Field(default=None, min_length=1, max_length=80)
     category: str = Field(default="Other", max_length=60)
+    subcategory: str | None = Field(default=None, max_length=60)
     icon: str | None = Field(default=None, max_length=40)
     colour: Colour | None = None
     form: Form | None = None
@@ -460,6 +474,7 @@ class SyncTypeUpdate(In):
     name_de: str | None = Field(default=None, min_length=1, max_length=80)
     name_en: str | None = Field(default=None, min_length=1, max_length=80)
     category: str | None = Field(default=None, max_length=60)
+    subcategory: str | None = Field(default=None, max_length=60)
     icon: str | None = Field(default=None, max_length=40)
     colour: Colour | None = None
     form: Form | None = None
@@ -523,6 +538,8 @@ class PriceIn(In):
 
 class CategoryIn(In):
     name_de: str = Field(min_length=1, max_length=60)
+    # The key of the category it is a sub-category of.
+    parent: str | None = Field(default=None, max_length=60)
     name_en: str | None = Field(default=None, min_length=1, max_length=60)
     icon: str | None = Field(default=None, max_length=40)
     colour: Colour | None = None
@@ -609,7 +626,7 @@ class SyncAisleCreate(In):
     chain_uid: Uid | None = None
     store_uid: Uid | None = None
     name: str = Field(min_length=1, max_length=60)
-    categories: list[str] = Field(default_factory=list, max_length=50)
+    categories: list[str] = Field(default_factory=list, max_length=300)
     tags: list[str] = Field(default_factory=list, max_length=50)
 
 
