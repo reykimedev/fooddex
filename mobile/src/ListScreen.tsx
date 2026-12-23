@@ -611,7 +611,8 @@ function useAdd(list: ListDetail | undefined, listId: number) {
       if (same) return p.amount != null ? api.updateEntry(same.id, amount) : same;
       return api.addEntry(listId, { name: p.name.trim(), category: p.category, product_id: p.product_id, type_id: p.type_id, ...amount });
     },
-    onSuccess: () => qc.invalidateQueries(),
+    // Not waited for: a tap's own follow-up (toast, empty field) shouldn't wait for every screen to reload.
+    onSuccess: () => { void qc.invalidateQueries(); },
   });
 }
 
@@ -723,17 +724,19 @@ function AddPanel({ list, text, onAdded, onClearText, onEdit, onClose, products:
     return next;
   });
 
-  // A tap adds it right away and the toast can undo it (#243). The field empties for the next item,
-  // and the sheet stays open until it is swiped down.
+  // A tap adds it right away and the toast can undo it (#243). The field empties at once for the next
+  // item (#296), and the sheet stays open until it is swiped down.
   // A long-press adds it too and opens its details, to say what exactly or how many in one go.
-  const pick = (p: Pick, edit = false) => add.mutate(p, {
-    onSuccess: (e) => {
-      const before = entries.find((x) => x.id === e.id);
-      if (!before || before.done) onAdded(e, before ? 'reopened' : 'added');
-      onClearText();
-      if (edit) onEdit(e);
-    },
-  });
+  const pick = (p: Pick, edit = false) => {
+    onClearText();
+    add.mutate(p, {
+      onSuccess: (e) => {
+        const before = entries.find((x) => x.id === e.id);
+        if (!before || before.done) onAdded(e, before ? 'reopened' : 'added');
+        if (edit) onEdit(e);
+      },
+    });
+  };
   if (!ready) return null;
   return (
     <Animated.View style={[{ flexGrow: 0, flexShrink: 1, maxHeight: '67%', backgroundColor: dark.bar, borderTopLeftRadius: radii.bar, borderTopRightRadius: radii.bar, borderTopWidth: 1, borderColor: dark.line }, pull.style]}>
@@ -919,13 +922,15 @@ function AddBar({ text, setText, adding, setAdding, list, listId, onAdded, onSca
     const name = text.trim();
     if (!name) return close();
     const entries = list?.groups.flatMap((g) => g.entries) ?? [];
+    // Empty at once for the next item (#296); back if it couldn't be added.
+    setText('');
+    input.current?.focus();
     add.mutate(parseAmount(name), {
       onSuccess: (e) => {
         const before = entries.find((x) => x.id === e.id);
         if (!before || before.done) onAdded(e, before ? 'reopened' : 'added');
-        setText('');
-        input.current?.focus();
       },
+      onError: () => setText(name),
     });
   };
   return (
