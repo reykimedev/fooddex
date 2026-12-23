@@ -1,13 +1,14 @@
 import { accents, dark, filterChains, filterStores, radii, type Aisle, type Position, type StoreShow, type Brand, type Chain, type ChainKind, type Placement, type StoreRule } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Location from 'expo-location';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { PanResponder, Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { useCategories } from './Categories';
 import { type Contents, itemsIn, SectionContents, without } from './SectionContents';
 import { api } from './api';
 import { CatalogPicker } from './CatalogPicker';
+import { DragHandle, type Grip, useRowDrag } from './dragRows';
 import { dropIndex, moveTo, type RowBox } from './dragOrder';
 import { useNav } from './nav';
 import { SwipeRow, swipeColours } from './SwipeRow';
@@ -173,43 +174,6 @@ function AisleRow({ aisle: a, n, onOpen, onUp, onDown, onHold, grip, lifted }: {
     </View>
   );
 }
-
-/**
- * The grip on the right of a section (#269): press it and drag at once, no hold needed. Up and down stay
- * as accessibility actions, for TalkBack and the keyboard.
- */
-function DragHandle({ label, lifted, grip, onUp, onDown }: {
-  label: string; lifted?: boolean; grip?: Grip; onUp?: () => void; onDown?: () => void;
-}) {
-  const { t } = useTranslation();
-  const latest = useRef(grip);
-  useEffect(() => { latest.current = grip; });
-  // The handle answers the touch itself, so the drag starts on the first move; finger and mouse alike.
-  // eslint-disable-next-line react-hooks/refs -- the handlers read the ref only during a gesture, never while rendering
-  const [pan] = useState(() => PanResponder.create({
-    onStartShouldSetPanResponder: () => !!latest.current,
-    onPanResponderTerminationRequest: () => false,
-    onPanResponderGrant: () => latest.current?.start(),
-    onPanResponderMove: (_e, g) => latest.current?.move(g.dy),
-    onPanResponderRelease: (_e, g) => latest.current?.end(g.dy),
-    onPanResponderTerminate: () => latest.current?.cancel(),
-  }));
-  const dot = { width: 4, height: 4, borderRadius: 2, backgroundColor: lifted ? accents.mint : dark.muted };
-  return (
-    <View {...(grip ? pan.panHandlers : {})} accessible accessibilityRole="adjustable" accessibilityLabel={label}
-      accessibilityActions={[{ name: 'increment', label: t('stores.up') }, { name: 'decrement', label: t('stores.down') }]}
-      onAccessibilityAction={(e) => (e.nativeEvent.actionName === 'increment' ? onUp?.() : onDown?.())}
-      style={{ width: 44, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: radii.button,
-        backgroundColor: lifted ? dark.ground : 'transparent', cursor: 'grab', userSelect: 'none', touchAction: 'none' } as object}>
-      <View style={{ flexDirection: 'row', gap: 4 }}>
-        {[0, 1].map((c) => <View key={c} style={{ gap: 4 }}>{[0, 1, 2].map((r) => <View key={r} style={dot} />)}</View>)}
-      </View>
-    </View>
-  );
-}
-
-/** What a handle tells the list while it is dragged. */
-type Grip = { start: () => void; move: (dy: number) => void; end: (dy: number) => void; cancel: () => void };
 
 /** The held aisle, drawn over the list where the finger has it, and a line where it will land. */
 function DragGhost({ aisles, drag, box }: { aisles: Aisle[]; drag: { from: number; dy: number }; box: (i: number) => RowBox | undefined }) {
@@ -378,50 +342,6 @@ export function StoreScreen({ id }: { id: number }) {
 
 type Owner = { chain_id: number } | { store_id: number };
 
-/**
- * Press an aisle's handle (or hold its row) and drag it up or down to put it in a new place; TalkBack moves
- * it with the handle's up and down actions. The page stops scrolling while a row is held.
- */
-function useAisleDrag(count: number, onDrop: (from: number, to: number) => void, onDragging?: (on: boolean) => void) {
-  const boxes = useRef<(RowBox | undefined)[]>([]);
-  const [drag, setDrag] = useState<{ from: number; dy: number } | null>(null);
-  const dragRef = useRef<{ from: number; moved: boolean; by: 'row' | 'handle' } | null>(null);
-  const latest = useRef({ onDrop, onDragging, count });
-  useEffect(() => { latest.current = { onDrop, onDragging, count }; });
-  const stop = () => { dragRef.current = null; setDrag(null); latest.current.onDragging?.(false); };
-  const follow = (dy: number) => { const d = dragRef.current; if (d) setDrag({ from: d.from, dy }); };
-  const drop = (dy: number) => {
-    const d = dragRef.current;
-    if (d) {
-      const to = dropIndex(boxes.current.slice(0, latest.current.count), d.from, dy);
-      if (to !== d.from) latest.current.onDrop(d.from, to);
-    }
-    stop();
-  };
-  const hold = (i: number, by: 'row' | 'handle') => { dragRef.current = { from: i, moved: false, by }; setDrag({ from: i, dy: 0 }); latest.current.onDragging?.(true); };
-  // eslint-disable-next-line react-hooks/refs -- the handlers read the refs only during a gesture, never while rendering
-  const [pan] = useState(() => PanResponder.create({
-    // Once a row is held, the card takes the moves before the row, its swipe or the page can.
-    // A handle keeps its own drag (Grip), so the card leaves that one alone.
-    onMoveShouldSetPanResponderCapture: () => dragRef.current?.by === 'row',
-    onPanResponderTerminationRequest: () => false,
-    onPanResponderGrant: () => { if (dragRef.current) dragRef.current.moved = true; },
-    onPanResponderMove: (_e, g) => follow(g.dy),
-    onPanResponderRelease: (_e, g) => drop(g.dy),
-    onPanResponderTerminate: stop,
-  }));
-  // Let go without moving: the row goes back to normal. The touch end reaches the card whoever holds the touch.
-  const letGo = () => { const d = dragRef.current; if (d && d.by === 'row' && !d.moved) stop(); };
-  return {
-    drag,
-    card: { ...pan.panHandlers, onTouchEnd: letGo, onTouchCancel: letGo },
-    measure: (i: number) => (e: { nativeEvent: { layout: RowBox } }) => { boxes.current[i] = { y: e.nativeEvent.layout.y, height: e.nativeEvent.layout.height }; },
-    box: (i: number) => boxes.current[i],
-    hold: (i: number) => hold(i, 'row'),
-    grip: (i: number): Grip => ({ start: () => hold(i, 'handle'), move: follow, end: drop, cancel: stop }),
-  };
-}
-
 /** Fooddex ships finer sections for this chain: take them, or keep the ones the household arranged. */
 function NewLayoutOffer({ chain }: { chain: Chain }) {
   const { t } = useTranslation();
@@ -451,7 +371,7 @@ function AislesEditor({ owner, aisles: given, placements, onDragging }: { owner:
   const [moved, setMoved] = useState<{ for: Aisle[]; ids: number[] } | null>(null);
   const aisles = moved && moved.for === given ? moved.ids.flatMap((aid) => given.find((a) => a.id === aid) ?? []) : given;
   const order = useMutation({ mutationFn: (ids: number[]) => api.orderAisles(ids), onSuccess: refresh, onError: () => setMoved(null) });
-  const drag = useAisleDrag(aisles.length, (from, to) => {
+  const drag = useRowDrag(aisles.length, (from, to) => {
     const ids = moveTo(aisles.map((a) => a.id), from, to);
     setMoved({ for: given, ids });
     order.mutate(ids);

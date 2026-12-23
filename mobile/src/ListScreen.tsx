@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { Animated, Easing, Keyboard, PanResponder, PixelRatio, Platform, Pressable, RefreshControl, ScrollView, Share, TextInput, View } from 'react-native';
 import { CategorySelect, useCategories } from './Categories';
 import { type Contents, holds, itemsIn, SectionContents, without } from './SectionContents';
+import { SortPanel, useStoreOrder } from './SortPanel';
 import { api, onWeb } from './api';
 import { storage } from './storage';
 import { useManualRefresh } from './refresh';
@@ -271,6 +272,9 @@ export function ListScreen() {
             {!!subtitle && <Text style={s.muted} numberOfLines={1}>{subtitle}</Text>}
           </Pressable>
           {/* Back at the top next to the list name, green while a store is picked. */}
+          {open.length > 1 && !sorting && (
+            <HeaderButton glyph="sort" label={t('list.sort')} onPress={() => { closeAdding(); if (l?.store) setSorting(true); else setPickingStore(true); }} />
+          )}
           <HeaderButton glyph="store" label={t('list.store')} on={!!l?.store} onPress={() => setPickingStore(true)} />
           <HeaderButton glyph="user" label={t('list.account')} onPress={() => nav.tab('account')} />
         </View>
@@ -1208,120 +1212,6 @@ function StoreSheet({ open, list, auto, nearHere, onPick, onSort, onClose }: {
           onPress={() => { close(); nav.go({ name: 'stores' }); }} />
       </View>
     </Sheet>
-  );
-}
-
-/** Where changes to the order go: the chain's aisles (all branches that follow it) or this branch's own. */
-function useStoreOrder(store: Store) {
-  const detail = useQuery({ queryKey: ['store', store.id], queryFn: () => api.store(store.id) });
-  const forChain = detail.data?.aisles_from === 'chain' && store.chain_id != null;
-  const owner = forChain ? { chain_id: store.chain_id! } : { store_id: store.id };
-  return { detail, forChain, owner };
-}
-
-/**
- * Sort mode: the list grouped by aisle, with each aisle moved up or down in the walking order and
- * each item movable to another aisle. Saved for the store being shopped, at the level its aisles come from.
- */
-function SortPanel({ list, store, onMove, onEditAisle, onDone }: {
-  list: ListDetail; store: Store; onMove: (e: ListEntry) => void; onEditAisle: (a: Aisle | 'new') => void; onDone: () => void;
-}) {
-  const { t } = useTranslation();
-  const qc = useQueryClient();
-  const cats = useCategories();
-  const { detail, forChain, owner } = useStoreOrder(store);
-  const [error, setError] = useState<string | null>(null);
-  const aisles = detail.data?.aisles ?? [];
-  const groups = list.groups.filter((g) => !g.only_at && g.entries.some((e) => !e.done));
-  const shown = groups.filter((g) => g.aisle_id != null).map((g) => g.aisle_id!);
-  const fail = (e: unknown) => setError(e instanceof ApiError ? e.message : t('list.sortOffline'));
-  const order = useMutation({
-    mutationFn: (ids: number[]) => api.orderAisles(ids),
-    onSuccess: () => qc.invalidateQueries(),
-    onError: fail,
-  });
-  // Up: in front of the aisle above it on this list (aisles with nothing on the list keep their place).
-  const move = (id: number, dir: -1 | 1) => {
-    const k = shown.indexOf(id);
-    const other = shown[k + dir];
-    if (other == null) return;
-    const ids = aisles.map((a) => a.id).filter((x) => x !== id);
-    const at = ids.indexOf(other);
-    ids.splice(dir < 0 ? at : at + 1, 0, id);
-    order.mutate(ids);
-  };
-  // Categories no aisle covers yet become aisles, in the order they show now.
-  const makeAisles = useMutation({
-    mutationFn: async (names: string[]) => {
-      for (const name of names) await api.createAisle({ ...owner, name: cats.name(name), categories: [name] });
-    },
-    onSuccess: () => qc.invalidateQueries(),
-    onError: fail,
-  });
-  const loose = groups.filter((g) => g.aisle_id == null).map((g) => g.title);
-  return (
-    <ScrollView contentContainerStyle={[s.content, { paddingBottom: 24 }]}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: radii.card, backgroundColor: brand.green }}>
-        <Glyph name="list" size={20} color={accents.mint} />
-        <View style={{ flex: 1 }}>
-          <Text style={{ fontWeight: '700' }}>{t('list.sortingFor', { store: store.label })}</Text>
-          <Text style={{ fontSize: 12, color: brand.greenLight }}>
-            {forChain ? t('list.savedForChain', { chain: store.chain_name ?? '' }) : t('list.savedForBranch')}
-          </Text>
-        </View>
-        <Button small kind="light" label={t('common.done')} onPress={onDone} />
-      </View>
-      {!!error && <Text style={{ color: accents.rose }}>{error}</Text>}
-      {groups.map((g) => {
-        const k = g.aisle_id != null ? shown.indexOf(g.aisle_id) : -1;
-        const c = accents[categoryColour(g.entries[0]?.category ?? g.title)];
-        return (
-          <View key={`${g.aisle_id ?? 'c'}-${g.title}`} style={{ gap: 8 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: c }} />
-              {g.aisle_id != null ? (
-                <Pressable style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }} accessibilityRole="button" accessibilityHint={t('list.editAisle')}
-                  onPress={() => { const a = aisles.find((x) => x.id === g.aisle_id); if (a) onEditAisle(a); }}>
-                  <Text style={label}>{g.title.toUpperCase()}</Text>
-                  <Glyph name="edit" size={14} color={dark.muted} />
-                </Pressable>
-              ) : (
-                <Text style={[label, { flex: 1 }]}>{t('list.noAisle', { category: cats.name(g.title) }).toUpperCase()}</Text>
-              )}
-              {g.aisle_id != null && (
-                <>
-                  <SortButton glyph="up" label={t('list.aisleUp')} disabled={k <= 0 || order.isPending} onPress={() => move(g.aisle_id!, -1)} />
-                  <SortButton glyph="down" label={t('list.aisleDown')} disabled={k >= shown.length - 1 || order.isPending} onPress={() => move(g.aisle_id!, 1)} />
-                </>
-              )}
-            </View>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              {g.entries.filter((e) => !e.done).map((e) => (
-                <Pressable key={e.id} onPress={() => onMove(e)} accessibilityRole="button" accessibilityHint={t('list.moveHint')}
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingHorizontal: 12, borderRadius: radii.chip, borderWidth: 1.5, borderColor: c, backgroundColor: dark.surface }}>
-                  <Icon name={suggestIcon(e.name)} size={18} color={c} />
-                  <Text style={{ fontWeight: '600' }}>{e.name}</Text>
-                </Pressable>
-              ))}
-            </View>
-          </View>
-        );
-      })}
-      {loose.length > 0 && (
-        <Button kind="outline" label={t('list.makeAisles', { count: loose.length })} disabled={makeAisles.isPending} onPress={() => makeAisles.mutate(loose)} />
-      )}
-      <Button kind="outline" icon="plus" label={t('list.addAisle')} onPress={() => onEditAisle('new')} />
-      <Text style={s.muted}>{t('list.sortHint')}</Text>
-    </ScrollView>
-  );
-}
-
-function SortButton({ glyph, label: name, disabled, onPress }: { glyph: Glyph; label: string; disabled?: boolean; onPress: () => void }) {
-  return (
-    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={name} hitSlop={6}
-      style={{ width: 40, height: 36, borderRadius: radii.button, borderWidth: 1, borderColor: dark.lineStrong, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.35 : 1 }}>
-      <Glyph name={glyph} size={18} />
-    </Pressable>
   );
 }
 
