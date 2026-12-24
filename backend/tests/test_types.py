@@ -89,6 +89,59 @@ def test_catalog_sync_adds_only_missing_keys(app):
     assert len({i["key"] for i in ITEMS}) == len(ITEMS)
 
 
+def test_new_starter_item_takes_over_the_own_item_of_that_name(app, client, monkeypatch):
+    from fooddex import catalog
+    from fooddex.models import ListEntry
+
+    lid = client.get("/api/lists").get_json()[0]["id"]
+    entry = client.post(f"/api/lists/{lid}/entries", json={"name": "omas eintopf", "category": "Fruit"}).get_json()
+    new = {"key": "stew", "en": "Stew", "de": "Eintopf", "category": "Ready meals", "aliases_de": ["Omas Eintopf"]}
+    monkeypatch.setattr(catalog, "ITEMS", [*catalog.ITEMS, new])
+    with app.extensions["fooddex_db"].session(1) as s:
+        assert catalog.sync_catalog(s) == 0
+        s.commit()
+    t = client.get(f"/api/types/{entry['type_id']}").get_json()
+    assert (t["key"], t["name_de"], t["category"]) == ("stew", "Eintopf", "Ready meals")
+    with app.extensions["fooddex_db"].session(1) as s:
+        assert s.get(ListEntry, entry["id"]).category == "Ready meals"
+
+
+def test_own_items_named_like_a_starter_item_move_to_its_category_once(app, client):
+    from sqlalchemy import delete, select
+
+    from fooddex import catalog
+    from fooddex.models import BuiltinChainSeen, ItemType
+
+    db = app.extensions["fooddex_db"]
+    with db.session(1) as s:
+        s.execute(delete(BuiltinChainSeen).where(BuiltinChainSeen.key == catalog.NAMED))
+        for name, category in (("Salad", "Fruit"), ("Ground Beef", "Other"), ("Omas Eintopf", "Fruit")):
+            s.add(ItemType(name_de=name, name_en=name, category=category))
+        s.commit()
+
+    def own():
+        with db.session(1) as s:
+            rows = s.scalars(select(ItemType).where(ItemType.key.is_(None)))
+            return {t.name_de: (t.category, t.subcategory) for t in rows}
+
+    with db.session(1) as s:
+        catalog.sync_catalog(s)
+        s.commit()
+    assert own() == {
+        "Salad": ("Vegetables", "Vegetables/Salad leaves"),
+        "Ground Beef": ("Fresh meat", None),
+        "Omas Eintopf": ("Fruit", None),
+    }
+    with db.session(1) as s:
+        salad = s.scalar(select(ItemType).where(ItemType.name_de == "Salad"))
+        salad.category, salad.subcategory = "Fruit", None
+        s.commit()
+    with db.session(1) as s:
+        catalog.sync_catalog(s)
+        s.commit()
+    assert own()["Salad"] == ("Fruit", None)  # moved back by hand: it stays
+
+
 def test_typed_name_on_the_list_is_the_type(client):
     lid = client.get("/api/lists").get_json()[0]["id"]
     e = client.post(f"/api/lists/{lid}/entries", json={"name": "milch"}).get_json()
@@ -236,9 +289,9 @@ def test_typed_entry_takes_the_usual_product(client):
 
 
 def test_own_type_and_hiding_a_starter_type(client):
-    t = client.post("/api/types", json={"name_de": "Rivella", "category": "Drinks", "icon": "bottle"}).get_json()
-    assert t["name_en"] == "Rivella" and t["key"] is None
-    assert client.post("/api/types", json={"name_de": "rivella"}).status_code == 409
+    t = client.post("/api/types", json={"name_de": "Hauslimo", "category": "Drinks", "icon": "bottle"}).get_json()
+    assert t["name_en"] == "Hauslimo" and t["key"] is None
+    assert client.post("/api/types", json={"name_de": "hauslimo"}).status_code == 409
     assert client.delete(f"/api/types/{t['id']}").status_code == 204
     assert client.get(f"/api/types/{t['id']}").status_code == 404
 
@@ -258,6 +311,24 @@ def test_suggestions_and_assigning_in_one_go(client):
     ).get_json()
     assert done[0]["type_name_en"] == "Mustard"
     assert [x["id"] for x in client.get(f"/api/products?type_id={hit['type']['id']}").get_json()] == [p["id"]]
+
+
+def test_other_names_the_household_gives_an_item(app, client):
+    from fooddex import catalog
+
+    butter = type_named(client, "Butter")
+    res = client.patch(f"/api/types/{butter['id']}", json={"own_aliases": [" Bröötlischmieri ", "bröötlischmieri"]})
+    assert res.status_code == 200 and res.get_json()["own_aliases"] == ["Bröötlischmieri"]
+    assert [t["id"] for t in client.get("/api/types?q=bröötlisch").get_json()] == [butter["id"]]
+    lid = client.get("/api/lists").get_json()[0]["id"]
+    entry = client.post(f"/api/lists/{lid}/entries", json={"name": "Bröötlischmieri"}).get_json()
+    assert entry["type_id"] == butter["id"]
+    # A catalog update brings its own names and leaves these.
+    with app.extensions["fooddex_db"].session(1) as s:
+        catalog.sync_catalog(s)
+        s.commit()
+    after = client.get(f"/api/types/{butter['id']}").get_json()
+    assert after["own_aliases"] == ["Bröötlischmieri"] and "Anke" in after["aliases"]
 
 
 def test_household_tags_on_items(client):

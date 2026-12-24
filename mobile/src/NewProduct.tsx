@@ -1,5 +1,5 @@
 import {
-  accents, ApiError, brand as brandColours, categoryColour, categoryIcon, dark, itemNameFromProduct, PACKAGE_UNITS, radii, sizeFromName, suggestIcon, typeInName, typeName, unitForItem,
+  accents, ApiError, brand as brandColours, categoryColour, categoryIcon, dark, itemNameFromProduct, otherNames, PACKAGE_UNITS, radii, sizeFromName, suggestIcon, typeInName, typeName, unitForItem,
   type ItemType, type OffDraft, type PackageUnit, type Product,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -163,8 +163,9 @@ function ItemField({ item, suggested, cleared, types, newName, onChange }: {
 
   if (q !== null) {
     const needle = q.trim().toLowerCase();
-    const hits = needle ? types.filter((x) => x.name_de.toLowerCase().includes(needle) || x.name_en.toLowerCase().includes(needle)).slice(0, 6) : [];
-    const exact = hits.some((x) => [x.name_de, x.name_en].some((n) => n.toLowerCase() === needle));
+    const namesOf = (x: ItemType) => [x.name_de, x.name_en, ...otherNames(x)];
+    const hits = needle ? types.filter((x) => namesOf(x).some((n) => n.toLowerCase().includes(needle))).slice(0, 6) : [];
+    const exact = hits.some((x) => namesOf(x).some((n) => n.toLowerCase() === needle));
     return (
       <View style={{ gap: 6 }}>
         {label}

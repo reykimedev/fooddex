@@ -109,6 +109,13 @@ class ItemType(Synced, Base):
     catalog_tags: Mapped[list[dict]] = mapped_column(JSON, default=list, server_default="[]")
     # Other names search finds it by, German and English ("Carolina-Reis", "Hörnli").
     aliases: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
+    # More names the household gave it ("Znüniguetzli"); catalog updates leave them alone.
+    own_aliases: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
+
+    @property
+    def other_names(self) -> list[str]:
+        return [*(self.own_aliases or []), *(self.aliases or [])]
+
     min_stock: Mapped[float] = mapped_column(Float, default=0)
     # Restock by fill level: when all its products together, the open one counted by how full it is,
     # come to this percent of one package (20: the last bottle is a fifth full). 0: off (#92).

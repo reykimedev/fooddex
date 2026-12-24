@@ -39,6 +39,7 @@ type TypeFields = {
   form?: string | null;
   off_tags?: string[];
   tags?: string[];
+  own_aliases?: string[];
   min_stock?: number;
   min_fill?: number;
   repeat_every?: number;

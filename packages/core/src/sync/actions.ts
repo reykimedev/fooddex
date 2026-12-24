@@ -186,6 +186,7 @@ type TypeFields = {
   form?: string | null;
   off_tags?: string[];
   tags?: string[];
+  own_aliases?: string[];
   min_stock?: number;
   min_fill?: number;
   repeat_every?: number;
@@ -586,6 +587,7 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
         colour: d.colour ?? null,
         off_tags: d.off_tags ?? [],
         tags: tidyTags(d.tags ?? []),
+        own_aliases: tidyTags(d.own_aliases ?? []),
         form: d.form ?? null,
         min_stock: d.min_stock ?? 0,
         min_fill: d.min_fill ?? 0,
@@ -603,6 +605,7 @@ function applyOne(t: Tables, a: Action, aliases: Record<string, string>): void {
       if ('list_uid' in d) d.list_uid = ref(d.list_uid);
       if ('preferred_product_uid' in d) d.preferred_product_uid = ref(d.preferred_product_uid);
       if (d.tags) d.tags = tidyTags(d.tags);
+      if (d.own_aliases) d.own_aliases = tidyTags(d.own_aliases);
       // A sub-category of another category moves the item there (as services.edit_type).
       const sub = d.subcategory ? Object.values(t.categories).find((c) => c.key === d.subcategory) : undefined;
       if (sub?.parent && d.category === undefined) d.category = sub.parent;

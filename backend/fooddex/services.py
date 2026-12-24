@@ -347,7 +347,7 @@ def type_by_name(s: Session, name: str) -> ItemType | None:
     for t in s.scalars(select(ItemType).where(ItemType.hidden.is_(False))):
         if key in (item_key(t.name_de), item_key(t.name_en)):
             return t
-        if other is None and key in (item_key(a) for a in t.aliases or []):
+        if other is None and key in (item_key(a) for a in t.other_names):
             other = t
     return other
 

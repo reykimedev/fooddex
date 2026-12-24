@@ -16,6 +16,7 @@ import * as sync from './i18n/sync.ts';
 import * as items from './i18n/items.ts';
 import * as categories from './i18n/categories.ts';
 import * as filters from './i18n/filters.ts';
+import * as names from './i18n/names.ts';
 import * as prices from './i18n/prices.ts';
 import * as history from './i18n/history.ts';
 import * as favourites from './i18n/favourites.ts';
@@ -25,7 +26,7 @@ import * as reminders from './i18n/reminders.ts';
 import * as cards from './i18n/cards.ts';
 import * as crash from './i18n/crash.ts';
 
-const areas = [common, home, list, stores, account, places, dates, scan, scanHistory, searchHistory, sync, items, categories, filters, prices, history, favourites, repeat, offShare, reminders, cards, crash];
+const areas = [common, home, list, stores, account, places, dates, scan, scanHistory, searchHistory, sync, items, categories, filters, names, prices, history, favourites, repeat, offShare, reminders, cards, crash];
 
 export const resources = {
   en: { translation: Object.assign({}, ...areas.map((a) => a.en)) as Record<string, string> },

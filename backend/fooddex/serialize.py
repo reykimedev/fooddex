@@ -92,6 +92,7 @@ def item_type(t: ItemType, in_stock: float | None = None, products: bool = False
         "tags": list(t.tags or []),
         "catalog_tags": list(t.catalog_tags or []),
         "aliases": list(t.aliases or []),
+        "own_aliases": list(t.own_aliases or []),
         "form": t.form,
         "min_stock": t.min_stock,
         "min_fill": t.min_fill,

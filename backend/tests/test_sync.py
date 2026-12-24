@@ -587,7 +587,7 @@ def test_types_come_with_the_pull(client):
 
 def test_two_phones_adding_the_same_type_get_one(client):
     a, b = uid(), uid()
-    results = push(client, act("type.create", a, name_de="Rivella"), act("type.create", b, name_de="rivella"))
+    results = push(client, act("type.create", a, name_de="Hauslimo"), act("type.create", b, name_de="hauslimo"))
     assert results[0]["status"] == "applied"
     assert results[1] == results[1] | {"status": "merged", "into": a}
 
@@ -596,7 +596,7 @@ def test_offline_product_in_an_offline_type(client, groceries):
     t, p = uid(), uid()
     results = push(
         client,
-        act("type.create", t, name_de="Rivella", category="Drinks"),
+        act("type.create", t, name_de="Hauslimo", category="Drinks"),
         act("product.create", p, name="Rivella rot 1.5 l", type_uid=t, labels=["en:swiss-made"]),
         act("type.update", t, preferred_product_uid=p, min_stock=2),
     )
@@ -616,6 +616,18 @@ def test_item_tags_offline(client):
     )
     assert [r["status"] for r in results] == ["applied"] * 2
     assert next(x for x in pull(client)["changes"]["types"] if x["uid"] == t)["tags"] == ["Raclette", "Winter"]
+
+
+def test_item_names_offline(client):
+    t = uid()
+    results = push(
+        client,
+        act("type.create", t, name_de="Znünibrot", own_aliases=["Pausenbrot"]),
+        act("type.update", t, own_aliases=["Pausenbrot", "pausenbrot", "Zvieribrot"]),
+    )
+    assert [r["status"] for r in results] == ["applied"] * 2
+    row = next(x for x in pull(client)["changes"]["types"] if x["uid"] == t)
+    assert row["own_aliases"] == ["Pausenbrot", "Zvieribrot"]
 
 
 def test_typed_entries_merge_by_type(client, groceries):
@@ -647,10 +659,10 @@ def test_hiding_a_starter_type_offline(client):
 
 def test_offline_typed_unknown_name_becomes_an_own_item(client, groceries):
     e = uid()
-    push(client, act("entry.create", e, list_uid=groceries, name="Rivella", form="chilled", labels=["en:vegan"]))
+    push(client, act("entry.create", e, list_uid=groceries, name="Hauslimo", form="chilled", labels=["en:vegan"]))
     row = entry(client, e)
     t = next(x for x in pull(client)["changes"]["types"] if x["uid"] == row["type_uid"])
-    assert t["name_de"] == "Rivella" and t["key"] is None
+    assert t["name_de"] == "Hauslimo" and t["key"] is None
     assert row["form"] == "chilled" and row["labels"] == ["en:vegan"]
 
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { searchWords, typeNamed } from './filters.ts';
 import { applyLocal, type Action, type ActionResult } from './sync/actions.ts';
 import { nextStamp, seen } from './sync/clock.ts';
 import { memoryStorage, SyncEngine, type PullResponse, type SyncTransport } from './sync/engine.ts';
@@ -843,6 +844,14 @@ test('own items: created, merged by name, hidden or deleted', () => {
   applyLocal(t, action('type.delete', 'milk', {}), aliases);
   assert.equal(t.types.milk.hidden, true);
   assert.equal(t.products.whole.type_uid, null);
+});
+
+test('an item is found by the names the household gives it, also offline', () => {
+  const t = kitchen();
+  applyLocal(t, action('type.update', 'milk', { own_aliases: ['Kuhsaft ', 'kuhsaft', 'Miuch'] }), {});
+  assert.deepEqual(t.types.milk.own_aliases, ['Kuhsaft', 'Miuch']);
+  assert.equal(typeNamed(Object.values(t.types), 'KUHSAFT')?.uid, 'milk');
+  assert.ok(searchWords(t.types.milk).includes('Miuch'));
 });
 
 test('sections hold sub-categories and starter tags, and keep the order of their items, as on the server', () => {
