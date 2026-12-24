@@ -106,6 +106,42 @@ def test_new_starter_item_takes_over_the_own_item_of_that_name(app, client, monk
         assert s.get(ListEntry, entry["id"]).category == "Ready meals"
 
 
+def test_own_items_named_like_a_starter_item_move_to_its_category_once(app, client):
+    from sqlalchemy import delete, select
+
+    from fooddex import catalog
+    from fooddex.models import BuiltinChainSeen, ItemType
+
+    db = app.extensions["fooddex_db"]
+    with db.session(1) as s:
+        s.execute(delete(BuiltinChainSeen).where(BuiltinChainSeen.key == catalog.NAMED))
+        for name, category in (("Salad", "Fruit"), ("Ground Beef", "Other"), ("Omas Eintopf", "Fruit")):
+            s.add(ItemType(name_de=name, name_en=name, category=category))
+        s.commit()
+
+    def own():
+        with db.session(1) as s:
+            rows = s.scalars(select(ItemType).where(ItemType.key.is_(None)))
+            return {t.name_de: (t.category, t.subcategory) for t in rows}
+
+    with db.session(1) as s:
+        catalog.sync_catalog(s)
+        s.commit()
+    assert own() == {
+        "Salad": ("Vegetables", "Vegetables/Salad leaves"),
+        "Ground Beef": ("Fresh meat", None),
+        "Omas Eintopf": ("Fruit", None),
+    }
+    with db.session(1) as s:
+        salad = s.scalar(select(ItemType).where(ItemType.name_de == "Salad"))
+        salad.category, salad.subcategory = "Fruit", None
+        s.commit()
+    with db.session(1) as s:
+        catalog.sync_catalog(s)
+        s.commit()
+    assert own()["Salad"] == ("Fruit", None)  # moved back by hand: it stays
+
+
 def test_typed_name_on_the_list_is_the_type(client):
     lid = client.get("/api/lists").get_json()[0]["id"]
     e = client.post(f"/api/lists/{lid}/entries", json={"name": "milch"}).get_json()

@@ -14,7 +14,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from fooddex.models import ItemType
+from fooddex.models import BuiltinChainSeen, ItemType
 from fooddex.off import form_from_key
 
 ITEMS: list[dict] = json.loads((Path(__file__).parent / "catalog.json").read_text(encoding="utf-8"))
@@ -26,6 +26,7 @@ TAGS: dict[str, dict] = {
 
 # The fields a catalog update may change on a starter item the household has not edited.
 CATALOG_FIELDS = ("name_en", "name_de", "category", "subcategory", "icon", "colour", "off_tags", "form")
+NAMED = "items:named_like_default"  # in builtin_chains_seen, next to the other parts done once
 # Fields only the catalog sets: they follow every update, also on items the household edited.
 CATALOG_ONLY = ("catalog_tags", "aliases")
 
@@ -75,6 +76,7 @@ def sync_catalog(s: Session) -> int:
         added += 1
     s.flush()
     category_split.run(s, new_household=not have)
+    _place_named(s, new_household=not have)
     return added
 
 
@@ -111,3 +113,29 @@ def _adopt(t: ItemType, item: dict) -> None:
     t.key = item["key"]
     for k, v in fields.items():
         setattr(t, k, v)
+
+
+def _place_named(s: Session, new_household: bool) -> None:
+    """Once per household: its own items named like a starter item ("Salad", "Ground beef") move to that
+    item's category. They stay the household's own, next to it."""
+    from fooddex.services import edit_type, item_key
+
+    if s.scalar(select(BuiltinChainSeen).where(BuiltinChainSeen.key == NAMED)) is not None:
+        return
+    s.add(BuiltinChainSeen(key=NAMED))
+    if new_household:
+        return
+    starter = list(s.scalars(select(ItemType).where(ItemType.key.is_not(None), ItemType.hidden.is_(False))))
+    by_name: dict[str, ItemType] = {}
+    for t in starter:
+        for name in (t.name_de, t.name_en):
+            by_name.setdefault(item_key(name), t)
+    for t in starter:  # other names after all the real ones
+        for name in t.aliases or []:
+            by_name.setdefault(item_key(name), t)
+    for t in s.scalars(select(ItemType).where(ItemType.key.is_(None), ItemType.hidden.is_(False))).all():
+        like = by_name.get(item_key(t.name_de)) or by_name.get(item_key(t.name_en))
+        if like is not None and (t.category, t.subcategory) != (like.category, like.subcategory):
+            fields = {"category": like.category, "subcategory": like.subcategory, "icon": t.icon or like.icon}
+            edit_type(t, fields)
+    s.flush()
