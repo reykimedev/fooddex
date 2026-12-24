@@ -20,6 +20,7 @@ import { putOnList } from './toList';
 import { BatchPackages, batchSize, FillBar, OpenTwice, StockSheet } from './StockSheet';
 import { CategorySelect, useCategories } from './Categories';
 import { LookPicker, ProductDetails, TypePicker } from './TypeScreen';
+import { AutoSaveFoot, TYPING_MS, useAutoSave } from './useAutoSave';
 import {
   BackHeader, Button, Card, Check, Chip, Empty, Field, Glyph, Icon, IconButton, s, SectionTitle, Segmented, Sheet, SheetScroll, Stepper, Text,
 } from './ui';
@@ -239,7 +240,7 @@ export function ItemScreen({ id }: { id: number }) {
   );
 }
 
-/** Change an item's name, category, icon and colour. Used on the item page, in places and in the catalog. */
+/** Change an item's name, category, icon and colour; each change saves by itself. Used on the item page, in places and in the catalog. */
 export function ItemSheet({ product, open, onClose }: { product: Product | null | undefined; open: boolean; onClose: () => void }) {
   return (
     <Sheet open={open && !!product} onClose={onClose}>
@@ -260,12 +261,16 @@ function ItemForm({ product, onDone }: { product: Product; onDone: () => void })
   const qc = useQueryClient();
   const [name, setName] = useState(product.name);
   const [category, setCategory] = useState(product.category);
-  const [icon, setIcon] = useState(product.icon ?? suggestIcon(product.name));
+  // Until one is picked, the icon follows the name.
+  const [picked, setIcon] = useState(product.icon);
+  const icon = picked ?? suggestIcon(name);
   const [colour, setColour] = useState<Colour | null>(product.colour);
-  const save = useMutation({
-    mutationFn: () => api.updateProduct(product.id, { name: name.trim(), category, icon, colour }),
-    onSuccess: () => { qc.invalidateQueries(); onDone(); },
-  });
+  const { auto, state } = useAutoSave<Pick<Product, 'name' | 'category' | 'icon' | 'colour'>>(
+    (patch) => api.updateProduct(product.id, patch).then(() => { void qc.invalidateQueries(); }));
+  const rename = (v: string) => {
+    setName(v);
+    if (v.trim()) auto.change({ name: v.trim() }, TYPING_MS); else auto.drop('name');
+  };
   const shown = accents[colour ?? categoryColour(category)];
   return (
     <SheetScroll style={{ maxHeight: 560 }} contentContainerStyle={{ gap: 14 }} keyboardShouldPersistTaps="handled">
@@ -273,11 +278,12 @@ function ItemForm({ product, onDone }: { product: Product; onDone: () => void })
         <View style={{ width: 52, height: 52, borderRadius: radii.button, borderWidth: 1.5, borderColor: shown, alignItems: 'center', justifyContent: 'center' }}>
           <Icon name={icon} size={32} color={shown} />
         </View>
-        <Field value={name} onChange={setName} placeholder={t('item.name')} />
+        <Field value={name} onChange={rename} placeholder={t('item.name')} />
       </View>
-      <CategorySelect label={t('item.category')} value={category} onChange={(c) => setCategory(c ?? 'Other')} />
-      <LookPicker name={name} icon={icon} colour={colour} auto={categoryColour(category)} onIcon={setIcon} onColour={setColour} />
-      <Button label={t('common.save')} disabled={!name.trim() || save.isPending} onPress={() => save.mutate()} />
+      <CategorySelect label={t('item.category')} value={category} onChange={(c) => { setCategory(c ?? 'Other'); auto.change({ category: c ?? 'Other' }); }} />
+      <LookPicker name={name} icon={icon} colour={colour} auto={categoryColour(category)}
+        onIcon={(i) => { setIcon(i); auto.change({ icon: i }); }} onColour={(c) => { setColour(c); auto.change({ colour: c }); }} />
+      <AutoSaveFoot state={state} noName={!name.trim()} onRetry={() => void auto.flush()} onDone={onDone} />
       <Pressable onPress={() => { onDone(); nav.go({ name: 'catalog' }); }} hitSlop={8} style={[s.row, { justifyContent: 'center', gap: 6 }]}>
         <Glyph name="book" size={16} color={accents.mint} />
         <Text style={s.link}>{t('catalog.open')}</Text>

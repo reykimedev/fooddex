@@ -24,6 +24,7 @@ import {
   BackHeader, Button, Card, Check, Chip, Choice, Empty, Field, Glyph, Icon, IconButton, Pill, s, SectionTitle, Segmented, Sheet, SheetScroll, Stepper, Text, useWide,
 } from './ui';
 import { ShareOff } from './ShareOff';
+import { AutoSaveFoot, TYPING_MS, useAutoSave } from './useAutoSave';
 import { TypePriceRange } from './TypePriceRange';
 import { ProductFilters, TagEditor, TagRow } from './CatalogFilters';
 
@@ -363,7 +364,7 @@ async function shareExport(data: { items: unknown[] }) {
   }
 }
 
-/** Edit an item (names, category, icon, colour, form), or create one when no type is given. */
+/** Edit an item (names, category, icon, colour, form), each change saving by itself, or create one when no type is given. */
 export function TypeSheet({ type, open, onClose, initialName = '', onCreated }: {
   type?: ItemType | null; open: boolean; onClose: () => void; initialName?: string; onCreated?: (id: number) => void;
 }) {
@@ -389,10 +390,22 @@ function TypeForm({ type, initialName, onDone }: { type: ItemType | null; initia
   const known = householdTags(useQuery({ queryKey: ['types', ''], queryFn: () => api.types('') }).data ?? []);
   const fields = () => ({ name_de: (nameDe || nameEn).trim(), name_en: (nameEn || nameDe).trim(), category, subcategory: sub, icon, colour, form, tags });
   const save = useMutation({
-    mutationFn: async () => (type ? api.updateType(type.id, fields()) : api.createType(fields())),
+    mutationFn: () => api.createType(fields()),
     onSuccess: (x) => { qc.invalidateQueries(); onDone(x.id); },
   });
-  const ok = !!(nameDe.trim() || nameEn.trim()) && !save.isPending;
+  const named = !!(nameDe.trim() || nameEn.trim());
+  // An item that exists saves each change by itself; a new one is created with its button.
+  const { auto, state } = useAutoSave<ReturnType<typeof fields>>(
+    async (patch) => { if (type) { await api.updateType(type.id, patch); void qc.invalidateQueries(); } });
+  const change = (patch: Partial<ReturnType<typeof fields>>, wait?: number) => { if (type) auto.change(patch, wait); };
+  // A name left empty takes the other language's.
+  const rename = (de: string, en: string) => {
+    if (!de.trim() && !en.trim()) { auto.drop('name_de', 'name_en'); return; }
+    change({
+      ...(de !== nameDe || !de.trim() ? { name_de: (de.trim() || en.trim()) } : {}),
+      ...(en !== nameEn || !en.trim() ? { name_en: (en.trim() || de.trim()) } : {}),
+    }, TYPING_MS);
+  };
   return (
     <SheetScroll style={{ maxHeight: 600 }} contentContainerStyle={{ gap: 14 }} keyboardShouldPersistTaps="handled">
       <View style={[s.row, { gap: 12 }]}>
@@ -402,13 +415,16 @@ function TypeForm({ type, initialName, onDone }: { type: ItemType | null; initia
           <Text style={s.muted}>{type ? t(type.key ? 'type.starter' : 'type.own') : t('type.own')}</Text>
         </View>
       </View>
-      <Field label={t('type.nameDe')} value={nameDe} onChange={setNameDe} autoFocus={!type && de} />
-      <Field label={t('type.nameEn')} value={nameEn} onChange={setNameEn} autoFocus={!type && !de} />
-      <CategorySelect label={t('type.category')} value={category} onChange={(c) => setCategory(c ?? 'Other')} sub={sub} onSub={setSub} />
-      <LookPicker name={`${nameEn} ${nameDe}`} icon={icon} colour={colour} auto={categoryColour(category)} onIcon={setIcon} onColour={setColour} />
-      <Choice label={t('type.form')} value={form} onChange={setForm} options={[[null, t('form.none')], ...formNames.map((f) => [f, t(`form.${f}`)] as [string, string])]} />
-      <TagEditor value={tags} onChange={setTags} known={known} />
-      <Button label={type ? t('common.save') : t('type.new')} disabled={!ok} onPress={() => save.mutate()} />
+      <Field label={t('type.nameDe')} value={nameDe} onChange={(v) => { setNameDe(v); rename(v, nameEn); }} autoFocus={!type && de} />
+      <Field label={t('type.nameEn')} value={nameEn} onChange={(v) => { setNameEn(v); rename(nameDe, v); }} autoFocus={!type && !de} />
+      <CategorySelect label={t('type.category')} value={category} onChange={(c) => { setCategory(c ?? 'Other'); change({ category: c ?? 'Other' }); }}
+        sub={sub} onSub={(c) => { setSub(c); change({ subcategory: c }); }} />
+      <LookPicker name={`${nameEn} ${nameDe}`} icon={icon} colour={colour} auto={categoryColour(category)}
+        onIcon={(i) => { setIcon(i); change({ icon: i }); }} onColour={(c) => { setColour(c); change({ colour: c }); }} />
+      <Choice label={t('type.form')} value={form} onChange={(f) => { setForm(f); change({ form: f }); }} options={[[null, t('form.none')], ...formNames.map((f) => [f, t(`form.${f}`)] as [string, string])]} />
+      <TagEditor value={tags} onChange={(x) => { setTags(x); change({ tags: x }); }} known={known} />
+      {type ? <AutoSaveFoot state={state} noName={!named} onRetry={() => void auto.flush()} onDone={() => onDone(type.id)} />
+        : <Button label={t('type.new')} disabled={!named || save.isPending} onPress={() => save.mutate()} />}
     </SheetScroll>
   );
 }
