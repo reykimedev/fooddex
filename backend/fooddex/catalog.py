@@ -58,6 +58,7 @@ def sync_catalog(s: Session) -> int:
 
     sync_categories(s)  # first, so the types' categories land on the starter rows
     have = {t.key: t for t in s.scalars(select(ItemType).where(ItemType.key.is_not(None)))}
+    own = _own_by_name(s)
     added = 0
     for item in ITEMS:
         if (t := have.get(item["key"])) is not None:
@@ -67,8 +68,46 @@ def sync_catalog(s: Session) -> int:
                         move_type(t, v)
                     setattr(t, k, v)
             continue
+        if (t := _take_own(own, item)) is not None:
+            _adopt(t, item)
+            continue
         s.add(ItemType(key=item["key"], **catalog_fields(item)))
         added += 1
     s.flush()
     category_split.run(s, new_household=not have)
     return added
+
+
+def _own_by_name(s: Session) -> dict[str, ItemType]:
+    """The household's own items by either of their names, the longest-standing one first."""
+    from fooddex.services import item_key
+
+    out: dict[str, ItemType] = {}
+    for t in s.scalars(select(ItemType).where(ItemType.key.is_(None)).order_by(ItemType.id)):
+        for name in (t.name_de, t.name_en):
+            out.setdefault(item_key(name), t)
+    return out
+
+
+def _take_own(own: dict[str, ItemType], item: dict) -> ItemType | None:
+    """The household's own item that a new starter item names, so it does not show twice."""
+    from fooddex.services import item_key
+
+    for name in (item["de"], item["en"], *item.get("aliases_de", []), *item.get("aliases_en", [])):
+        t = own.get(item_key(name))
+        if t is not None and t.key is None:
+            return t
+    return None
+
+
+def _adopt(t: ItemType, item: dict) -> None:
+    """The own item becomes the starter item. It stays the same row, so its products, list entries and
+    times listed stay with it; its colour and form stay when the catalog names none."""
+    from fooddex.services import move_type
+
+    fields = catalog_fields(item)
+    fields = {k: v for k, v in fields.items() if v is not None or k not in ("colour", "form")}
+    move_type(t, fields["category"])
+    t.key = item["key"]
+    for k, v in fields.items():
+        setattr(t, k, v)

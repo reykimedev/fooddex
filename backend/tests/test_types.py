@@ -2,7 +2,6 @@
 
 import httpx
 import pytest
-
 from fooddex import off
 from fooddex.config import Settings
 from tests.conftest import TEST_DB
@@ -87,6 +86,23 @@ def test_catalog_sync_adds_only_missing_keys(app):
     with db.session(1) as s:
         assert sync_catalog(s) == 0
     assert len({i["key"] for i in ITEMS}) == len(ITEMS)
+
+
+def test_new_starter_item_takes_over_the_own_item_of_that_name(app, client, monkeypatch):
+    from fooddex import catalog
+    from fooddex.models import ListEntry
+
+    lid = client.get("/api/lists").get_json()[0]["id"]
+    entry = client.post(f"/api/lists/{lid}/entries", json={"name": "omas eintopf", "category": "Fruit"}).get_json()
+    new = {"key": "stew", "en": "Stew", "de": "Eintopf", "category": "Ready meals", "aliases_de": ["Omas Eintopf"]}
+    monkeypatch.setattr(catalog, "ITEMS", [*catalog.ITEMS, new])
+    with app.extensions["fooddex_db"].session(1) as s:
+        assert catalog.sync_catalog(s) == 0
+        s.commit()
+    t = client.get(f"/api/types/{entry['type_id']}").get_json()
+    assert (t["key"], t["name_de"], t["category"]) == ("stew", "Eintopf", "Ready meals")
+    with app.extensions["fooddex_db"].session(1) as s:
+        assert s.get(ListEntry, entry["id"]).category == "Ready meals"
 
 
 def test_typed_name_on_the_list_is_the_type(client):
