@@ -2,6 +2,7 @@
 
 import httpx
 import pytest
+
 from fooddex import off
 from fooddex.config import Settings
 from tests.conftest import TEST_DB
