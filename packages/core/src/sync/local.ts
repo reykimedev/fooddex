@@ -262,6 +262,7 @@ export function createOfflineClient(online: Client, engine: SyncEngine, opts: Of
       tags: x.tags ?? [],
       catalog_tags: x.catalog_tags ?? [],
       aliases: x.aliases ?? [],
+      own_aliases: x.own_aliases ?? [],
       form: x.form,
       min_stock: x.min_stock,
       min_fill: x.min_fill ?? 0,

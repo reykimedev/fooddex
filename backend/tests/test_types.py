@@ -289,9 +289,9 @@ def test_typed_entry_takes_the_usual_product(client):
 
 
 def test_own_type_and_hiding_a_starter_type(client):
-    t = client.post("/api/types", json={"name_de": "Rivella", "category": "Drinks", "icon": "bottle"}).get_json()
-    assert t["name_en"] == "Rivella" and t["key"] is None
-    assert client.post("/api/types", json={"name_de": "rivella"}).status_code == 409
+    t = client.post("/api/types", json={"name_de": "Hauslimo", "category": "Drinks", "icon": "bottle"}).get_json()
+    assert t["name_en"] == "Hauslimo" and t["key"] is None
+    assert client.post("/api/types", json={"name_de": "hauslimo"}).status_code == 409
     assert client.delete(f"/api/types/{t['id']}").status_code == 204
     assert client.get(f"/api/types/{t['id']}").status_code == 404
 
@@ -311,6 +311,24 @@ def test_suggestions_and_assigning_in_one_go(client):
     ).get_json()
     assert done[0]["type_name_en"] == "Mustard"
     assert [x["id"] for x in client.get(f"/api/products?type_id={hit['type']['id']}").get_json()] == [p["id"]]
+
+
+def test_other_names_the_household_gives_an_item(app, client):
+    from fooddex import catalog
+
+    butter = type_named(client, "Butter")
+    res = client.patch(f"/api/types/{butter['id']}", json={"own_aliases": [" Bröötlischmieri ", "bröötlischmieri"]})
+    assert res.status_code == 200 and res.get_json()["own_aliases"] == ["Bröötlischmieri"]
+    assert [t["id"] for t in client.get("/api/types?q=bröötlisch").get_json()] == [butter["id"]]
+    lid = client.get("/api/lists").get_json()[0]["id"]
+    entry = client.post(f"/api/lists/{lid}/entries", json={"name": "Bröötlischmieri"}).get_json()
+    assert entry["type_id"] == butter["id"]
+    # A catalog update brings its own names and leaves these.
+    with app.extensions["fooddex_db"].session(1) as s:
+        catalog.sync_catalog(s)
+        s.commit()
+    after = client.get(f"/api/types/{butter['id']}").get_json()
+    assert after["own_aliases"] == ["Bröötlischmieri"] and "Anke" in after["aliases"]
 
 
 def test_household_tags_on_items(client):

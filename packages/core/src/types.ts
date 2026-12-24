@@ -308,6 +308,8 @@ export const ItemType = z.object({
   catalog_tags: z.array(z.object({ key: z.string(), en: z.string(), de: z.string() })).default([]),
   /** Other names search finds it by, German and English ("Carolina-Reis", "Hörnli"). */
   aliases: z.array(z.string()).default([]),
+  /** More names the household gave it. Older servers send none. */
+  own_aliases: z.array(z.string()).default([]),
   form: z.string().nullable(),
   min_stock: z.number(),
   /** Restock when the open one is down to this percent of a package (#92); 0: off. */

@@ -68,6 +68,10 @@ def tidy_tags(tags: list[str]) -> list[str]:
 HouseTags = Annotated[
     list[Annotated[str, Field(min_length=1, max_length=30)]], Field(max_length=20), AfterValidator(tidy_tags)
 ]
+# Other names the household finds an item by ("Anke" for butter).
+OwnAliases = Annotated[
+    list[Annotated[str, Field(min_length=1, max_length=80)]], Field(max_length=50), AfterValidator(tidy_tags)
+]
 NutritionKey = Literal["energy_kcal", "fat", "saturated_fat", "carbohydrates", "sugars", "fiber", "proteins", "salt"]
 Nutrition = dict[NutritionKey, Annotated[float, Field(ge=0, le=10000)]]
 
@@ -137,6 +141,7 @@ class TypeIn(In):
     form: Form | None = None
     off_tags: list[Tag] = Field(default_factory=list, max_length=50)
     tags: HouseTags = Field(default_factory=list)
+    own_aliases: OwnAliases = Field(default_factory=list)
     min_stock: float = Field(default=0, ge=0)
     min_fill: int = Field(default=0, ge=0, le=90)
     repeat_every: int = Field(default=0, ge=0, le=12)
@@ -156,6 +161,7 @@ class TypePatch(In):
     form: Form | None = None
     off_tags: list[Tag] | None = Field(default=None, max_length=50)
     tags: HouseTags | None = None
+    own_aliases: OwnAliases | None = None
     min_stock: float | None = Field(default=None, ge=0)
     min_fill: int | None = Field(default=None, ge=0, le=90)
     repeat_every: int | None = Field(default=None, ge=0, le=12)
@@ -477,6 +483,7 @@ class SyncTypeCreate(In):
     form: Form | None = None
     off_tags: list[Tag] = Field(default_factory=list, max_length=50)
     tags: HouseTags = Field(default_factory=list)
+    own_aliases: OwnAliases = Field(default_factory=list)
     min_stock: float = Field(default=0, ge=0)
     min_fill: int = Field(default=0, ge=0, le=90)
     repeat_every: int = Field(default=0, ge=0, le=12)
@@ -496,6 +503,7 @@ class SyncTypeUpdate(In):
     form: Form | None = None
     off_tags: list[Tag] | None = Field(default=None, max_length=50)
     tags: HouseTags | None = None
+    own_aliases: OwnAliases | None = None
     min_stock: float | None = Field(default=None, ge=0)
     min_fill: int | None = Field(default=None, ge=0, le=90)
     repeat_every: int | None = Field(default=None, ge=0, le=12)

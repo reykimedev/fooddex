@@ -215,7 +215,7 @@ def test_other_cannot_go(client):
 def test_deleting_an_own_category_moves_its_items(client):
     own = client.post("/api/categories", json={"name_de": "Party"}).get_json()
     p = client.post("/api/products", json={"name": "Balloons", "category": "Party"}).get_json()
-    t = client.post("/api/types", json={"name_de": "Konfetti", "category": "Party"}).get_json()
+    t = client.post("/api/types", json={"name_de": "Partyhut", "category": "Party"}).get_json()
     chain = client.post("/api/chains", json={"name": "Shop"}).get_json()
     aisle = client.post("/api/aisles", json={"chain_id": chain["id"], "name": "1", "categories": ["Party", "Sweets"]})
     assert aisle.status_code == 201, aisle.get_json()

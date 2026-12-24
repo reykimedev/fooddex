@@ -1,6 +1,6 @@
 import {
-  accents, catalogTagName, categoryColour, colourNames, dark, filterProducts, filterTypesByTag, formNames, groupItems, householdTags, iconName, icons, parseQuery, productGroups, productLook, productTypeName, radii, rankSearch,
-  searchIcons, searchWords, shownLabels, sortBySearch, suggestIcon, tagChips, typeLook, typeName,
+  accents, catalogTagName, categoryColour, colourNames, dark, filterProducts, filterTypesByTag, formNames, groupItems, householdTags, iconName, icons, otherNames, parseQuery, productGroups, productLook, productTypeName, radii, rankSearch,
+  searchIcons, searchWords, shownLabels, sortBySearch, suggestIcon, tagChips, tidyTags, typeLook, typeName,
   type Colour, type ItemType, type Product, type ProductFilter,
 } from '@fooddex/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -14,6 +14,7 @@ import { FavouriteStar } from './Favourites';
 import { Ingredients } from './Ingredients';
 import { useNav } from './nav';
 import { MinFill } from './MinFill';
+import { NameEditor } from './NameEditor';
 import { Repeat } from './Repeat';
 import { RecentSearches, useSearchHistory } from './SearchHistory';
 import { OpenedDays } from './OpenedDays';
@@ -386,8 +387,15 @@ function TypeForm({ type, initialName, onDone }: { type: ItemType | null; initia
   const [colour, setColour] = useState<Colour | null>(type?.colour ?? null);
   const [form, setForm] = useState<string | null>(type?.form ?? null);
   const [tags, setTags] = useState<string[]>(type?.tags ?? []);
+  const [names, setNames] = useState<string[]>(type?.own_aliases ?? []);
+  const [newName, setNewName] = useState('');
   const known = householdTags(useQuery({ queryKey: ['types', ''], queryFn: () => api.types('') }).data ?? []);
-  const fields = () => ({ name_de: (nameDe || nameEn).trim(), name_en: (nameEn || nameDe).trim(), category, subcategory: sub, icon, colour, form, tags });
+  // Sent only when there is something to say: a server from before knows no names of the household's own.
+  const ownNames = () => {
+    const own_aliases = tidyTags([...names, newName]);
+    return own_aliases.length || type?.own_aliases.length ? { own_aliases } : {};
+  };
+  const fields = () => ({ name_de: (nameDe || nameEn).trim(), name_en: (nameEn || nameDe).trim(), category, subcategory: sub, icon, colour, form, tags, ...ownNames() });
   const save = useMutation({
     mutationFn: async () => (type ? api.updateType(type.id, fields()) : api.createType(fields())),
     onSuccess: (x) => { qc.invalidateQueries(); onDone(x.id); },
@@ -404,6 +412,7 @@ function TypeForm({ type, initialName, onDone }: { type: ItemType | null; initia
       </View>
       <Field label={t('type.nameDe')} value={nameDe} onChange={setNameDe} autoFocus={!type && de} />
       <Field label={t('type.nameEn')} value={nameEn} onChange={setNameEn} autoFocus={!type && !de} />
+      <NameEditor value={names} onChange={setNames} text={newName} onText={setNewName} known={type?.aliases ?? []} />
       <CategorySelect label={t('type.category')} value={category} onChange={(c) => setCategory(c ?? 'Other')} sub={sub} onSub={setSub} />
       <LookPicker name={`${nameEn} ${nameDe}`} icon={icon} colour={colour} auto={categoryColour(category)} onIcon={setIcon} onColour={setColour} />
       <Choice label={t('type.form')} value={form} onChange={setForm} options={[[null, t('form.none')], ...formNames.map((f) => [f, t(`form.${f}`)] as [string, string])]} />
@@ -445,6 +454,7 @@ export function TypeScreen({ id }: { id: number }) {
               {x.catalog_tags.map((tag) => <Pill key={tag.key} colour={c}>{catalogTagName(tag, i18n.language)}</Pill>)}
               {x.tags.map((tag) => <Pill key={tag} colour={accents.lilac}>{tag}</Pill>)}
             </View>
+            {otherNames(x).length > 0 && <Text style={s.muted} numberOfLines={2} onPress={() => setEditing(true)}>{t('names.also', { names: otherNames(x).join(', ') })}</Text>}
           </View>
         </View>
         <Segmented value={tab} onChange={setTab} style={{ marginTop: 12 }}

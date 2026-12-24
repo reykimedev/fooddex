@@ -2,7 +2,7 @@
  * How things look on the shopping list without a store: each tile in its own item's or product's
  * colour, and the catalog browsed by category while adding (collapsed rows, as in Bring).
  */
-import { fold } from './filters.ts';
+import { fold, otherNames } from './filters.ts';
 import { itemIcon } from './icons.ts';
 import { productLook, rankSearch } from './search.ts';
 import { categoryColour } from './tokens.ts';
@@ -74,7 +74,7 @@ export interface CategoryGroup<T> { key: string; name: string; colour: Colour; i
  * Catalog items by category, in the household's category order (as the rows come), each sorted by
  * name. With a query only the items whose German, English or other names have it, and only categories with any.
  */
-export function browseByCategory<T extends { category: string; name_de: string; name_en: string; aliases?: string[] }>(
+export function browseByCategory<T extends { category: string; name_de: string; name_en: string; aliases?: string[]; own_aliases?: string[] }>(
   items: readonly T[], categories: readonly CategoryLook[], query: string, locale: string,
 ): CategoryGroup<T>[] {
   const q = fold(query.trim());
@@ -85,7 +85,7 @@ export function browseByCategory<T extends { category: string; name_de: string; 
     groups.set(c.key, { key: c.key, name: nameOf(c), colour: c.colour ?? categoryColour(c.key), icon: c.icon, items: [] });
   }
   for (const x of items) {
-    if (q && ![x.name_de, x.name_en, ...(x.aliases ?? [])].some((n) => fold(n).includes(q))) continue;
+    if (q && ![x.name_de, x.name_en, ...otherNames(x)].some((n) => fold(n).includes(q))) continue;
     let g = groups.get(x.category);
     if (!g) {
       // A category without a row (or a hidden one): it still shows, after the household's own.

@@ -40,7 +40,7 @@ def _rank(t: ItemType, q: str) -> int:
         return 0
     if any(q in n for n in names):
         return 1
-    if any(q in fold(x) for x in [*item_tag_names(t), *(t.aliases or [])]):
+    if any(q in fold(x) for x in [*item_tag_names(t), *t.other_names]):
         return 2
     return 3
 

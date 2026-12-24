@@ -36,7 +36,8 @@ export function householdTags(types: { tags?: string[] }[]): string[] {
 
 /** A starter tag from the catalog, with its names. */
 export interface CatalogTag { key: string; en: string; de: string }
-type Tagged = { tags?: string[]; catalog_tags?: CatalogTag[]; aliases?: string[] };
+type Tagged = { tags?: string[]; catalog_tags?: CatalogTag[] } & Named;
+type Named = { aliases?: string[]; own_aliases?: string[] };
 
 export const catalogTagName = (t: CatalogTag, locale: string) => (locale.startsWith('de') ? t.de : t.en);
 
@@ -46,15 +47,18 @@ export const mainTag = (x: Tagged, locale: string) => (x.catalog_tags?.length ? 
 /** Every tag an item is filed under: the household's and the starter ones in both languages. */
 export const allTags = (x: Tagged) => [...(x.tags ?? []), ...(x.catalog_tags ?? []).flatMap((t) => [t.en, t.de])];
 
+/** An item's other names: the household's first, then the catalog's. */
+export const otherNames = (x: Named) => [...(x.own_aliases ?? []), ...(x.aliases ?? [])];
+
 /** What search finds an item by besides its name: all its tags and its other names. */
-export const searchWords = (x: Tagged) => [...allTags(x), ...(x.aliases ?? [])];
+export const searchWords = (x: Tagged) => [...allTags(x), ...otherNames(x)];
 
 const nameKey = (name: string) => name.toLowerCase().split(/\s+/).filter(Boolean).join(' ');
 
 /** The item a typed name means, in either language: the one called that, else one with it as another name. */
-export function typeNamed<T extends { name_de: string; name_en: string; aliases?: string[] }>(types: readonly T[], name: string): T | undefined {
+export function typeNamed<T extends { name_de: string; name_en: string } & Named>(types: readonly T[], name: string): T | undefined {
   const key = nameKey(name);
-  return types.find((x) => nameKey(x.name_de) === key || nameKey(x.name_en) === key) ?? types.find((x) => x.aliases?.some((a) => nameKey(a) === key));
+  return types.find((x) => nameKey(x.name_de) === key || nameKey(x.name_en) === key) ?? types.find((x) => otherNames(x).some((a) => nameKey(a) === key));
 }
 
 /**
